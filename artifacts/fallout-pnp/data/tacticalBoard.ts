@@ -1726,9 +1726,6 @@ export function resolveDrivingVehicleTurn(
     };
   }
   if (!path) {
-    if (vehicle && token.speedKph > 0) {
-      throw new Error('This moving vehicle needs a queued path and completed Pilot check before ending its turn.');
-    }
     return {
       ...board,
       tokens: board.tokens.map(t => t.characterId === characterId

@@ -73,6 +73,7 @@ import {
   useBuiltInVehicleTopArtLoading,
 } from '@/components/tactical/builtInVehicleArt';
 import {
+  builtInVehicleCatalogId,
   resolveVehiclePerformance,
   spawnVehicleCharacter,
   vehiclePerformanceSummary,
@@ -3363,11 +3364,13 @@ export default function EquipmentScreen({ testVehicleProfiles = [] }: {
     setShowConsumableForm(true);
   };
   const openCopyVehicle = (vehicle: VehicleProfile) => {
+    const builtInCatalogId = vehicle.builtInCatalogId ?? builtInVehicleCatalogId(vehicle);
     setEditingVehicle({
       ...vehicle,
       id: genId(),
       name: `${vehicle.name} (Copy)`,
       isCustom: true,
+      ...(builtInCatalogId ? { builtInCatalogId } : {}),
       systems: vehicle.systems.map(system => ({ ...system, id: genId(), currentHp: system.maxHp })),
     });
     setShowVehicleForm(true);

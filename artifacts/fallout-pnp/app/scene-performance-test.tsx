@@ -127,6 +127,7 @@ function TestButton({
 export default function ScenePerformanceTestScreen() {
   const centerRef = useRef<BoardCell>({ q: 0, r: 0 });
   const [board, setBoard] = useState(initialBoard);
+  const [actors, setActors] = useState(characters);
   const [selectedId, setSelectedId] = useState<string | null>(characters[0]?.id ?? null);
   const [loadedIds, setLoadedIds] = useState<Set<string>>(() => new Set());
   const selectedToken = board.tokens.find(token => token.characterId === characters[0]?.id);
@@ -162,6 +163,13 @@ export default function ScenePerformanceTestScreen() {
               : token),
           }))}
         />
+        <TestButton
+          testID="scene-performance-damage"
+          label="Change first miniature HP/AP"
+          onPress={() => setActors(current => current.map((character, index) => index === 0
+            ? { ...character, currentHp: Math.max(1, character.currentHp - 1), currentAP: Math.max(0, character.currentAP - 1) }
+            : character))}
+        />
         <Text testID="scene-performance-loaded" style={{ color: 'white', alignSelf: 'center' }}>
           {loadedCount}
         </Text>
@@ -174,7 +182,7 @@ export default function ScenePerformanceTestScreen() {
       </View>
       <Board3DCanvas
         board={board}
-        characters={characters}
+        characters={actors}
         obstacleLibrary={library}
         selectedId={selectedId}
         attackerId={null}

@@ -1,4 +1,4 @@
-import React, { forwardRef, useEffect, useImperativeHandle, useRef, useState } from 'react';
+import React, { forwardRef, useEffect, useImperativeHandle, useMemo, useRef, useState } from 'react';
 import { AccessibilityInfo, AppState, PanResponder, PixelRatio, Platform, View, type LayoutChangeEvent } from 'react-native';
 import { GLView, type ExpoWebGLRenderingContext } from 'expo-gl';
 import { Renderer, TextureLoader } from 'expo-three';
@@ -307,7 +307,9 @@ interface Runtime {
   tokenGroups: Map<string, THREE.Group>;
   combatMotionGroups: Map<string, THREE.Group>;
   tokenStatusGroups: Map<string, THREE.Group>;
+  tokenVitals: Map<string, { health: THREE.Mesh; apDots: THREE.Mesh; width: number; apCount: number }>;
   tokenPaths: Map<string, BoardToken['path']>;
+  tokenSpeeds: Map<string, number>;
   movementAnimations: Map<string, MovementAnimation>;
   standeeDirectionPreview: Props['standeeDirectionPreview'];
   animatedGifTextures: Map<string, AnimatedGifTexturePlayer>;
@@ -723,6 +725,50 @@ function updateTokenMovementAnimations(runtime: Runtime, now: number): void {
   }
 }
 
+function createApDotGeometry(apCount: number): THREE.BufferGeometry {
+  const safeCount = Math.max(0, Math.min(20, Math.floor(apCount)));
+  const spacing = safeCount > 0 ? Math.min(0.105, 0.78 / safeCount) : 0.105;
+  const radius = Math.min(0.038, spacing * 0.36);
+  const dotPositions: number[] = [];
+  const segments = 8;
+  for (let index = 0; index < safeCount; index += 1) {
+    const centerX = (index - (safeCount - 1) / 2) * spacing;
+    for (let segment = 0; segment < segments; segment += 1) {
+      const firstAngle = segment / segments * Math.PI * 2;
+      const secondAngle = (segment + 1) / segments * Math.PI * 2;
+      dotPositions.push(
+        centerX, -0.11, 0,
+        centerX + Math.cos(firstAngle) * radius, -0.11 + Math.sin(firstAngle) * radius, 0,
+        centerX + Math.cos(secondAngle) * radius, -0.11 + Math.sin(secondAngle) * radius, 0,
+      );
+    }
+  }
+  const geometry = new THREE.BufferGeometry();
+  geometry.setAttribute('position', new THREE.Float32BufferAttribute(dotPositions, 3));
+  geometry.setDrawRange(0, dotPositions.length / 3);
+  if (dotPositions.length) geometry.computeVertexNormals();
+  return geometry;
+}
+
+function syncCharacterVitals(runtime: Runtime, characters: readonly Character[]): void {
+  const byId = new Map(characters.map(character => [character.id, character]));
+  for (const [id, vitals] of runtime.tokenVitals) {
+    const character = byId.get(id);
+    if (!character) continue;
+    const hp = Math.max(0, Math.min(1, character.currentHp / Math.max(1, character.maxHp)));
+    vitals.health.scale.x = hp;
+    vitals.health.position.x = -vitals.width / 2 + vitals.width * hp / 2;
+    vitals.health.visible = hp > 0.005;
+    const apCount = character.vehicle ? 0 : Math.max(0, Math.min(20, Math.floor(character.currentAP)));
+    if (apCount !== vitals.apCount) {
+      const previous = vitals.apDots.geometry;
+      vitals.apDots.geometry = createApDotGeometry(apCount);
+      previous.dispose();
+      vitals.apCount = apCount;
+    }
+  }
+}
+
 function updateCombatMotionAnimations(runtime: Runtime, props: Props, now: number): void {
   for (const group of runtime.combatMotionGroups.values()) group.position.set(0, 0, 0);
   if (props.reduceMotion) return;
@@ -1107,10 +1153,52 @@ function syncAimOverlay(runtime: Runtime, props: Props, color: ReturnType<typeof
     disposeObject(child);
   }
   const { board, characters } = props;
-  const characterFor = (id: string | null | undefined) => characters.find(character => character.id === id);
   const tokenFor = (id: string | null | undefined) => id
     ? board.tokens.find(token => token.characterId === id)
     : undefined;
+  const blastCellsByColor = new Map<string, BoardCell[]>();
+  for (const highlight of props.blastZoneCells ?? []) {
+    const cells = blastCellsByColor.get(highlight.color) ?? [];
+    cells.push(highlight.cell);
+    blastCellsByColor.set(highlight.color, cells);
+  }
+  for (const [tint, cells] of blastCellsByColor) addCells(group, cells, board.grid, tint, 0.24);
+  addCells(group, props.movementRangeCells ?? [], board.grid, '#39c96a', 0.16);
+  addCells(group, props.pathCells ?? [], board.grid, props.pathColor ?? color.primary, 0.38);
+  if (props.impact) {
+    const impact = cellPoint(props.impact, board.grid, CELL);
+    for (const ring of props.rings ?? []) {
+      const mesh = new THREE.Mesh(
+        new THREE.TorusGeometry(Math.max(0.1, ring.radius), 0.035, 6, 80),
+        new THREE.MeshBasicMaterial({ color: ring.color, transparent: true, opacity: 0.7, depthWrite: false }),
+      );
+      mesh.rotation.x = -Math.PI / 2;
+      mesh.position.set(impact.x, 0.12, impact.y);
+      group.add(mesh);
+    }
+    const marker = new THREE.Group();
+    marker.add(
+      new THREE.Mesh(new THREE.BoxGeometry(0.04, 0.03, 0.6), new THREE.MeshBasicMaterial({ color: color.destructive })),
+      new THREE.Mesh(new THREE.BoxGeometry(0.6, 0.03, 0.04), new THREE.MeshBasicMaterial({ color: color.destructive })),
+    );
+    marker.position.set(impact.x, 0.14, impact.y);
+    group.add(marker);
+  }
+  for (const highlight of props.targetingHighlights ?? []) {
+    const token = tokenFor(highlight.characterId);
+    if (!token) continue;
+    const point = cellPoint(token, board.grid, CELL);
+    const tint = highlight.band === 'inRange' ? color.targetInRange
+      : highlight.band === 'longRange' ? color.targetLongRange : color.targetUnavailable;
+    const ring = new THREE.Mesh(
+      new THREE.TorusGeometry(0.68, 0.045, 6, 40),
+      new THREE.MeshBasicMaterial({ color: colorHex(tint), transparent: true, opacity: 0.9 }),
+    );
+    ring.rotation.x = -Math.PI / 2;
+    ring.position.set(point.x, 0.13, point.y);
+    group.add(ring);
+  }
+  const characterFor = (id: string | null | undefined) => characters.find(character => character.id === id);
   const addLine = (start: THREE.Vector3, end: THREE.Vector3, lineColor: string, renderOrder: number) => {
     if (start.distanceToSquared(end) < 0.001) return;
     const line = new THREE.Line(
@@ -2594,6 +2682,7 @@ function appendScene(runtime: Runtime, props: Props, color: ReturnType<typeof us
     [...runtime.tokenGroups].map(([id, group]) => [id, { x: group.position.x, y: group.position.y, z: group.position.z }]),
   );
   const previousTokenPaths = new Map(runtime.tokenPaths);
+  const previousTokenSpeeds = new Map(runtime.tokenSpeeds);
   const previousMovementAnimations = new Map(runtime.movementAnimations);
   const reusableModelInstances = runtime.modelInstances;
   for (const instance of reusableModelInstances.values()) instance.model.removeFromParent();
@@ -2601,7 +2690,9 @@ function appendScene(runtime: Runtime, props: Props, color: ReturnType<typeof us
   runtime.tokenGroups.clear();
   runtime.combatMotionGroups.clear();
   runtime.tokenStatusGroups.clear();
+  runtime.tokenVitals.clear();
   runtime.tokenPaths.clear();
+  runtime.tokenSpeeds.clear();
   runtime.movementAnimations.clear();
   pruneModelCache(runtime, props.board, props.obstacleLibrary);
   for (const child of runtime.content.children) disposeObject(child);
@@ -2677,18 +2768,6 @@ function appendScene(runtime: Runtime, props: Props, color: ReturnType<typeof us
   });
 
   addBoardGrid(runtime.content, board, color.text);
-  const blastCellsByColor = new Map<string, BoardCell[]>();
-  for (const highlight of props.blastZoneCells ?? []) {
-    const cells = blastCellsByColor.get(highlight.color) ?? [];
-    cells.push(highlight.cell);
-    blastCellsByColor.set(highlight.color, cells);
-  }
-  for (const [tint, cells] of blastCellsByColor) addCells(runtime.content, cells, board.grid, tint, 0.24);
-  const chartCells = (cells: BoardCell[] | undefined, tint: string, opacity: number) => {
-    if (cells?.length) addCells(runtime.content, cells, board.grid, tint, opacity);
-  };
-  chartCells(props.movementRangeCells, '#39c96a', 0.16);
-  chartCells(props.pathCells ?? undefined, props.pathColor ?? color.primary, 0.38);
   for (const obstacle of board.obstacles) {
     const cells = obstacleOccupiedCells(obstacle, board.grid);
     if (obstacle.blocksMovement) addCells(runtime.content, cells, board.grid, color.destructive, 0.2);
@@ -2834,6 +2913,7 @@ function appendScene(runtime: Runtime, props: Props, color: ReturnType<typeof us
     tokenGroup.position.set(position.x, groundY, position.y);
     runtime.tokenGroups.set(character.id, tokenGroup);
     runtime.tokenPaths.set(character.id, token.path);
+    runtime.tokenSpeeds.set(character.id, token.speedKph ?? 0);
     const previousPosition = previousTokenPositions.get(character.id);
     const previousAnimation = previousMovementAnimations.get(character.id);
     const previousSample = previousAnimation ? sampleMovementAnimation(previousAnimation, now) : null;
@@ -2849,7 +2929,9 @@ function appendScene(runtime: Runtime, props: Props, color: ReturnType<typeof us
       tokenGroup.position.z = previousSample.point.y;
     } else if (previousPosition && Math.hypot(previousPosition.x - position.x, previousPosition.z - position.y) > 0.5) {
       const previousPath = previousTokenPaths.get(character.id);
-      const route = previousPath?.check === 'success'
+      const routeResolved = previousPath?.check === 'success'
+        || (previousPath?.check === 'failure' && previousPath.crashResolved);
+      const route = routeResolved
         ? previousPath.cells.map(cell => {
           const point = cellPoint(cell, board.grid, CELL);
           return { x: point.x, y: point.y };
@@ -2860,6 +2942,11 @@ function appendScene(runtime: Runtime, props: Props, color: ReturnType<typeof us
         { x: position.x, y: position.y },
         route,
         now,
+        300,
+        isVehicle ? {
+          startSpeedKph: previousTokenSpeeds.get(character.id) ?? 0,
+          targetSpeedKph: previousPath?.speedKph ?? token.speedKph ?? 0,
+        } : undefined,
       );
       if (movement) {
         runtime.movementAnimations.set(character.id, movement);
@@ -3125,40 +3212,19 @@ function appendScene(runtime: Runtime, props: Props, color: ReturnType<typeof us
     );
     missingHealth.renderOrder = 10001;
     statusGroup.add(missingHealth);
-    const healthWidth = statusWidth * hp;
-    if (healthWidth > 0.005) {
-      const currentHealth = new THREE.Mesh(
-        new THREE.PlaneGeometry(healthWidth, 0.065),
-        statusMaterial(0x54a960),
-      );
-      currentHealth.position.x = -statusWidth / 2 + healthWidth / 2;
-      currentHealth.renderOrder = 10002;
-      statusGroup.add(currentHealth);
-    }
-    if (apCount > 0) {
-      const spacing = Math.min(0.105, 0.78 / apCount);
-      const radius = Math.min(0.038, spacing * 0.36);
-      const dotPositions: number[] = [];
-      const segments = 8;
-      for (let index = 0; index < apCount; index += 1) {
-        const centerX = (index - (apCount - 1) / 2) * spacing;
-        for (let segment = 0; segment < segments; segment += 1) {
-          const firstAngle = segment / segments * Math.PI * 2;
-          const secondAngle = (segment + 1) / segments * Math.PI * 2;
-          dotPositions.push(
-            centerX, -0.11, 0,
-            centerX + Math.cos(firstAngle) * radius, -0.11 + Math.sin(firstAngle) * radius, 0,
-            centerX + Math.cos(secondAngle) * radius, -0.11 + Math.sin(secondAngle) * radius, 0,
-          );
-        }
-      }
-      const dotsGeometry = new THREE.BufferGeometry();
-      dotsGeometry.setAttribute('position', new THREE.Float32BufferAttribute(dotPositions, 3));
-      dotsGeometry.computeVertexNormals();
-      const dots = new THREE.Mesh(dotsGeometry, statusMaterial(0x54a960));
-      dots.renderOrder = 10002;
-      statusGroup.add(dots);
-    }
+    const currentHealth = new THREE.Mesh(
+      new THREE.PlaneGeometry(statusWidth, 0.065),
+      statusMaterial(0x54a960),
+    );
+    currentHealth.scale.x = hp;
+    currentHealth.position.x = -statusWidth / 2 + statusWidth * hp / 2;
+    currentHealth.visible = hp > 0.005;
+    currentHealth.renderOrder = 10002;
+    statusGroup.add(currentHealth);
+    const dots = new THREE.Mesh(createApDotGeometry(apCount), statusMaterial(0x54a960));
+    dots.renderOrder = 10002;
+    statusGroup.add(dots);
+    runtime.tokenVitals.set(character.id, { health: currentHealth, apDots: dots, width: statusWidth, apCount });
     if (vehicleCrew.length > 0) {
       const badgeSize = 0.2;
       const badgeRadius = badgeSize / 2;
@@ -3622,26 +3688,20 @@ function appendScene(runtime: Runtime, props: Props, color: ReturnType<typeof us
     }
   }
 
-  if (props.impact) {
-    const impact = cellPoint(props.impact, board.grid, CELL);
-    for (const ring of props.rings ?? []) {
-      const mesh = new THREE.Mesh(new THREE.TorusGeometry(Math.max(0.1, ring.radius), 0.035, 6, 80),
-        new THREE.MeshBasicMaterial({ color: ring.color, transparent: true, opacity: 0.7, depthWrite: false }));
-      mesh.rotation.x = -Math.PI / 2; mesh.position.set(impact.x, 0.12, impact.y); runtime.content.add(mesh);
-    }
-    const marker = new THREE.Group();
-    const h = new THREE.Mesh(new THREE.BoxGeometry(0.04, 0.03, 0.6), new THREE.MeshBasicMaterial({ color: color.destructive }));
-    const v = new THREE.Mesh(new THREE.BoxGeometry(0.6, 0.03, 0.04), new THREE.MeshBasicMaterial({ color: color.destructive }));
-    marker.add(h, v); marker.position.set(impact.x, 0.14, impact.y); runtime.content.add(marker);
-  }
-
   const actor = board.tokens.find(token => token.characterId === props.attackerId);
   const target = board.tokens.find(token => token.characterId === props.defenderId);
   if (!props.cinematicCameraActive && actor && target) {
     const a = cellPoint(actor, board.grid, CELL), b = cellPoint(target, board.grid, CELL);
-    const geometry = new THREE.BufferGeometry().setFromPoints([new THREE.Vector3(a.x, 0.09, a.y), new THREE.Vector3(b.x, 0.09, b.y)]);
-    const line = new THREE.Line(geometry, new THREE.LineDashedMaterial({ color: color.primary, dashSize: 0.25, gapSize: 0.18, transparent: true, opacity: 0.9 }));
-    line.computeLineDistances(); runtime.content.add(line);
+    const geometry = new THREE.BufferGeometry().setFromPoints([
+      new THREE.Vector3(a.x, 0.09, a.y),
+      new THREE.Vector3(b.x, 0.09, b.y),
+    ]);
+    const line = new THREE.Line(
+      geometry,
+      new THREE.LineDashedMaterial({ color: color.primary, dashSize: 0.25, gapSize: 0.18, transparent: true, opacity: 0.9 }),
+    );
+    line.computeLineDistances();
+    runtime.content.add(line);
   }
   appendShotAnimations(runtime, props);
 }
@@ -3752,6 +3812,20 @@ const Board3DCanvas = forwardRef<BoardCanvasHandle, Props>(function Board3DCanva
   const [projectedCombatTexts, setProjectedCombatTexts] = useState<Array<CombatFloatingText & {
     x: number; y: number; opacity: number;
   }>>([]);
+  const characterSceneKey = useMemo(() => JSON.stringify(props.characters.map(character => ({
+    id: character.id,
+    name: character.name,
+    type: character.type,
+    race: character.race,
+    raceTags: getCharacterRaceTagIds(character),
+    position: character.position,
+    inStorage: character.inStorage,
+    vehicle: character.vehicle,
+    portrait: character.portrait,
+    boardAppearance: character.boardAppearance,
+    dead: character.currentHp <= 0,
+    badges: combatStatusBadgesFor(character),
+  }))), [props.characters]);
   propsRef.current = { ...props, reduceMotion };
   const buildRef = useRef<(runtime: Runtime) => void>(() => undefined);
   const viewRef = useRef<View | null>(null);
@@ -3832,6 +3906,7 @@ const Board3DCanvas = forwardRef<BoardCanvasHandle, Props>(function Board3DCanva
       sightDefenderId: null,
       sightlineCells: null,
       aimedBodyPart: undefined,
+      targetingHighlights: [],
       cinematicCameraActive: !!sequence && !current.reduceMotion,
     };
     const sceneProps = sequence && !current.reduceMotion
@@ -3901,7 +3976,9 @@ const Board3DCanvas = forwardRef<BoardCanvasHandle, Props>(function Board3DCanva
         tokenGroups: new Map(),
         combatMotionGroups: new Map(),
         tokenStatusGroups: new Map(),
+        tokenVitals: new Map(),
         tokenPaths: new Map(),
+        tokenSpeeds: new Map(),
         movementAnimations: new Map(),
         standeeDirectionPreview: propsRef.current.standeeDirectionPreview ?? null,
         animatedGifTextures: new Map(),
@@ -3960,7 +4037,10 @@ const Board3DCanvas = forwardRef<BoardCanvasHandle, Props>(function Board3DCanva
           runtime.contextLost = false;
           buildRef.current(runtime);
         }
-        if (time - lastFrame < 32) return;
+        const animating = runtime.movementAnimations.size > 0 || runtime.shotEffects.length > 0
+          || !!cinematicSequenceRef.current || !!turnFocusTransitionRef.current
+          || runtime.animatedGifTextures.size > 0;
+        if (time - lastFrame < (animating ? 16 : 32)) return;
         tickFo3Controllers(runtime.generation, Math.min(0.1, (time - lastFrame) / 1000));
         lastFrame = time;
         const pose = poseRef.current;
@@ -4136,11 +4216,16 @@ const Board3DCanvas = forwardRef<BoardCanvasHandle, Props>(function Board3DCanva
   useEffect(() => {
     const runtime = runtimeRef.current;
     if (runtime?.running) buildRef.current(runtime);
-  }, [props.board, props.characters, reduceMotion,
-    props.pathCells, props.pathColor, props.impact, props.blastZoneCells, props.rings, props.targetingHighlights, props.selectedObstacleId,
+  }, [props.board, characterSceneKey, reduceMotion,
+    props.selectedObstacleId,
     props.editingObstacleFootprint, props.showCollisionMeshes, isFo3RenderingActive(),
     colors.background, colors.card, colors.text, colors.primary, colors.destructive, colors.border, colors.muted,
     colors.targetInRange, colors.targetLongRange, colors.targetUnavailable]);
+
+  useEffect(() => {
+    const runtime = runtimeRef.current;
+    if (runtime?.running) syncCharacterVitals(runtime, props.characters);
+  }, [props.characters]);
 
   useEffect(() => {
     const runtime = runtimeRef.current;
@@ -4148,7 +4233,10 @@ const Board3DCanvas = forwardRef<BoardCanvasHandle, Props>(function Board3DCanva
   }, [
     props.attackerId, props.defenderId, props.sightlineCells, props.sightlineColor, props.burstCone, props.burstTargetIds,
     props.sightAttackerId, props.sightDefenderId, props.aimedBodyPart,
-    props.board, props.characters, colors.primary, colors.destructive, colors.text,
+    props.board, props.characters, props.movementRangeCells, props.pathCells, props.pathColor,
+    props.impact, props.rings, props.blastZoneCells, props.targetingHighlights,
+    colors.primary, colors.destructive, colors.text, colors.warning,
+    colors.targetInRange, colors.targetLongRange, colors.targetUnavailable,
   ]);
 
   useEffect(() => {

@@ -5,6 +5,7 @@ import type {
   CustomRuleEffect,
   CustomRuleEffectKind,
   RuleAttackMode,
+  CharacterSkills,
 } from '../context/types';
 import { customCriticalConditionLabels } from './customRules.ts';
 
@@ -15,6 +16,21 @@ import { customCriticalConditionLabels } from './customRules.ts';
  */
 
 export type PerkTrigger = 'always' | 'attacking' | 'defending' | 'threshold' | 'manual' | 'advanced';
+
+/** A zero minimum removes the selected skill's requirement; invalid text makes no change. */
+export function updatePerkSkillMinimum(
+  current: Partial<Record<keyof CharacterSkills, number>>,
+  skill: keyof CharacterSkills,
+  rawValue: string,
+): Partial<Record<keyof CharacterSkills, number>> | null {
+  if (!rawValue.trim()) return null;
+  const parsed = Math.floor(Number(rawValue));
+  if (!Number.isFinite(parsed) || parsed < 0) return null;
+  const next = { ...current };
+  if (parsed === 0) delete next[skill];
+  else next[skill] = Math.min(300, parsed);
+  return next;
+}
 
 export const PERK_TRIGGER_OPTIONS: { id: PerkTrigger; label: string; hint: string }[] = [
   { id: 'always', label: 'ALWAYS ACTIVE', hint: 'Passive: the effects are always on while the perk is owned.' },

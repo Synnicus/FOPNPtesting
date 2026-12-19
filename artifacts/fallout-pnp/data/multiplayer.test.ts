@@ -66,6 +66,8 @@ test('self-assignment and campaign-copy status messages are narrowly validated',
   assert.equal(validatePlayerCharacterAssignmentIntent({ id: 'assign-1', characterId: 'pc-1' }), true);
   assert.equal(validatePlayerCharacterAssignmentIntent({ id: 'assign-2', characterId: 'pc-1', userId: 'other' }), false);
   assert.equal(validatePlayerCampaignCopyStatusIntent({ status: 'received' }), true);
+  assert.equal(validatePlayerCampaignCopyStatusIntent({ status: 'desynced', revision: 4 }), true);
+  assert.equal(validatePlayerCampaignCopyStatusIntent({ status: 'desynced', revision: -1 }), false);
   assert.equal(validatePlayerCampaignCopyStatusIntent({ status: 'error', message: 'spoofed' }), false);
 });
 

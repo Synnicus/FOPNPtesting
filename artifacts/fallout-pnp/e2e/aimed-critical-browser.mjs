@@ -105,6 +105,16 @@ async function pickCharacter(role, id) {
   );
 }
 
+async function clickAimPopupDefenderCard() {
+  const clicked = await evaluate(`(() => {
+    const card = document.querySelector('[data-testid="combat-visualizer-aim-popup"] [data-testid="combat-defender-card"]');
+    if (!card) return false;
+    card.click();
+    return true;
+  })()`);
+  assert.equal(clicked, true, 'Expected the defender card inside the visualizer AIM popup');
+}
+
 async function assertCriticalApplied(key, mode) {
   const fixture = await readFixture();
   assert.deepEqual(
@@ -321,17 +331,70 @@ try {
   );
 
   const limbs = ['leftArm', 'rightArm', 'leftLeg', 'rightLeg'];
-  for (const limb of limbs) await applyCriticalFor(limb, 'calculator');
-
   await click('open-combat-visualizer');
   await waitFor(
     `!!document.querySelector('[data-testid="combat-visualizer-map-viewport"]')`
       + ` && !!document.querySelector('[data-testid="combat-hud-fire-mode-a"]')`,
     'the tactical visualizer with aimed attack mode',
   );
-  for (const limb of limbs) await applyCriticalFor(limb, 'visualizer');
+  await click('combat-hud-fire-mode-a');
+  await waitFor(`!!document.querySelector('[data-testid="combat-visualizer-targeted-attack-menu"]')`,
+    'the visualizer aimed-target diagram before opening AIM');
+  await click('aimed-target-option-rightArm');
+  await waitFor(`!document.querySelector('[data-testid="combat-visualizer-targeted-attack-menu"]')`,
+    'the visualizer aimed-target diagram to close');
+  await click('combat-hud-attack');
+  await waitFor(
+    `!!document.querySelector('[data-testid="combat-visualizer-attack-popup"]')
+      && !!document.querySelector('[data-testid="combat-visualizer-aim-popup"]')`,
+    'the visualizer AIM popup',
+  );
+  await clickAimPopupDefenderCard();
+  await waitFor(
+    `!!document.querySelector('[data-testid="combat-visualizer-aim-defender-picker"]')
+      && !!document.querySelector('[data-testid="combat-visualizer-aim-defender-picker"] [data-testid="combat-character-picker-option-browser-aimed-critical-defender"]')`,
+    'the inline defender picker over the visualizer AIM popup',
+  );
+  assert.equal(
+    await evaluate(`(() => {
+      const overlay = document.querySelector('[data-testid="combat-visualizer-aim-defender-picker"]');
+      const popup = document.querySelector('[data-testid="combat-visualizer-attack-popup"]');
+      return !!overlay && !!popup && popup.contains(overlay);
+    })()`),
+    true,
+    'The defender picker should be rendered inside the visualizer attack popup',
+  );
+  await click('combat-character-picker-option-browser-aimed-critical-defender');
+  await waitFor(
+    `!document.querySelector('[data-testid="combat-visualizer-aim-defender-picker"]')
+      && !!document.querySelector('[data-testid="combat-visualizer-aim-popup"]')`,
+    'the defender picker to close while keeping the AIM popup open',
+  );
+  await click('combat-visualizer-popup-close');
+  await waitFor(`!document.querySelector('[data-testid="combat-visualizer-attack-popup"]')`,
+    'the AIM popup to close after the picker interaction');
 
-  console.log('Aimed critical browser regression passed for both arms and legs in the calculator and visualizer.');
+  await click('combat-visualizer-return-to-calculator');
+  await waitFor(
+    `!!document.querySelector('[data-testid="open-combat-visualizer"]')
+      && !document.querySelector('[data-testid="combat-visualizer-map-viewport"]')`,
+    'the calculator to return after the AIM picker interaction',
+  );
+
+  if (process.env.AIMED_CRITICAL_PICKER_ONLY !== '1') {
+    for (const limb of limbs) await applyCriticalFor(limb, 'calculator');
+    await click('open-combat-visualizer');
+    await waitFor(
+      `!!document.querySelector('[data-testid="combat-visualizer-map-viewport"]')`
+        + ` && !!document.querySelector('[data-testid="combat-hud-fire-mode-a"]')`,
+      'the tactical visualizer with aimed attack mode',
+    );
+    for (const limb of limbs) await applyCriticalFor(limb, 'visualizer');
+  }
+
+  console.log(process.env.AIMED_CRITICAL_PICKER_ONLY === '1'
+    ? 'The visualizer AIM defender picker stayed on top of its popup and preserved the AIM popup after selection.'
+    : 'Aimed critical browser regression passed for both arms and legs in the calculator and visualizer.');
 } catch (error) {
   if (serverOutput) console.error(`\nExpo output:\n${serverOutput}`);
   throw error;

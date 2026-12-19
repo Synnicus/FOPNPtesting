@@ -90,11 +90,13 @@ export function loadBuiltInVehicleTopArt(vehicleId: string | undefined): Promise
   return pending;
 }
 
-/** Built-in vehicles only; copies and custom vehicles keep their own artwork. */
+/** Built-in vehicles and explicit custom copies use bundled art; other custom profiles use their own art. */
 export function builtInVehicleArtId(
   vehicle: Pick<VehicleProfile, 'id' | 'name' | 'category' | 'isCustom' | 'builtInCatalogId'> | undefined,
 ): string | undefined {
-  const id = builtInVehicleCatalogId(vehicle);
+  const id = vehicle?.isCustom
+    ? vehicle.builtInCatalogId
+    : builtInVehicleCatalogId(vehicle);
   return id && vehicleTokenArtSetFor(id) ? id : undefined;
 }
 

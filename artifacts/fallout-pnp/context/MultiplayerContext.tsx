@@ -1,6 +1,13 @@
 import React, { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState } from 'react';
 import { buildReplica, isReplicaData, type PlayerStatePatch } from '@/data/replicaState';
 import { chunkReplicaData, isReplicaTransferChunk, MAX_REPLICA_TRANSFER_CHARS, ReplicaTransferAssembler, replicaJsonUtf8Size } from '@/data/replicaTransfer';
+import {
+  applyReplicaDelta,
+  computeReplicaDelta,
+  isReplicaEnvelope,
+  type ReplicaDelta,
+  type ReplicaEnvelope,
+} from '@/data/replicaProtocol';
 import { publishReplica, setReplicaEndTurn, setReplicaUploader } from '@/data/replicaBridge';
 import { Platform } from 'react-native';
 import { router } from 'expo-router';
@@ -258,6 +265,8 @@ interface MultiplayerContextValue {
   snapshot: SessionSnapshot | null;
   /** Live Combat Calculator selections and results from the GM; null before any are shared. */
   liveCombat: LiveCombatState | null;
+  /** Latest live calculator state keyed by acting character, so peers do not overwrite each other. */
+  liveCombatSessions: LiveCombatState[];
   /** Host only: stream the current calculator state (debounced ~80ms); pass null to clear it. */
   publishLiveCombat: (state: Omit<LiveCombatState, 'seq' | 'sentAt'> | null) => void;
   /** Players: the GM's live board with downloaded images filled in; null until the first full sync. */
@@ -376,14 +385,21 @@ export function MultiplayerProvider({ children }: { children: React.ReactNode })
   const roomRef = useRef<import('trystero').Room | null>(null);
   const [replicaData, setReplicaData] = useState<Record<string, unknown> | null>(null);
   const replicaDataRef = useRef<Record<string, unknown> | null>(null);
+  const replicaEnvelopeRef = useRef<ReplicaEnvelope | null>(null);
+  const replicaRetrySuspendedRef = useRef(false);
+  const hostReplicaBaselineRef = useRef<Record<string, unknown> | null>(null);
+  const hostReplicaRevisionRef = useRef(0);
+  const replicaDeltaActionRef = useRef<import('trystero').MessageAction<ReplicaDelta> | null>(null);
+  const autoReplicaPushAtRef = useRef(new Map<string, number>());
+  const autoReplicaPushCountRef = useRef(new Map<string, number>());
+  const replicaAckRevisionRef = useRef(new Map<string, number>());
+  const pendingReplicaAckRef = useRef(new Map<string, { revision: number; timer: ReturnType<typeof setTimeout> }>());
   const [replicaTransferError, setReplicaTransferError] = useState<string | null>(null);
   const [replicaNonce, setReplicaNonce] = useState(0);
   const [playerCampaignCopyStatuses, setPlayerCampaignCopyStatuses] = useState<Record<string, PlayerCampaignCopyStatus>>({});
-  const campaignCopyAckedRef = useRef(false);
-  const replicaStateRef = useRef<import('trystero').SharedState<Record<string, unknown> | null> | null>(null);
   const aimActionRef = useRef<import('trystero').MessageAction<AimLine> | null>(null);
-  const aimLastRef = useRef('');
-  const [relayedAim, setRelayedAim] = useState<AimLine | null>(null);
+  const aimLastRef = useRef(new Map<string, string>());
+  const [relayedAims, setRelayedAims] = useState<Record<string, AimLine>>({});
   const liveCombatActionRef = useRef<import('trystero').MessageAction<LiveCombatState> | null>(null);
   const combatFxActionRef = useRef<import('trystero').MessageAction<CombatFxEvent> | null>(null);
   const seenCombatFxIdsRef = useRef(new Set<string>());
@@ -417,11 +433,14 @@ export function MultiplayerProvider({ children }: { children: React.ReactNode })
   const profileRef = useRef<import('trystero').UserState<SessionParticipantProfile> | null>(null);
   const voiceRef = useRef<import('trystero').UserState<{ speaking: boolean }> | null>(null);
   const assignmentsStateRef = useRef<import('trystero').SharedState<Record<string, string>> | null>(null);
-  const liveCombatStateRef = useRef<import('trystero').SharedState<LiveCombatState | null> | null>(null);
+  const liveCombatStateRef = useRef<import('trystero').SharedState<Record<string, LiveCombatState> | null> | null>(null);
   const liveCombatTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
   const liveCombatSeqRef = useRef(0);
   const liveCombatLastRef = useRef('');
   const liveCombatRateRef = useRef(new Map<string, number[]>());
+  const liveCombatSessionsRef = useRef<Record<string, LiveCombatState>>({});
+  const [liveCombatSessions, setLiveCombatSessions] = useState<Record<string, LiveCombatState>>({});
+  const hostLiveCombatActorRef = useRef<string | null>(null);
   const [liveCombat, setLiveCombat] = useState<LiveCombatState | null>(null);
   const settingsStateRef = useRef<import('trystero').SharedState<{ restrictPlayers: boolean; autoAcceptPlayerSheetEdits: boolean }> | null>(null);
   const lobbyRef = useRef<import('trystero').Room | null>(null);
@@ -586,15 +605,27 @@ export function MultiplayerProvider({ children }: { children: React.ReactNode })
     liveCombatTimerRef.current = null;
     liveCombatLastRef.current = '';
     liveCombatRateRef.current.clear();
+    liveCombatSessionsRef.current = {};
+    setLiveCombatSessions({});
+    hostLiveCombatActorRef.current = null;
     setLiveCombat(null);
     snapshotStateRef.current = null;
-    replicaStateRef.current = null;
     playerPatchActionRef.current = null;
     aimActionRef.current = null;
-    aimLastRef.current = '';
-    setRelayedAim(null);
+    aimLastRef.current.clear();
+    setRelayedAims({});
     setReplicaData(null);
     replicaDataRef.current = null;
+    replicaEnvelopeRef.current = null;
+    replicaRetrySuspendedRef.current = false;
+    hostReplicaBaselineRef.current = null;
+    hostReplicaRevisionRef.current = 0;
+    replicaDeltaActionRef.current = null;
+    autoReplicaPushAtRef.current.clear();
+    autoReplicaPushCountRef.current.clear();
+    replicaAckRevisionRef.current.clear();
+    pendingReplicaAckRef.current.forEach(pending => clearTimeout(pending.timer));
+    pendingReplicaAckRef.current.clear();
     setReplicaTransferError(null);
     sheetActionRef.current = null;
     requestActionRef.current = null;
@@ -603,7 +634,6 @@ export function MultiplayerProvider({ children }: { children: React.ReactNode })
     playerAssignmentActionRef.current = null;
     replicaPushActionRef.current = null;
     replicaStatusActionRef.current = null;
-    campaignCopyAckedRef.current = false;
     for (const [id, pending] of pendingCombatActionResultsRef.current) {
       clearTimeout(pending.timeout);
       pending.reject(new Error('The multiplayer session closed before the GM confirmed the action.'));
@@ -707,18 +737,16 @@ export function MultiplayerProvider({ children }: { children: React.ReactNode })
         validate: next => !!next && typeof next.restrictPlayers === 'boolean'
           && typeof next.autoAcceptPlayerSheetEdits === 'boolean' && Object.keys(next).length === 2,
       });
-      const liveCombatState = room.makeState<LiveCombatState | null>('combat-live', null, {
+      const liveCombatState = room.makeState<Record<string, LiveCombatState> | null>('combat-live', null, {
         roles: 'admin',
-        validate: next => next === null || isLiveCombatState(next),
-      });
-      const replicaState = room.makeState<Record<string, unknown> | null>('replica', null, {
-        roles: 'admin',
-        maxBytes: 65_536,
-        validate: next => next === null || isReplicaData(next),
+        validate: next => next === null || (!!next && typeof next === 'object' && !Array.isArray(next)
+          && Object.entries(next).length <= 16
+          && Object.entries(next).every(([actorId, state]) => actorId === state.attackerId && isLiveCombatState(state))),
       });
       const replicaRequestAction = room.makeAction<{ request: true }>('replica-request');
       const replicaPushAction = room.makeAction<{ refresh: true }>('replica-push', { roles: 'admin' });
       const replicaStatusAction = room.makeAction<PlayerCampaignCopyStatusIntent>('replica-status');
+      const replicaDeltaAction = room.makeAction<ReplicaDelta>('replica-delta', { roles: 'admin' });
       const replicaChunkAction = room.makeAction<import('@/data/replicaTransfer').ReplicaTransferChunk>('replica-transfer', { roles: 'admin' });
       const replicaTransferErrorAction = room.makeAction<{ message: string }>('replica-transfer-error', { roles: 'admin' });
       const playerPatchAction = room.makeAction<PlayerStatePatch>('player-state-patch');
@@ -730,8 +758,8 @@ export function MultiplayerProvider({ children }: { children: React.ReactNode })
         if (!isAimLine(aim)) return;
         if (!isHostRef.current) {
           if (ctx.roles.includes('admin')) {
-            aimLastRef.current = '';
-            setRelayedAim(aim.defenderId ? aim : null);
+            aimLastRef.current.set(aim.attackerId, JSON.stringify(aim));
+            setRelayedAims(current => ({ ...current, [aim.attackerId]: aim }));
           }
           return;
         }
@@ -739,8 +767,8 @@ export function MultiplayerProvider({ children }: { children: React.ReactNode })
         const peer = room.getPeers()[ctx.peerId];
         const selfId = peer?.userId ? assignmentsRef.current[peer.userId] : undefined;
         if (!selfId || aim.attackerId !== selfId) return;
-        aimLastRef.current = '';
-        setRelayedAim(aim.defenderId ? aim : null);
+        aimLastRef.current.set(aim.attackerId, JSON.stringify(aim));
+        setRelayedAims(current => ({ ...current, [aim.attackerId]: aim }));
         for (const [otherId, other] of Object.entries(room.getPeers())) {
           if (otherId === ctx.peerId || other.roles.includes('admin')) continue;
           aimAction.send(aim, { target: otherId }).catch(() => {});
@@ -778,7 +806,7 @@ export function MultiplayerProvider({ children }: { children: React.ReactNode })
           && (next.avatarUrl === undefined || /^https:\/\/cdn\.discordapp\.com\/avatars\/\d{1,24}\/[A-Za-z0-9_]+\.png\?size=64$/.test(next.avatarUrl)),
       });
       snapshotStateRef.current = snapshotState;
-      replicaStateRef.current = replicaState;
+      replicaDeltaActionRef.current = replicaDeltaAction;
       playerPatchActionRef.current = playerPatchAction;
       sheetActionRef.current = sheetAction;
       requestActionRef.current = requestAction;
@@ -802,7 +830,13 @@ export function MultiplayerProvider({ children }: { children: React.ReactNode })
       unsubsRef.current.push(liveCombatState.onChange((next, ctx) => {
         if (ctx.roles.includes('admin')) {
           if (!isHostRef.current) liveCombatLastRef.current = '';
-          setLiveCombat(next && isLiveCombatState(next) ? next : null);
+          const sessions = next && typeof next === 'object' && !Array.isArray(next)
+            ? Object.fromEntries(Object.entries(next).filter(([actorId, state]) => actorId === state.attackerId && isLiveCombatState(state)))
+            : {};
+          liveCombatSessionsRef.current = sessions;
+          setLiveCombatSessions(sessions);
+          const latest = Object.values(sessions).sort((a, b) => b.sentAt - a.sentAt)[0] ?? null;
+          setLiveCombat(latest);
         }
       }, { replay: true }));
 
@@ -830,19 +864,6 @@ export function MultiplayerProvider({ children }: { children: React.ReactNode })
       boardSyncRef.current = boardSync;
       unsubsRef.current.push(() => boardSync.dispose());
 
-      unsubsRef.current.push(replicaState.onChange((next, ctx) => {
-        if (isHostRef.current || !ctx.roles.includes('admin')) return;
-        const valid = next && isReplicaData(next) ? next : null;
-        replicaDataRef.current = valid;
-        if (valid) {
-          setReplicaTransferError(null);
-          if (!campaignCopyAckedRef.current) {
-            campaignCopyAckedRef.current = true;
-            replicaStatusAction.send({ status: 'received' }).catch(() => {});
-          }
-        }
-        setReplicaData(valid);
-      }, { replay: true }));
       if (asHost) {
         const activeTransfers = new Set<string>();
         const lastTransferByPeer = new Map<string, number>();
@@ -856,13 +877,29 @@ export function MultiplayerProvider({ children }: { children: React.ReactNode })
           activeTransfers.add(ctx.peerId);
           try {
             const replica = buildReplica(latestAppRef.current as unknown as Record<string, unknown>);
-            if (replicaJsonUtf8Size(replica) > MAX_REPLICA_TRANSFER_CHARS) {
+            if (!hostReplicaBaselineRef.current) {
+              hostReplicaBaselineRef.current = replica;
+              hostReplicaRevisionRef.current = 1;
+            } else {
+              const delta = computeReplicaDelta(hostReplicaBaselineRef.current, replica, hostReplicaRevisionRef.current);
+              if (delta) {
+                hostReplicaBaselineRef.current = replica;
+                hostReplicaRevisionRef.current = delta.revision;
+                for (const [peerId, peer] of Object.entries(room.getPeers())) {
+                  if (peerId !== ctx.peerId && !peer.roles.includes('admin')) {
+                    replicaDeltaAction.send(delta, { target: peerId }).catch(() => {});
+                  }
+                }
+              }
+            }
+            const envelope: ReplicaEnvelope = { revision: hostReplicaRevisionRef.current, data: replica };
+            if (replicaJsonUtf8Size(envelope) > MAX_REPLICA_TRANSFER_CHARS) {
               replicaTransferErrorAction.send({
                 message: 'Campaign copy exceeds the 16 MB transfer limit.',
               }, { target: ctx.peerId }).catch(() => {});
               return;
             }
-            const serialized = JSON.stringify(replica);
+            const serialized = JSON.stringify(envelope);
             const chunks = chunkReplicaData(`${now}-${++transferSequence}`, serialized);
             for (let index = 0; index < chunks.length; index += 1) {
               await replicaChunkAction.send(chunks[index], { target: ctx.peerId });
@@ -876,6 +913,10 @@ export function MultiplayerProvider({ children }: { children: React.ReactNode })
         }));
       } else {
         const assembler = new ReplicaTransferAssembler();
+        const requestCampaignCopy = (force = false) => {
+          if (isHostRef.current || (replicaEnvelopeRef.current && !force) || (replicaRetrySuspendedRef.current && !force)) return;
+          replicaRequestAction.send({ request: true }).catch(() => {});
+        };
         unsubsRef.current.push(replicaChunkAction.onMessage((chunk, ctx) => {
           if (!ctx.roles.includes('admin') || !isReplicaTransferChunk(chunk)) return;
           setReplicaTransferError(null);
@@ -883,35 +924,62 @@ export function MultiplayerProvider({ children }: { children: React.ReactNode })
           if (result.status !== 'complete') return;
           try {
             const parsed: unknown = JSON.parse(result.data);
-            if (!isReplicaData(parsed)) return;
-            replicaDataRef.current = parsed;
-            setReplicaData(parsed);
-            if (!campaignCopyAckedRef.current) {
-              campaignCopyAckedRef.current = true;
-              replicaStatusAction.send({ status: 'received' }).catch(() => {});
+            if (!isReplicaEnvelope(parsed) || !isReplicaData(parsed.data)) {
+              replicaRetrySuspendedRef.current = true;
+              setReplicaTransferError('The host sent an invalid campaign copy. Requesting a fresh copy.');
+              replicaStatusAction.send({ status: 'error' }).catch(() => {});
+              return;
             }
+            if (replicaEnvelopeRef.current && parsed.revision < replicaEnvelopeRef.current.revision) {
+              replicaStatusAction.send({ status: 'received', revision: replicaEnvelopeRef.current.revision }).catch(() => {});
+              return;
+            }
+            replicaEnvelopeRef.current = parsed;
+            replicaRetrySuspendedRef.current = false;
+            replicaDataRef.current = parsed.data;
+            setReplicaData(parsed.data);
+            setReplicaTransferError(null);
+            replicaStatusAction.send({ status: 'received', revision: parsed.revision }).catch(() => {});
           } catch {
             assembler.clear();
           }
         }));
+        unsubsRef.current.push(replicaDeltaAction.onMessage((delta, ctx) => {
+          if (!ctx.roles.includes('admin')) return;
+          const current = replicaEnvelopeRef.current;
+          if (!current) {
+            replicaStatusAction.send({ status: 'desynced' }).catch(() => {});
+            requestCampaignCopy(true);
+            return;
+          }
+          const applied = applyReplicaDelta(current, delta);
+          if (!applied.ok) {
+            if (applied.reason === 'stale') return;
+            replicaStatusAction.send({ status: 'desynced', revision: current.revision }).catch(() => {});
+            requestCampaignCopy(true);
+            return;
+          }
+          replicaEnvelopeRef.current = applied.envelope;
+          replicaDataRef.current = applied.envelope.data;
+          setReplicaData(applied.envelope.data);
+          replicaStatusAction.send({ status: 'received', revision: applied.envelope.revision }).catch(() => {});
+        }));
         unsubsRef.current.push(replicaTransferErrorAction.onMessage((message, ctx) => {
           if (ctx.roles.includes('admin') && typeof message?.message === 'string' && message.message.length <= 160) {
+            replicaRetrySuspendedRef.current = true;
             setReplicaTransferError(message.message);
             replicaStatusAction.send({ status: 'error' }).catch(() => {});
           }
         }));
-        const requestCampaignCopy = (force = false) => {
-          if (isHostRef.current || (replicaDataRef.current && !force)) return;
-          replicaRequestAction.send({ request: true }).catch(() => {});
-        };
         unsubsRef.current.push(replicaPushAction.onMessage((message, ctx) => {
           if (!ctx.roles.includes('admin') || message?.refresh !== true) return;
-          campaignCopyAckedRef.current = false;
+          replicaRetrySuspendedRef.current = false;
           setReplicaTransferError(null);
           requestCampaignCopy(true);
         }));
+        replicaStatusAction.send({ status: 'waiting' }).catch(() => {});
         requestCampaignCopy();
-        const retryCampaignCopy = setInterval(requestCampaignCopy, 3000);
+        const retryCampaignCopy = setInterval(() => requestCampaignCopy(), 3000);
         unsubsRef.current.push(() => {
           clearInterval(retryCampaignCopy);
           assembler.clear();
@@ -1050,6 +1118,30 @@ export function MultiplayerProvider({ children }: { children: React.ReactNode })
         setPlayerCampaignCopyStatuses(current => current[userId] === message.status
           ? current
           : { ...current, [userId]: message.status });
+        if (message.status === 'received') {
+          if (typeof message.revision === 'number') {
+            replicaAckRevisionRef.current.set(ctx.peerId, Math.max(
+              replicaAckRevisionRef.current.get(ctx.peerId) ?? 0,
+              message.revision,
+            ));
+            const pending = pendingReplicaAckRef.current.get(ctx.peerId);
+            if (pending && message.revision >= pending.revision) {
+              clearTimeout(pending.timer);
+              pendingReplicaAckRef.current.delete(ctx.peerId);
+            }
+          }
+          autoReplicaPushCountRef.current.delete(ctx.peerId);
+          autoReplicaPushAtRef.current.delete(ctx.peerId);
+          return;
+        }
+        const now = Date.now();
+        const lastPush = autoReplicaPushAtRef.current.get(ctx.peerId) ?? 0;
+        const attempts = autoReplicaPushCountRef.current.get(ctx.peerId) ?? 0;
+        const retryDelay = Math.min(30_000, 4_000 * 2 ** Math.min(attempts, 3));
+        if (now - lastPush < retryDelay) return;
+        autoReplicaPushAtRef.current.set(ctx.peerId, now);
+        autoReplicaPushCountRef.current.set(ctx.peerId, attempts + 1);
+        replicaPushAction.send({ refresh: true }, { target: ctx.peerId }).catch(() => {});
       }));
       unsubsRef.current.push(playerAssignmentAction.onMessage((intent, ctx) => {
         if (!isHostRef.current || ctx.roles.includes('admin') || !validatePlayerCharacterAssignmentIntent(intent)) return;
@@ -1225,7 +1317,7 @@ export function MultiplayerProvider({ children }: { children: React.ReactNode })
         const target = incoming.defenderId
           ? current.characters.find(character => character.id === incoming.defenderId && !character.inStorage)
           : undefined;
-        if (!actor || incoming.attackerId !== assignedId || (incoming.defenderId && !target)) return;
+        if (!assignedId || !actor || incoming.attackerId !== assignedId || (incoming.defenderId && !target)) return;
         if (restrictPlayersRef.current && current.combatActive) {
           const activeEntry = current.initiativeEntries.find(entry => entry.id === current.activeEntryId);
           if (activeEntry?.characterId !== assignedId) return;
@@ -1233,12 +1325,17 @@ export function MultiplayerProvider({ children }: { children: React.ReactNode })
 
         const { seq: _incomingSeq, sentAt: _incomingSentAt, ...next } = incoming;
         liveCombatLastRef.current = JSON.stringify(next);
-        liveCombatStateRef.current?.set({
+       const nextState: LiveCombatState = {
           ...EMPTY_LIVE_COMBAT,
           ...next,
           seq: ++liveCombatSeqRef.current,
           sentAt: now,
-        }).catch(() => {});
+        };
+        const sessions = { ...liveCombatSessionsRef.current, [assignedId]: nextState };
+        liveCombatSessionsRef.current = sessions;
+        setLiveCombatSessions(sessions);
+        setLiveCombat(Object.values(sessions).sort((a, b) => b.sentAt - a.sentAt)[0] ?? null);
+        liveCombatStateRef.current?.set(sessions).catch(() => {});
       }));
       unsubsRef.current.push(playerMoveAction.onMessage((intent, ctx) => {
         if (!isHostRef.current || ctx.roles.includes('admin') || !validatePlayerTokenMove(intent)) return;
@@ -1506,8 +1603,42 @@ export function MultiplayerProvider({ children }: { children: React.ReactNode })
       unsubsRef.current.push(profile.onChange(() => refreshPeerView(room), { replay: true }));
       unsubsRef.current.push(room.onPeerJoin(() => refreshPeerView(room), { replay: true }));
       // A joining or re-joining player must receive the campaign copy again, so re-publish it.
-      unsubsRef.current.push(room.onPeerJoin(() => { if (isHostRef.current) setReplicaNonce(n => n + 1); }));
-      unsubsRef.current.push(room.onPeerLeave(() => refreshPeerView(room)));
+      unsubsRef.current.push(room.onPeerJoin(peer => {
+        if (!isHostRef.current || peer.roles.includes('admin')) return;
+        if (peer.userId) setPlayerCampaignCopyStatuses(current => ({ ...current, [peer.userId]: 'waiting' }));
+        autoReplicaPushCountRef.current.delete(peer.peerId);
+        autoReplicaPushAtRef.current.delete(peer.peerId);
+        replicaAckRevisionRef.current.delete(peer.peerId);
+        const pending = pendingReplicaAckRef.current.get(peer.peerId);
+        if (pending) clearTimeout(pending.timer);
+        pendingReplicaAckRef.current.delete(peer.peerId);
+        replicaPushAction.send({ refresh: true }, { target: peer.peerId }).catch(() => {});
+        setReplicaNonce(n => n + 1);
+      }));
+      unsubsRef.current.push(room.onPeerLeave(peer => {
+        const pending = pendingReplicaAckRef.current.get(peer.peerId);
+        if (pending) clearTimeout(pending.timer);
+        pendingReplicaAckRef.current.delete(peer.peerId);
+        replicaAckRevisionRef.current.delete(peer.peerId);
+        autoReplicaPushAtRef.current.delete(peer.peerId);
+        autoReplicaPushCountRef.current.delete(peer.peerId);
+        const disconnectedActorId = peer.userId ? assignmentsRef.current[peer.userId] : undefined;
+        if (disconnectedActorId) {
+          const sessions = { ...liveCombatSessionsRef.current };
+          delete sessions[disconnectedActorId];
+          liveCombatSessionsRef.current = sessions;
+          setLiveCombatSessions(sessions);
+          setLiveCombat(Object.values(sessions).sort((a, b) => b.sentAt - a.sentAt)[0] ?? null);
+          liveCombatStateRef.current?.set(sessions).catch(() => {});
+          aimLastRef.current.delete(disconnectedActorId);
+          setRelayedAims(current => {
+            const next = { ...current };
+            delete next[disconnectedActorId];
+            return next;
+          });
+        }
+        refreshPeerView(room);
+      }));
       unsubsRef.current.push(room.onError(roomError => {
         setError(`Peer-to-peer ${roomError.code}: ${roomError.message}`);
       }));
@@ -1710,6 +1841,10 @@ export function MultiplayerProvider({ children }: { children: React.ReactNode })
     const players = Object.entries(room.getPeers()).filter(([, peer]) => !peer.roles.includes('admin'));
     if (!players.length) throw new Error('No players are connected to receive campaign files.');
     const userIds = players.map(([, peer]) => peer.userId).filter((userId): userId is string => !!userId);
+    for (const [peerId] of players) {
+      autoReplicaPushCountRef.current.delete(peerId);
+      autoReplicaPushAtRef.current.delete(peerId);
+    }
     setPlayerCampaignCopyStatuses(current => ({
       ...current,
       ...Object.fromEntries(userIds.map(userId => [userId, 'waiting' as const])),
@@ -1991,23 +2126,43 @@ export function MultiplayerProvider({ children }: { children: React.ReactNode })
     responseActionRef.current?.send(response, { target: message.fromPeerId }).catch(() => {});
   }, [requests, role]);
 
+  const currentReplica = useMemo(
+    () => buildReplica(app as unknown as Record<string, unknown>),
+    [app],
+  );
   useEffect(() => {
     if (role !== 'host' || status !== 'hosting' || !app.loaded) return undefined;
     const timer = setTimeout(() => {
-      const replica = buildReplica(app as unknown as Record<string, unknown>);
-      // Trystero's shared state is capped at 65 KB here. Larger copies use the
-      // explicit chunked request path instead of silently failing state updates.
-      if (replicaJsonUtf8Size(replica) > 60_000) return;
-      replicaStateRef.current?.set(replica as never).catch(() => {});
-    }, 120);
+      const previous = hostReplicaBaselineRef.current;
+      if (!previous) {
+        hostReplicaBaselineRef.current = currentReplica;
+        hostReplicaRevisionRef.current = Math.max(1, hostReplicaRevisionRef.current);
+        return;
+      }
+      const delta = computeReplicaDelta(previous, currentReplica, hostReplicaRevisionRef.current);
+      if (!delta) return;
+      hostReplicaBaselineRef.current = currentReplica;
+      hostReplicaRevisionRef.current = delta.revision;
+      const room = roomRef.current;
+      if (!room) return;
+      for (const [peerId, peer] of Object.entries(room.getPeers())) {
+        if (peer.roles.includes('admin')) continue;
+        replicaDeltaActionRef.current?.send(delta, { target: peerId }).catch(() => {});
+        const previousPending = pendingReplicaAckRef.current.get(peerId);
+        if (previousPending) clearTimeout(previousPending.timer);
+        const timer = setTimeout(() => {
+          pendingReplicaAckRef.current.delete(peerId);
+          const currentPeer = roomRef.current?.getPeers()[peerId];
+          const receivedRevision = replicaAckRevisionRef.current.get(peerId) ?? 0;
+          if (currentPeer && receivedRevision < delta.revision) {
+            replicaPushActionRef.current?.send({ refresh: true }, { target: peerId }).catch(() => {});
+          }
+        }, 2500);
+        pendingReplicaAckRef.current.set(peerId, { revision: delta.revision, timer });
+      }
+    }, 100);
     return () => clearTimeout(timer);
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [
-    role, status, app.loaded, replicaNonce, app.campaignName, app.characters, app.initiativeEntries, app.combatLogEntries,
-    app.currentRound, app.combatActive, app.activeEntryId, app.customWeapons, app.customArmor, app.customAmmo,
-    app.customVehicles, app.customPerks, app.customConsumables, app.customTools, app.customWeaponMods, app.customRaces,
-    app.campaignStatuses, app.campaignRuleTags, app.campaignChemTags, app.campaignRaceTags, app.pendingCombatSkillActions,
-  ]);
+  }, [role, status, app.loaded, currentReplica, replicaNonce]);
 
   const publicRadioTrack = useMemo(() => radio.currentTrack
     ? { title: radio.currentTrack.title, artist: radio.currentTrack.artist, file: radio.currentTrack.file }
@@ -2130,8 +2285,30 @@ export function MultiplayerProvider({ children }: { children: React.ReactNode })
       if (fingerprint === liveCombatLastRef.current) return;
       liveCombatLastRef.current = fingerprint;
       const payload = next ? { ...EMPTY_LIVE_COMBAT, ...next, seq: ++liveCombatSeqRef.current, sentAt: Date.now() } : null;
-      if (isHostRef.current) {
-        liveCombatStateRef.current?.set(payload).catch(() => {});
+       if (isHostRef.current) {
+        if (!payload || !payload.attackerId) {
+          const previousActorId = hostLiveCombatActorRef.current;
+          if (previousActorId) {
+            const sessions = { ...liveCombatSessionsRef.current };
+            delete sessions[previousActorId];
+            liveCombatSessionsRef.current = sessions;
+            setLiveCombatSessions(sessions);
+            setLiveCombat(Object.values(sessions).sort((a, b) => b.sentAt - a.sentAt)[0] ?? null);
+            liveCombatStateRef.current?.set(sessions).catch(() => {});
+            hostLiveCombatActorRef.current = null;
+          }
+          return;
+        }
+        const sessions = { ...liveCombatSessionsRef.current };
+        if (hostLiveCombatActorRef.current && hostLiveCombatActorRef.current !== payload.attackerId) {
+          delete sessions[hostLiveCombatActorRef.current];
+        }
+        hostLiveCombatActorRef.current = payload.attackerId;
+        sessions[payload.attackerId] = payload;
+        liveCombatSessionsRef.current = sessions;
+        setLiveCombatSessions(sessions);
+        setLiveCombat(payload);
+        liveCombatStateRef.current?.set(sessions).catch(() => {});
         return;
       }
       const userId = selfUserIdRef.current;
@@ -2142,15 +2319,15 @@ export function MultiplayerProvider({ children }: { children: React.ReactNode })
   }, []);
 
   const publishAim = useCallback((aim: AimLine | null) => {
-    const fingerprint = JSON.stringify(aim);
-    if (fingerprint === aimLastRef.current) return;
-    aimLastRef.current = fingerprint;
     if (!aim) return;
+    const fingerprint = JSON.stringify(aim);
+    if (fingerprint === aimLastRef.current.get(aim.attackerId)) return;
+    aimLastRef.current.set(aim.attackerId, fingerprint);
+    setRelayedAims(current => ({ ...current, [aim.attackerId]: aim }));
     if (!isHostRef.current) {
       aimActionRef.current?.send(aim).catch(() => {});
       return;
     }
-    setRelayedAim(aim.defenderId ? aim : null);
     const room = roomRef.current;
     if (!room) return;
     for (const [peerId, peer] of Object.entries(room.getPeers())) {
@@ -2194,15 +2371,21 @@ export function MultiplayerProvider({ children }: { children: React.ReactNode })
     sendAttempt(0);
   }, [role]);
   const remoteAims = useMemo<AimLine[]>(() => {
-    const live = role === 'player' && liveCombat?.attackerId && liveCombat.defenderId
-      ? [{ attackerId: liveCombat.attackerId, defenderId: liveCombat.defenderId }] : [];
-    return [...(relayedAim ? [relayedAim] : []), ...live];
-  }, [role, relayedAim, liveCombat?.attackerId, liveCombat?.defenderId]);
+    const aims = Object.values(relayedAims).filter(aim => !!aim.defenderId);
+    const live = role === 'player'
+      ? Object.values(liveCombatSessions).flatMap(state => state.attackerId && state.defenderId
+        ? [{ attackerId: state.attackerId, defenderId: state.defenderId }]
+        : [])
+      : [];
+    return [...new Map([...aims, ...live].map(aim => [aim.attackerId, aim])).values()];
+  }, [role, relayedAims, liveCombatSessions]);
   const openLobby = useCallback(() => { router.navigate('/(tabs)/multiplayer'); }, []);
   const closeLobby = useCallback(() => { setLobbyOpen(false); }, []);
   const value: MultiplayerContextValue = {
     available, status, role, error, roomCode, shareUrl, peers, discordActivity, discordReady, discordChannelId, discordConfigMissing,
-    discordParticipants, discordCurrentUserName, snapshot, liveCombat, publishLiveCombat, syncedBoard, replicaReady: role === 'player' && !!replicaData && !!syncedBoard, replicaStatus: { campaignCopy: !!replicaData, board: !!syncedBoard, error: replicaTransferError }, playerCampaignCopyStatuses, remoteAims, publishAim, syncProgress, subscribeSyncEvents, assignedCharacter, dmMessages: privateDMHistory, assignments, selfUserId, displayName, passphrase, lastSession,
+     discordParticipants, discordCurrentUserName, snapshot, liveCombat,
+     liveCombatSessions: Object.values(liveCombatSessions).sort((a, b) => b.sentAt - a.sentAt),
+     publishLiveCombat, syncedBoard, replicaReady: role === 'player' && !!replicaData && !!syncedBoard, replicaStatus: { campaignCopy: !!replicaData, board: !!syncedBoard, error: replicaTransferError }, playerCampaignCopyStatuses, remoteAims, publishAim, syncProgress, subscribeSyncEvents, assignedCharacter, dmMessages: privateDMHistory, assignments, selfUserId, displayName, passphrase, lastSession,
     restrictPlayers, playerControlsRestricted: playerControlsRestricted(role, restrictPlayers),
     autoAcceptPlayerSheetEdits, pendingCharacterEdits: pendingCharacterEdits.map(({ intent: _intent, ...item }) => item),
     setRestrictPlayers, setAutoAcceptPlayerSheetEdits, resolveCharacterEdit, submitPlayerCharacterEdit,

@@ -12,14 +12,15 @@ interface Props {
 const MODE_LABEL = { single: 'Single shot', burst: 'Burst', targeted: 'Aimed shot', melee: 'Melee / unarmed' } as const;
 
 /**
- * Read-only combat monitor for connected players. Every field comes from the host-relayed live
- * stream, so selections, modifiers, rolls, damage results, and combat-log steps stay current.
+ * Read-only combat monitor for peers. Every field comes from the host-relayed live stream, so each
+ * actor's selections, modifiers, rolls, damage results, and combat-log steps stay current.
  */
 export default function LiveCombatMirror({ onOpenVisualizer, compact = false }: Props) {
   const c = useColors();
   const m = useMultiplayer();
   const snapshot = m.snapshot;
   const live = m.liveCombat;
+  const liveSessions = m.liveCombatSessions;
   const nameOf = (id: string | null | undefined) => {
     if (!id) return '—';
     return snapshot?.characters.find(character => character.id === id)?.name ?? 'Unknown';
@@ -57,12 +58,22 @@ export default function LiveCombatMirror({ onOpenVisualizer, compact = false }: 
     </>
   ) : <Text style={{ ...value, color: c.mutedForeground }}>No attack has been selected yet.</Text>;
   const recentLog = snapshot?.combatLog.slice(-12).reverse() ?? [];
+  const otherSessions = liveSessions.filter(item => item.attackerId !== live?.attackerId);
+  const sessionSummaries = otherSessions.map(item => (
+    <Text key={item.attackerId} style={value}>
+      {nameOf(item.attackerId)} → {nameOf(item.defenderId)} · {item.weaponName ?? 'No weapon'}
+      {item.fireMode ? ` · ${MODE_LABEL[item.fireMode]}` : ''}
+      {item.chanceToHit === null ? '' : ` · ${Math.round(item.chanceToHit)}%`}
+      {item.outcome ? ` · ${item.outcome}` : ''}
+      {item.damageApplied ? ' · damage applied' : ''}
+    </Text>
+  ));
 
   if (compact) {
     return (
       <View testID="live-combat-monitor" style={{ gap: 8 }}>
         <View style={card}>
-          <Text style={label}>LIVE COMBAT · TABLE VIEW</Text>
+          <Text style={label}>{m.role === 'host' ? 'LIVE COMBAT · PEER VIEW' : 'LIVE COMBAT · TABLE VIEW'}</Text>
           <Text style={value}>
             {snapshot
               ? snapshot.combatActive
@@ -70,9 +81,13 @@ export default function LiveCombatMirror({ onOpenVisualizer, compact = false }: 
                 : 'No combat is running.'
               : 'Waiting for the GM to share the campaign.'}
           </Text>
-          <Text testID="replica-status" style={{ fontSize: 10, color: c.mutedForeground }}>
-            Campaign copy {m.replicaStatus.campaignCopy ? 'received' : 'waiting'} · board {m.replicaStatus.board ? 'received' : 'waiting'}
-          </Text>
+          {m.role === 'player' ? (
+            <Text testID="replica-status" style={{ fontSize: 10, color: c.mutedForeground }}>
+              Campaign copy {m.replicaStatus.campaignCopy ? 'received' : 'waiting'} · board {m.replicaStatus.board ? 'received' : 'waiting'}
+            </Text>
+          ) : (
+            <Text style={{ fontSize: 10, color: c.mutedForeground }}>Live calculator states from {liveSessions.length} character(s).</Text>
+          )}
           {m.replicaStatus.error ? <Text testID="replica-status-error" style={{ fontSize: 10, color: c.destructive }}>{m.replicaStatus.error}</Text> : null}
           <Touch accessibilityRole="button" accessibilityLabel="Open combat visualizer" onPress={onOpenVisualizer}
             style={{ alignSelf: 'flex-start', paddingHorizontal: 12, paddingVertical: 8, borderRadius: 6, borderWidth: 1, borderColor: c.primary }}>
@@ -82,6 +97,7 @@ export default function LiveCombatMirror({ onOpenVisualizer, compact = false }: 
         <View style={card} testID="live-combat-selection">
           <Text style={label}>CURRENT ATTACK</Text>
           {currentAttack}
+          {sessionSummaries}
         </View>
         {recentLog.length > 0 ? (
           <View style={card} testID="live-combat-monitor-log">
@@ -96,7 +112,7 @@ export default function LiveCombatMirror({ onOpenVisualizer, compact = false }: 
   return (
     <ScrollView testID="live-combat-mirror" style={{ flex: 1, backgroundColor: c.background }} contentContainerStyle={{ padding: 14, gap: 12 }}>
       <View style={card}>
-        <Text style={label}>LIVE COMBAT · TABLE VIEW</Text>
+        <Text style={label}>{m.role === 'host' ? 'LIVE COMBAT · PEER VIEW' : 'LIVE COMBAT · TABLE VIEW'}</Text>
         <Text style={value}>
           {snapshot
             ? snapshot.combatActive
@@ -104,9 +120,13 @@ export default function LiveCombatMirror({ onOpenVisualizer, compact = false }: 
               : 'No combat is running.'
             : 'Waiting for the GM to share the campaign.'}
         </Text>
-        <Text testID="replica-status" style={{ fontSize: 10, color: c.mutedForeground }}>
-          Full GM screens: campaign copy {m.replicaStatus.campaignCopy ? 'received' : 'waiting'} · board {m.replicaStatus.board ? 'received' : 'waiting'}
-        </Text>
+        {m.role === 'player' ? (
+          <Text testID="replica-status" style={{ fontSize: 10, color: c.mutedForeground }}>
+            Full GM screens: campaign copy {m.replicaStatus.campaignCopy ? 'received' : 'waiting'} · board {m.replicaStatus.board ? 'received' : 'waiting'}
+          </Text>
+        ) : (
+          <Text style={{ fontSize: 10, color: c.mutedForeground }}>Live calculator states from {liveSessions.length} character(s).</Text>
+        )}
         {m.replicaStatus.error ? (
           <Text testID="replica-status-error" style={{ fontSize: 10, color: c.destructive }}>
             {m.replicaStatus.error}
@@ -132,6 +152,7 @@ export default function LiveCombatMirror({ onOpenVisualizer, compact = false }: 
       <View style={card} testID="live-combat-selection">
         <Text style={label}>CURRENT ATTACK</Text>
         {currentAttack}
+        {sessionSummaries}
       </View>
 
       {recentLog.length > 0 && (

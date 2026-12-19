@@ -10,11 +10,17 @@ import type { BoardToken } from './tacticalBoard.ts';
 /** AppState fields copied from the host to every player. */
 export const REPLICA_KEYS = [
   'campaignName', 'characters', 'initiativeEntries', 'combatLogEntries', 'currentRound', 'combatActive',
-  'activeEntryId', 'pendingCombatSkillActions', 'customWeapons', 'customArmor', 'customAmmo', 'ammoWeightProfiles',
+  'activeEntryId', 'pendingCombatSkillActions', 'radioStations', 'activeRadioStationId',
+  'customWeapons', 'customArmor', 'customAmmo', 'ammoWeightProfiles',
   'customConsumables', 'customTools', 'customVehicles', 'customBestiaryTemplates', 'builtInBestiaryOverrides',
-  'customWeaponMods', 'customPerks', 'deletedCustomPerks', 'customRaces', 'campaignRaceTags', 'campaignRuleTags',
-  'campaignChemTags', 'campaignStatuses', 'areaProfileRangeOverrides', 'hardcoreRadiationRules', 'aimingSpendsAP',
-  'floatingCombatTextEnabled',
+  'removedBuiltInBestiaryTemplateIds', 'bestiaryPortraits', 'vehicleCatalogPortraits',
+  'bestiaryPortraitSettings', 'vehicleCatalogPortraitSettings', 'customWeaponMods', 'customPerks',
+  'deletedCustomPerks', 'customCombatVoiceProfiles', 'customCombatWeaponSoundProfiles',
+  'customRaces', 'campaignRaceTags', 'campaignRuleTags', 'campaignChemTags', 'campaignStatuses',
+  'lootTables', 'encounterTables', 'campaignMaps', 'areaProfileRangeOverrides', 'hardcoreRadiationRules',
+  'aimingSpendsAP', 'floatingCombatTextEnabled', 'visualTheme', 'missingExplosiveBlastZoneHouseRule',
+  'automaticInventoryTrackingEnabled', 'ammoWeightEnabled', 'mutantGhoulRadiationRules',
+  'ghoulRadiationHealingOption', 'vehicleCrashExitMode',
 ] as const;
 
 const MAX_LOG_ENTRIES = 200;

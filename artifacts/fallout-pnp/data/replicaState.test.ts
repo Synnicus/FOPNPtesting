@@ -13,6 +13,22 @@ test('replica copies strip embedded images', () => {
   assert.equal((replica.characters as Record<string, unknown>[])[0].portrait, undefined);
 });
 
+test('replica bootstraps include campaign libraries, rules, maps, and radio state', () => {
+  const replica = buildReplica({
+    characters: [], initiativeEntries: [], currentRound: 1, combatActive: false,
+    campaignMaps: [{ id: 'map', name: 'GM map' }],
+    customCombatVoiceProfiles: [{ id: 'voice', name: 'Custom voice' }],
+    automaticInventoryTrackingEnabled: true,
+    vehicleCrashExitMode: 'prompt',
+    activeRadioStationId: 'station',
+  });
+  assert.deepEqual(replica.campaignMaps, [{ id: 'map', name: 'GM map' }]);
+  assert.deepEqual(replica.customCombatVoiceProfiles, [{ id: 'voice', name: 'Custom voice' }]);
+  assert.equal(replica.automaticInventoryTrackingEnabled, true);
+  assert.equal(replica.vehicleCrashExitMode, 'prompt');
+  assert.equal(replica.activeRadioStationId, 'station');
+});
+
 test('patch contains only changed characters', () => {
   const a = ch('a'); const b = ch('b');
   const base = slice([a, b]);

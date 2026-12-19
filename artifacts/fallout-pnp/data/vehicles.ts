@@ -954,7 +954,8 @@ export function vehicleTargetToHitPenalty(vehicle: VehicleProfile | null | undef
 
 export function spawnVehicleCharacter(vehicle: VehicleProfile, id: string): Character {
   const snapshot = vehicleWithDefaults(vehicle);
-  if (!snapshot.isCustom) snapshot.builtInCatalogId = snapshot.builtInCatalogId ?? snapshot.id;
+  const builtInCatalogId = snapshot.builtInCatalogId ?? (!snapshot.isCustom ? snapshot.id : undefined);
+  if (builtInCatalogId) snapshot.builtInCatalogId = builtInCatalogId;
   else delete snapshot.builtInCatalogId;
   const performance = resolveVehiclePerformance(snapshot);
   snapshot.id = `vehicle-${id}`;

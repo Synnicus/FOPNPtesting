@@ -252,6 +252,23 @@ test('spawned and legacy built-in vehicles retain catalog artwork identity', () 
   });
 });
 
+test('custom copies of built-in vehicles retain source artwork when spawned', () => {
+  const source = BUILT_IN_VEHICLES.find(vehicle => vehicle.id === 'corvega_highwayman');
+  assert.ok(source);
+  const copy = {
+    ...source,
+    id: 'corvega_custom_copy',
+    name: `${source.name} (Copy)`,
+    isCustom: true,
+    builtInCatalogId: source.id,
+  };
+  const spawned = spawnVehicleCharacter(copy, 'custom-art-copy');
+  assert.equal(spawned.vehicle?.isCustom, true);
+  assert.equal(spawned.vehicle?.builtInCatalogId, source.id);
+  assert.equal(builtInVehicleCatalogId(spawned.vehicle), undefined,
+    'art identity must not make a custom copy behave like a built-in vehicle');
+});
+
 test('vehicle system is disabled only after losing more than 66 percent of its HP', () => {
   assert.equal(vehicleSystemStatus({ id: 'engine', name: 'Engine', kind: 'engine', currentHp: 34, maxHp: 100 }), 'operational');
   assert.equal(vehicleSystemStatus({ id: 'engine', name: 'Engine', kind: 'engine', currentHp: 33, maxHp: 100 }), 'disabled');

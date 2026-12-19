@@ -162,6 +162,33 @@ test('background stretch and tile dimensions are retained in full views and delt
   assert.deepEqual(applyValidatedDelta(initial, delta!), next);
 });
 
+test('vehicle speed and queued route arrive in multiplayer deltas for remote motion playback', () => {
+  const queued = board({
+    tokens: [{
+      characterId: 'pc', q: 1, r: 1, width: 2, length: 3, facing: 0, speedKph: 0,
+      path: {
+        round: 1, speedKph: 40, maneuver: 'straight',
+        cells: [{ q: 2, r: 1 }, { q: 3, r: 1 }, { q: 4, r: 1 }],
+        facing: 0, check: 'success', target: 50,
+      },
+    }],
+  });
+  const moved = board({
+    tokens: [{ characterId: 'pc', q: 4, r: 1, width: 2, length: 3, facing: 0, speedKph: 40 }],
+  });
+  const initial = buildSyncBoardView(source(queued)).view;
+  const next = buildSyncBoardView(source(moved)).view;
+  assert.equal(initial.board.tokens[0]?.path?.speedKph, 40);
+  assert.equal(initial.board.tokens[0]?.speedKph, 0);
+  const delta = diffBoardView(initial, next, 2);
+  const applied = applyValidatedDelta(initial, delta!);
+  assert.deepEqual(applied, next);
+  assert.deepEqual(
+    { q: applied?.board.tokens[0]?.q, r: applied?.board.tokens[0]?.r, speedKph: applied?.board.tokens[0]?.speedKph },
+    { q: 4, r: 1, speedKph: 40 },
+  );
+});
+
 test('asset chunks reassemble, verify the hash and refuse tampering', () => {
   const id = assetIdFor(IMAGE);
   const chunks = chunkAsset(id, IMAGE);

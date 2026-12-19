@@ -286,9 +286,16 @@ export default function CombatHudDock({
     ? measuredCenterControlsWidth
     : horizontalCenterWidth;
   const ap = Math.max(0, currentAP);
-  const apLimit = Math.max(1, maxAP);
   const shownAP = movementPreviewAP === null ? ap : Math.max(0, movementPreviewAP);
-  const apPercent = Math.min(100, Math.round((shownAP / apLimit) * 100));
+  const apDotCount = Math.max(0, Math.min(20, Math.floor(shownAP)));
+  const apDotGap = compact ? 1 : 2;
+  const apReadoutWidth = compact ? 36 : 44;
+  const apDotsAvailableWidth = Math.max(0, centerControlsWidth - apReadoutWidth - 12);
+  const apDotSize = apDotCount > 0
+    ? Math.max(2, Math.min(compact ? 5 : 6, (
+      apDotsAvailableWidth - Math.max(0, apDotCount - 1) * apDotGap
+    ) / apDotCount))
+    : compact ? 4 : 5;
   const selectedWeaponSlot = weaponSlots.find(slot => slot.id === selectedWeaponId);
   const controlSizing = calculateCombatHudSizing({
     availableWidth: centerControlsWidth,
@@ -700,21 +707,58 @@ export default function CombatHudDock({
           gap: 6,
         }}
       >
+        <View
+          testID="combat-hud-ap-status"
+          style={{
+            minHeight: compact ? 14 : 18,
+            flexDirection: 'row',
+            alignItems: 'center',
+            justifyContent: 'space-between',
+            gap: 8,
+          }}
+        >
+          <View
+            testID="combat-hud-ap-dots"
+            accessibilityElementsHidden
+            importantForAccessibility="no-hide-descendants"
+            style={{ flex: 1, minWidth: 0, flexDirection: 'row', alignItems: 'center', gap: apDotGap }}
+          >
+            {Array.from({ length: apDotCount }, (_, index) => (
+              <View
+                key={`combat-hud-ap-${index}`}
+                style={{
+                  width: apDotSize,
+                  height: apDotSize,
+                  borderRadius: apDotSize / 2,
+                  backgroundColor: movementPreviewAP !== null && movementPreviewInvalid
+                    ? colors.destructive
+                    : colors.targetInRange,
+                  borderWidth: 0.5,
+                  borderColor: colors.background,
+                }}
+              />
+            ))}
+          </View>
+          <Text
+            testID="combat-hud-ap-readout"
+            accessibilityLabel={tr(
+              movementPreviewAP === null ? 'AP {0}/{1}' : 'AP AFTER MOVE {0}/{1}',
+              Math.floor(shownAP),
+              Math.floor(maxAP),
+            )}
+            style={{
+              minWidth: apReadoutWidth,
+              color: movementPreviewAP !== null && movementPreviewInvalid ? colors.destructive : colors.primary,
+              fontSize: compact ? 9 : 11,
+              fontWeight: '900',
+              fontVariant: ['tabular-nums'],
+              textAlign: 'right',
+            }}
+          >
+            {Math.floor(shownAP)}/{Math.floor(maxAP)}
+          </Text>
+        </View>
         {!horizontalLayout ? <View style={{ gap: 3 }}>
-          <View style={{ flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', gap: 6 }}>
-            <Text style={{ color: colors.mutedForeground, fontSize: compact ? 8 : 9, fontWeight: '800', letterSpacing: 1 }}>
-              {tr(movementPreviewAP === null ? 'AP REMAINING' : 'AP AFTER MOVE')}
-            </Text>
-            <Text
-              accessibilityLabel={tr('AP {0}/{1}', shownAP, maxAP)}
-              style={{ color: colors.primary, fontSize: compact ? 10 : 12, fontWeight: '900', fontVariant: ['tabular-nums'] }}
-            >
-              {tr('AP {0}/{1}', shownAP, maxAP)}
-            </Text>
-          </View>
-          <View style={{ height: 5, overflow: 'hidden', borderRadius: 3, backgroundColor: colors.border }}>
-            <View style={{ width: `${apPercent}%`, height: '100%', backgroundColor: movementPreviewInvalid ? colors.destructive : colors.primary }} />
-          </View>
           {attacker ? (
             <Text
               testID="combat-hud-selected-unit-info"
@@ -744,7 +788,12 @@ export default function CombatHudDock({
               && canSwitchHeldWeapon
               && !slot.isMounted;
             const canReload = slot.canReload && !isWreckageEscaping;
-            const costSummary = slot.modes.map(mode => `${mode.key}${mode.ap}`).join(' ');
+            const magazineSize = Math.max(0, Math.floor(slot.magazineSize ?? 0));
+            const currentAmmo = Math.max(0, Math.floor(slot.currentAmmo ?? 0));
+            const ammoSummary = magazineSize > 0 ? `${currentAmmo}/${magazineSize}` : '—';
+            const accessibleAmmo = magazineSize > 0
+              ? `${currentAmmo} of ${magazineSize} shots in magazine`
+              : 'No magazine';
             const accessibleModes = slot.modes.map(mode => `${tr(mode.name)} ${mode.ap} AP`).join(', ');
             const reloadButton = slot === selectedWeaponSlot && (slot.magazineSize ?? 0) > 0 ? (
               <TouchableOpacity
@@ -813,7 +862,7 @@ export default function CombatHudDock({
                 accessibilityRole="button"
                 accessibilityLabel={selected && canToggleThisHeldWeapon
                   ? tr('Switch to the other held weapon')
-                  : tr('Select weapon {0}', `${slot.hand}, ${slot.name}. ${accessibleModes}`)}
+                  : tr('Select weapon {0}', `${slot.hand}, ${slot.name}. ${accessibleAmmo}. ${accessibleModes}`)}
                 accessibilityState={{ selected, disabled: isWreckageEscaping }}
                 disabled={isWreckageEscaping}
                 onPress={() => selected && canToggleThisHeldWeapon ? onToggleWeapon() : onSelectWeapon(slot.id)}
@@ -859,20 +908,21 @@ export default function CombatHudDock({
                   {slot.name}
                 </Text>
                 <Text
-                  testID="combat-hud-weapon-ap-summary"
+                  testID="combat-hud-weapon-ammo-summary"
                   numberOfLines={1}
                   ellipsizeMode="tail"
                   style={{
                     width: '100%',
                     minWidth: 0,
                     flexShrink: 1,
-                    color: colors.mutedForeground,
+                    color: selected ? colors.primary : colors.mutedForeground,
                     fontSize: 7,
+                    fontWeight: '800',
                     fontVariant: ['tabular-nums'],
                     textAlign: 'center',
                   }}
                 >
-                  {costSummary || '—'}
+                  {ammoSummary}
                 </Text>
               </TouchableOpacity>
             );

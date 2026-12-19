@@ -177,7 +177,7 @@ async function inspectHud(width, height) {
       center: rect(byId('combat-hud-center-controls')),
       weapon: rect(document.querySelector('[data-testid^="combat-hud-weapon-"]')),
       weaponName: rect(byId('combat-hud-weapon-name')),
-      weaponApSummary: rect(byId('combat-hud-weapon-ap-summary')),
+      weaponAmmoSummary: rect(byId('combat-hud-weapon-ammo-summary')),
       reload: rect(byId('combat-hud-reload')),
       reloadLabel: rect(byId('combat-hud-reload-label')),
       reloadControls: rect(byId('combat-hud-reload-controls')),
@@ -231,7 +231,7 @@ async function inspectHud(width, height) {
       },
       selectedName: byId('combat-hud-selected-character-name').textContent.trim(),
       weaponNameText: byId('combat-hud-weapon-name').textContent.trim(),
-      weaponApSummaryText: byId('combat-hud-weapon-ap-summary').textContent.trim(),
+      weaponAmmoSummaryText: byId('combat-hud-weapon-ammo-summary').textContent.trim(),
       reloadLabelText: byId('combat-hud-reload-label').textContent.trim(),
       reloadDisabled: reload.disabled || reload.getAttribute('aria-disabled') === 'true',
       modeLabels,
@@ -245,7 +245,7 @@ async function inspectHud(width, height) {
   })()`));
 
   const nonzero = ['dock', 'log', 'selected', 'name', 'portrait', 'status', 'center',
-    'weapon', 'weaponName', 'weaponApSummary', 'reload', 'reloadLabel', 'reloadControls', 'modes', 'actions', 'target', 'move',
+    'weapon', 'weaponName', 'weaponAmmoSummary', 'reload', 'reloadLabel', 'reloadControls', 'modes', 'actions', 'target', 'move',
     'attack', 'openActions', 'endTurn'];
   for (const key of nonzero) {
     const box = layout.groups[key];
@@ -256,18 +256,18 @@ async function inspectHud(width, height) {
   }
   assert.ok(layout.selectedName.length > 0, `The selected combatant name should render: ${JSON.stringify(layout)}`);
   assert.match(layout.weaponNameText, /^Custom:/, `The long custom weapon name should render: ${JSON.stringify(layout)}`);
-  assert.match(layout.weaponApSummaryText, /S125 A250 B375/,
-    `The full AP cost summary should remain available: ${JSON.stringify(layout)}`);
+  assert.equal(layout.weaponAmmoSummaryText, '4/10',
+    `The loaded ammunition should replace the mode-cost shorthand: ${JSON.stringify(layout)}`);
   assert.equal(layout.reloadLabelText, 'RELOAD', `The compact Reload label should stay readable: ${JSON.stringify(layout)}`);
   assert.ok(layout.visibleModes.length > 0, `At least one shot mode should render: ${JSON.stringify(layout)}`);
   assert.deepEqual(layout.modeApLabels.map(label => label.text), ['125 AP', '250 AP', '375 AP'],
     `Every shot-mode AP cost should render as a readable label: ${JSON.stringify(layout.modeApLabels)}`);
-  for (const label of [layout.groups.weaponName, layout.groups.weaponApSummary, layout.groups.reloadLabel,
+  for (const label of [layout.groups.weaponName, layout.groups.weaponAmmoSummary, layout.groups.reloadLabel,
     ...layout.modeLabels, ...layout.modeApLabels]) {
     const parent = label.id?.startsWith('combat-hud-fire-mode-')
       ? layout.visibleModes.find(mode => mode.id === label.id.replace('combat-hud-fire-mode-label-', 'combat-hud-fire-mode-').replace('combat-hud-fire-mode-ap-', 'combat-hud-fire-mode-'))
       : null;
-    const outer = parent ?? (label === layout.groups.weaponName || label === layout.groups.weaponApSummary
+    const outer = parent ?? (label === layout.groups.weaponName || label === layout.groups.weaponAmmoSummary
       ? layout.groups.weapon
       : label === layout.groups.reloadLabel ? layout.groups.reload : null);
     if (outer) {

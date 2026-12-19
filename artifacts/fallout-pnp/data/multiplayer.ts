@@ -159,9 +159,10 @@ export interface PlayerCharacterAssignmentIntent {
   characterId: string;
 }
 
-export type PlayerCampaignCopyStatus = 'waiting' | 'received' | 'error';
+export type PlayerCampaignCopyStatus = 'waiting' | 'received' | 'error' | 'desynced';
 export interface PlayerCampaignCopyStatusIntent {
   status: PlayerCampaignCopyStatus;
+  revision?: number;
 }
 
 export function validatePlayerCharacterAssignmentIntent(value: unknown): value is PlayerCharacterAssignmentIntent {
@@ -174,8 +175,9 @@ export function validatePlayerCharacterAssignmentIntent(value: unknown): value i
 export function validatePlayerCampaignCopyStatusIntent(value: unknown): value is PlayerCampaignCopyStatusIntent {
   if (!value || typeof value !== 'object') return false;
   const intent = value as Partial<PlayerCampaignCopyStatusIntent>;
-  return ['waiting', 'received', 'error'].includes(intent.status ?? '')
-    && Object.keys(value).every(key => key === 'status');
+  return ['waiting', 'received', 'error', 'desynced'].includes(intent.status ?? '')
+    && (intent.revision === undefined || (Number.isSafeInteger(intent.revision) && intent.revision >= 0))
+    && Object.keys(value).every(key => key === 'status' || key === 'revision');
 }
 
 /** A player's context only exposes their own messages; the host can see every player's inbox. */

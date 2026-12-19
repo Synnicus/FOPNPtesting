@@ -717,64 +717,101 @@ function ProtectionBreakdownLines({
 }
 
 // ─── Character Picker Modal ───────────────────────────────────────────────────
-function CharacterPickerModal({ visible, onClose, onSelect, title, characters, allWeapons, allArmor, hardcoreRadiationRules, mutantGhoulRadiationRules, ghoulRadiationHealingOption, clearRole, onClear }: {
+function CharacterPickerModal({ visible, onClose, onSelect, title, characters, allWeapons, allArmor, hardcoreRadiationRules, mutantGhoulRadiationRules, ghoulRadiationHealingOption, clearRole, onClear, inline = false }: {
   visible: boolean; onClose: () => void; onSelect: (id: string) => void;
   title: string; characters: Character[]; allWeapons: Weapon[]; allArmor: Parameters<typeof resolveArmorAwareSheet>[0]['allArmor'];
   hardcoreRadiationRules: boolean;
   mutantGhoulRadiationRules: boolean;
   ghoulRadiationHealingOption: 1 | 2 | 3 | 4;
+  inline?: boolean;
   clearRole?: 'Attacker' | 'Defender'; onClear?: () => void;
 }) {
   const colors = useColors();
+  const pickerPanel = (
+    <View style={{
+      height: inline ? '100%' : undefined,
+      maxHeight: inline ? '100%' : '80%',
+      backgroundColor: colors.card,
+      borderTopLeftRadius: inline ? colors.radius : 16,
+      borderTopRightRadius: inline ? colors.radius : 16,
+      borderRadius: inline ? colors.radius : undefined,
+      borderWidth: 1,
+      borderColor: colors.border,
+      overflow: 'hidden',
+    }}>
+      <View style={{ flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center', padding: 16, borderBottomWidth: 1, borderBottomColor: colors.border }}>
+        <Text style={{ fontSize: 14, fontFamily: 'Inter_700Bold', color: colors.primary, letterSpacing: 2 }}>{title}</Text>
+        <TouchableOpacity testID="combat-character-picker-close" accessibilityRole="button" accessibilityLabel="Close character picker" onPress={onClose}><Feather name="x" size={22} color={colors.mutedForeground} /></TouchableOpacity>
+      </View>
+      {onClear && clearRole && (
+        <TouchableOpacity
+          testID={`combat-character-picker-clear-${clearRole.toLowerCase()}`}
+          style={{ flexDirection: 'row', alignItems: 'center', gap: 10, paddingHorizontal: 16, paddingVertical: 12, borderBottomWidth: 1, borderBottomColor: colors.border }}
+          onPress={() => { onClear(); onClose(); }}
+        >
+          <Feather name="x-circle" size={18} color={colors.destructive} />
+          <Text style={{ fontSize: 12, fontFamily: 'Inter_700Bold', color: colors.destructive, letterSpacing: 1 }}>
+            <Text>CLEAR</Text><Text> · </Text><Text style={{ textTransform: 'uppercase' }}>{clearRole}</Text>
+          </Text>
+        </TouchableOpacity>
+      )}
+      {characters.length === 0 ? (
+        <View style={{ padding: 40, alignItems: 'center', gap: 12 }}>
+          <Feather name="users" size={40} color={colors.mutedForeground} />
+          <Text style={{ fontSize: 14, fontFamily: 'Inter_400Regular', color: colors.mutedForeground, textAlign: 'center' }}>No characters yet. Add them in the Characters tab.</Text>
+        </View>
+      ) : (
+        <FlatList data={characters} keyExtractor={c => c.id} renderItem={({ item: c }) => {
+          const weapon = allWeapons.find(w => w.id === c.equippedWeaponId);
+          const ammoState = c.weaponAmmoStates?.find(a => a.weaponId === c.equippedWeaponId);
+          const sheet = resolveCombatSheet(
+            c, allArmor, true, hardcoreRadiationRules, mutantGhoulRadiationRules, ghoulRadiationHealingOption,
+          );
+          return (
+            <TouchableOpacity testID={`combat-character-picker-option-${c.id}`} style={{ flexDirection: 'row', alignItems: 'center', padding: 14, borderBottomWidth: 1, borderBottomColor: colors.border }} onPress={() => { onSelect(c.id); onClose(); }}>
+              <CharacterAvatar portrait={c.portrait} name={c.name} size={40} dead={!c.vehicle && c.currentHp <= 0} />
+              <View style={{ flex: 1, marginLeft: 12 }}>
+                <Text style={{ fontSize: 15, fontFamily: 'Inter_600SemiBold', color: colors.foreground }}>{c.name}</Text>
+                <Text style={{ fontSize: 12, fontFamily: 'Inter_400Regular', color: colors.mutedForeground, marginTop: 2 }}>
+                  {c.vehicle
+                    ? `VEHICLE · AC ${c.vehicle.armorClass} · Structure ${c.currentHp}/${c.maxHp} HP${c.vehicle.mountedWeapons.length ? ` · ${c.vehicle.mountedWeapons.join(', ')}` : ''}`
+                    : `AC ${sheet.armorClass} · HP ${c.currentHp}/${c.maxHp} · AP ${c.currentAP ?? sheet.maxAP}/${sheet.maxAP}${weapon ? ` · ${weapon.name}` : ''}${weapon && weapon.magazineSize > 0 ? ` [${ammoState?.currentAmmo ?? weapon.magazineSize}/${weapon.magazineSize}]` : ''}`}
+                </Text>
+              </View>
+              <Text style={{ fontSize: 11, fontFamily: 'Inter_700Bold', letterSpacing: 1, color: c.type === 'pc' ? colors.primary : colors.destructive }}>{c.vehicle ? 'VEHICLE' : c.type.toUpperCase()}</Text>
+            </TouchableOpacity>
+          );
+        }} />
+      )}
+    </View>
+  );
+
+  if (inline) {
+    return visible ? (
+      <View
+        testID="combat-visualizer-aim-defender-picker"
+        style={{
+          position: 'absolute',
+          top: 0,
+          right: 0,
+          bottom: 0,
+          left: 0,
+          zIndex: 100,
+          elevation: 100,
+          justifyContent: 'center',
+          padding: 8,
+          backgroundColor: 'rgba(0,0,0,0.78)',
+        }}
+      >
+        {pickerPanel}
+      </View>
+    ) : null;
+  }
+
   return (
     <Modal visible={visible} transparent animationType="slide" onRequestClose={onClose}>
       <View style={{ flex: 1, justifyContent: 'flex-end', backgroundColor: 'rgba(0,0,0,0.8)' }}>
-        <View style={{ maxHeight: '80%', backgroundColor: colors.card, borderTopLeftRadius: 16, borderTopRightRadius: 16, borderWidth: 1, borderColor: colors.border, overflow: 'hidden' }}>
-          <View style={{ flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center', padding: 16, borderBottomWidth: 1, borderBottomColor: colors.border }}>
-            <Text style={{ fontSize: 14, fontFamily: 'Inter_700Bold', color: colors.primary, letterSpacing: 2 }}>{title}</Text>
-            <TouchableOpacity testID="combat-character-picker-close" accessibilityRole="button" accessibilityLabel="Close character picker" onPress={onClose}><Feather name="x" size={22} color={colors.mutedForeground} /></TouchableOpacity>
-          </View>
-          {onClear && clearRole && (
-            <TouchableOpacity
-              testID={`combat-character-picker-clear-${clearRole.toLowerCase()}`}
-              style={{ flexDirection: 'row', alignItems: 'center', gap: 10, paddingHorizontal: 16, paddingVertical: 12, borderBottomWidth: 1, borderBottomColor: colors.border }}
-              onPress={() => { onClear(); onClose(); }}
-            >
-              <Feather name="x-circle" size={18} color={colors.destructive} />
-              <Text style={{ fontSize: 12, fontFamily: 'Inter_700Bold', color: colors.destructive, letterSpacing: 1 }}>
-                <Text>CLEAR</Text><Text> · </Text><Text style={{ textTransform: 'uppercase' }}>{clearRole}</Text>
-              </Text>
-            </TouchableOpacity>
-          )}
-          {characters.length === 0 ? (
-            <View style={{ padding: 40, alignItems: 'center', gap: 12 }}>
-              <Feather name="users" size={40} color={colors.mutedForeground} />
-              <Text style={{ fontSize: 14, fontFamily: 'Inter_400Regular', color: colors.mutedForeground, textAlign: 'center' }}>No characters yet. Add them in the Characters tab.</Text>
-            </View>
-          ) : (
-            <FlatList data={characters} keyExtractor={c => c.id} renderItem={({ item: c }) => {
-              const weapon = allWeapons.find(w => w.id === c.equippedWeaponId);
-              const ammoState = c.weaponAmmoStates?.find(a => a.weaponId === c.equippedWeaponId);
-               const sheet = resolveCombatSheet(
-                 c, allArmor, true, hardcoreRadiationRules, mutantGhoulRadiationRules, ghoulRadiationHealingOption,
-               );
-              return (
-                <TouchableOpacity testID={`combat-character-picker-option-${c.id}`} style={{ flexDirection: 'row', alignItems: 'center', padding: 14, borderBottomWidth: 1, borderBottomColor: colors.border }} onPress={() => { onSelect(c.id); onClose(); }}>
-                  <CharacterAvatar portrait={c.portrait} name={c.name} size={40} dead={!c.vehicle && c.currentHp <= 0} />
-                  <View style={{ flex: 1, marginLeft: 12 }}>
-                    <Text style={{ fontSize: 15, fontFamily: 'Inter_600SemiBold', color: colors.foreground }}>{c.name}</Text>
-                    <Text style={{ fontSize: 12, fontFamily: 'Inter_400Regular', color: colors.mutedForeground, marginTop: 2 }}>
-                      {c.vehicle
-                        ? `VEHICLE · AC ${c.vehicle.armorClass} · Structure ${c.currentHp}/${c.maxHp} HP${c.vehicle.mountedWeapons.length ? ` · ${c.vehicle.mountedWeapons.join(', ')}` : ''}`
-                        : `AC ${sheet.armorClass} · HP ${c.currentHp}/${c.maxHp} · AP ${c.currentAP ?? sheet.maxAP}/${sheet.maxAP}${weapon ? ` · ${weapon.name}` : ''}${weapon && weapon.magazineSize > 0 ? ` [${ammoState?.currentAmmo ?? weapon.magazineSize}/${weapon.magazineSize}]` : ''}`}
-                    </Text>
-                  </View>
-                  <Text style={{ fontSize: 11, fontFamily: 'Inter_700Bold', letterSpacing: 1, color: c.type === 'pc' ? colors.primary : colors.destructive }}>{c.vehicle ? 'VEHICLE' : c.type.toUpperCase()}</Text>
-                </TouchableOpacity>
-              );
-            }} />
-          )}
-        </View>
+        {pickerPanel}
       </View>
     </Modal>
   );
@@ -1632,6 +1669,7 @@ export default function CombatScreen() {
   // Pickers
   const [showAttackerPicker, setShowAttackerPicker] = useState(false);
   const [showDefenderPicker, setShowDefenderPicker] = useState(false);
+  const [showAimPopupDefenderPicker, setShowAimPopupDefenderPicker] = useState(false);
   const [showAddCombatantPicker, setShowAddCombatantPicker] = useState(false);
   const [showApActions, setShowApActions] = useState(false);
   const [showLayDevicePicker, setShowLayDevicePicker] = useState(false);
@@ -5480,7 +5518,10 @@ export default function CombatScreen() {
       >
         {!!app.tacticalError && <Text style={{ color: colors.destructive }}>{app.tacticalError}</Text>}
         {!!boardAttackBlock && <Text style={{ color: colors.destructive }}>{boardAttackBlock}</Text>}
-        {!aimPopup && multiplayer?.role === 'player' && multiplayer.replicaStatus.campaignCopy && (
+        {!aimPopup && (
+          (multiplayer?.role === 'player' && multiplayer.replicaStatus.campaignCopy)
+          || (multiplayer?.role === 'host' && multiplayer.liveCombatSessions.length > 0)
+        ) && (
           <LiveCombatMirror compact onOpenVisualizer={() => {
             setUseBoardRange(true);
             setShowBoard(true);
@@ -5886,7 +5927,13 @@ export default function CombatScreen() {
             {!aimPopup && <Feather name={stackCombatantCards ? 'arrow-down' : 'arrow-right'} size={20} color={colors.mutedForeground} style={{ alignSelf: "center" }} />}
 
             {/* Defender */}
-            <TouchableOpacity testID="combat-defender-card" accessibilityRole="button" accessibilityHint="Opens the defender character picker." style={{ position: 'relative', overflow: 'hidden', flex: stackCombatantCards ? undefined : 1, width: stackCombatantCards ? '100%' : undefined, minWidth: 0, flexDirection: 'column', alignItems: 'stretch', backgroundColor: defender?.portrait ? 'transparent' : colors.secondary, borderRadius: colors.radius, borderWidth: 1, borderColor: defender ? colors.destructive : colors.border, padding: 9, gap: 7, minHeight: 100 }} onPress={() => setShowDefenderPicker(true)}>
+            <TouchableOpacity
+              testID="combat-defender-card"
+              accessibilityRole="button"
+              accessibilityHint={aimPopup ? 'Opens defender selection in the visualizer.' : 'Opens the defender character picker.'}
+              style={{ position: 'relative', overflow: 'hidden', flex: stackCombatantCards ? undefined : 1, width: stackCombatantCards ? '100%' : undefined, minWidth: 0, flexDirection: 'column', alignItems: 'stretch', backgroundColor: defender?.portrait ? 'transparent' : colors.secondary, borderRadius: colors.radius, borderWidth: 1, borderColor: defender ? colors.destructive : colors.border, padding: 9, gap: 7, minHeight: 100 }}
+              onPress={() => aimPopup ? setShowAimPopupDefenderPicker(true) : setShowDefenderPicker(true)}
+            >
               {defender && <PortraitCardBackground uri={defender.portrait} fit={defender.portraitFit ?? 'cover'} offset={defender.portraitOffset} scrimColor={colors.card} overlayColor={!defender.vehicle && defender.currentHp <= 0 ? colors.destructive : undefined} />}
               {defender ? (
                 <>
@@ -7103,10 +7150,34 @@ export default function CombatScreen() {
   );
   const combatPanel = renderCombatPanel();
   const aimPopupCombatPanel = renderCombatPanel(true);
-  // Keep picker and confirmation modals outside the visualizer's Modal. When
-  // these live inside combatPanel, React Native Web nests them under the board
-  // portal, leaving them behind the visualizer overlay and making the menu
-  // buttons appear unresponsive.
+  const aimPopupDefenderPicker = showAimPopupDefenderPicker ? (
+    <CharacterPickerModal
+      inline
+      visible
+      onClose={() => setShowAimPopupDefenderPicker(false)}
+      onSelect={id => {
+        setDefenderId(id);
+        setSelectedVehicleSystemSelection(null);
+        setUseBoardRange(true);
+      }}
+      onClear={() => {
+        setDefenderId(null);
+        setSelectedVehicleSystemSelection(null);
+        setShowVehicleSystemPicker(false);
+      }}
+      clearRole="Defender"
+      title="SELECT DEFENDER"
+      characters={activeCharacters.filter(character => character.id !== attackerId && !character.combatDevice)}
+      allWeapons={allWeapons}
+      allArmor={allArmor}
+      hardcoreRadiationRules={hardcoreRadiationRules}
+      mutantGhoulRadiationRules={mutantGhoulRadiationRules}
+      ghoulRadiationHealingOption={ghoulRadiationHealingOption}
+    />
+  ) : null;
+  // Keep native picker and confirmation modals outside the visualizer's Modal:
+  // React Native Web can nest them under its board portal. The AIM defender
+  // picker instead uses a non-Modal overlay rendered by the visualizer popup.
   const areaAttackModalProps = {
     combatants: areaAttackPreset?.targetZones ? activeCharacters.filter(c => c.currentHp > 0 && !c.combatDevice) : initiativeEntries.flatMap(entry => {
       const c = characters.find(character => character.id === entry.characterId);
@@ -7860,6 +7931,7 @@ export default function CombatScreen() {
   const closeCombatVisualizer = () => {
     setShowBoard(false);
     setUseBoardRange(false);
+    setShowAimPopupDefenderPicker(false);
     setShowVehicleSystemPicker(false);
     setShowCombatSkill(false);
     setCompletionHealActionId(null);
@@ -7897,6 +7969,7 @@ export default function CombatScreen() {
     || divineFavorRoll !== null
     || showAttackerPicker
     || showDefenderPicker
+    || showAimPopupDefenderPicker
     || showAddCombatantPicker
     || showApActions
     || showLayDevicePicker
@@ -7981,6 +8054,10 @@ export default function CombatScreen() {
       setShowDefenderPicker(false);
       return;
     }
+    if (showAimPopupDefenderPicker) {
+      setShowAimPopupDefenderPicker(false);
+      return;
+    }
     if (showAttackerPicker) {
       setShowAttackerPicker(false);
       return;
@@ -8043,6 +8120,8 @@ export default function CombatScreen() {
       apSpent={apSpent}
       combatPanel={combatPanel}
       aimPopupCombatPanel={aimPopupCombatPanel}
+      aimPopupOverlay={aimPopupDefenderPicker}
+      onCloseAimPopupOverlay={() => setShowAimPopupDefenderPicker(false)}
       initiativeTrackerContent={initiativeTrackerContent}
       onOpenInitiativeTracker={openInitiativeTracker}
       overlayContent={renderAddCombatantPicker(showAddCombatantPicker)}

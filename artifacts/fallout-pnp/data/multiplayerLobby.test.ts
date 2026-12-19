@@ -23,7 +23,14 @@ test('GM can push campaign copies and see each connected player status', () => {
   assert.match(lobby, /waiting for campaign files/);
   assert.match(multiplayerContext, /replicaPushAction\.onMessage/);
   assert.match(multiplayerContext, /replicaStatusAction\.onMessage/);
-  assert.match(multiplayerContext, /campaignCopyAckedRef\.current = true/);
+  assert.match(multiplayerContext, /replicaStatusAction\.send\(\{ status: 'received', revision:/);
+});
+
+test('campaign files auto-send on join and on a waiting, failed, or desynced status', () => {
+  assert.match(multiplayerContext, /room\.onPeerJoin\(peer => \{[\s\S]*?replicaPushAction\.send\(\{ refresh: true \}, \{ target: peer\.peerId \}\)/);
+  assert.match(multiplayerContext, /message\.status === 'received'[\s\S]*?replicaPushAction\.send\(\{ refresh: true \}, \{ target: ctx\.peerId \}\)/);
+  assert.match(multiplayerContext, /const retryDelay = Math\.min\(30_000, 4_000 \* 2 \*\* Math\.min\(attempts, 3\)\)/);
+  assert.match(multiplayerContext, /pendingReplicaAckRef[\s\S]*?replicaPushActionRef\.current\?\.send\(\{ refresh: true \}/);
 });
 
 test('players choose an unassigned character or privately request it when restricted', () => {

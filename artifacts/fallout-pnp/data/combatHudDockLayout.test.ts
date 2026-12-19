@@ -33,7 +33,7 @@ test('only the visualizer aim popup omits the attacker combatant card', () => {
   assert.ok(combatantCardsStart >= 0 && combatantCardsEnd > combatantCardsStart);
   assert.match(combatantCards, /\{!aimPopup && <TouchableOpacity testID="combat-attacker-card"/);
   assert.match(combatantCards, /\{!aimPopup && <Feather name=\{stackCombatantCards/);
-  assert.match(combatantCards, /<TouchableOpacity testID="combat-defender-card"/);
+  assert.match(combatantCards, /<TouchableOpacity\s+testID="combat-defender-card"/);
   assert.ok(mainPanel >= 0 && aimPanel > mainPanel);
   assert.match(screen, /aimPopupCombatPanel=\{aimPopupCombatPanel\}/);
   assert.match(modal, /popup === 'attack' && p\.aimingSpendsAP && !p\.apSpent[\s\S]*?p\.aimPopupCombatPanel \?\? p\.combatPanel/);
@@ -61,6 +61,15 @@ test('the AIM popup omits initiative tracker content without changing the base c
   assert.match(panel.slice(trackerContent, setupContent), /initiativeTrackerContent = \(/);
   assert.match(panel.slice(setupContent), /<InitiativeSetupPanel/);
   assert.match(screen, /const combatPanel = renderCombatPanel\(\);[\s\S]*?const aimPopupCombatPanel = renderCombatPanel\(true\);/);
+});
+
+test('the AIM defender card opens its picker inside the visualizer popup', () => {
+  assert.match(screen, /aimPopup \? setShowAimPopupDefenderPicker\(true\) : setShowDefenderPicker\(true\)/);
+  assert.match(screen, /const aimPopupDefenderPicker = showAimPopupDefenderPicker \? \([\s\S]*?inline[\s\S]*?title="SELECT DEFENDER"/);
+  assert.match(screen, /aimPopupOverlay=\{aimPopupDefenderPicker\}/);
+  assert.match(screen, /onCloseAimPopupOverlay=\{\(\) => setShowAimPopupDefenderPicker\(false\)\}/);
+  assert.match(screen, /testID="combat-visualizer-aim-defender-picker"/);
+  assert.match(modal, /popup === 'attack'[\s\S]*?p\.aimPopupOverlay/);
 });
 
 test('selected mobile HUD splits the compact combat-log readout from the portrait and status controls', () => {
@@ -137,7 +146,9 @@ test('weapon, reload, and fire-mode controls use the measured center width', () 
   assert.match(dock, /horizontalLayout \? \(compact \? 68 : 72\) : undefined/);
   assert.match(dock, /testID="combat-hud-center-controls"[\s\S]*?testID="combat-hud-action-controls"/);
   assert.match(dock, /testID="combat-hud-weapon-name"[\s\S]*?numberOfLines=\{2\}[\s\S]*?ellipsizeMode="tail"/);
-  assert.match(dock, /testID="combat-hud-weapon-ap-summary"[\s\S]*?numberOfLines=\{1\}[\s\S]*?ellipsizeMode="tail"/);
+  assert.match(dock, /testID="combat-hud-weapon-ammo-summary"[\s\S]*?numberOfLines=\{1\}[\s\S]*?ellipsizeMode="tail"/);
+  assert.match(dock, /const ammoSummary = magazineSize > 0 \? `\$\{currentAmmo\}\/\$\{magazineSize\}` : '—'/);
+  assert.doesNotMatch(dock, /const costSummary = slot\.modes/);
   assert.match(dock, /testID="combat-hud-reload-label"[\s\S]*?numberOfLines=\{1\}[\s\S]*?ellipsizeMode="tail"/);
   assert.match(dock, /testID=\{`combat-hud-fire-mode-label-\$\{mode\.key\.toLowerCase\(\)\}`\}[\s\S]*?numberOfLines=\{1\}[\s\S]*?ellipsizeMode="tail"/);
   assert.match(dock, /testID=\{`combat-hud-fire-mode-ap-\$\{mode\.key\.toLowerCase\(\)\}`\}[\s\S]*?numberOfLines=\{1\}[\s\S]*?ellipsizeMode="tail"/);

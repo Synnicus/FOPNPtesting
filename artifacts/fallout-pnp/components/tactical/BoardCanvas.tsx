@@ -399,6 +399,7 @@ const BoardCanvas = forwardRef<BoardCanvasHandle, Props>(function BoardCanvas(pr
   const [, tick] = useState(0);
   const anim = useRef(new Map<string, MovementAnimation>()).current;
   const lastPos = useRef(new Map<string, { x: number; y: number }>()).current;
+  const lastSpeed = useRef(new Map<string, number>()).current;
   const lastPath = useRef(new Map<string, BoardPath | undefined>()).current;
   const raf = useRef<number | null>(null);
   const shotRaf = useRef<number | null>(null);
@@ -424,17 +425,33 @@ const BoardCanvas = forwardRef<BoardCanvasHandle, Props>(function BoardCanvas(pr
         const cur = anim.get(t.characterId);
         const from = cur ? sampleMovementAnimation(cur, now).point : prev;
         const previousPath = lastPath.get(t.characterId);
-        const route = !cur && previousPath?.check === 'success'
+        const routeResolved = previousPath?.check === 'success'
+          || (previousPath?.check === 'failure' && previousPath.crashResolved);
+        const route = !cur && routeResolved
           ? previousPath.cells.map(cell => cellPoint(cell, board.grid, CELL))
           : [];
-        const movement = createMovementAnimation(from, p, route, now, 10);
+        const vehicle = propsRef.current.characters.some(character =>
+          character.id === t.characterId && !!character.vehicle);
+        const movement = createMovementAnimation(
+          from,
+          p,
+          route,
+          now,
+          10,
+          vehicle ? {
+            startSpeedKph: lastSpeed.get(t.characterId) ?? 0,
+            targetSpeedKph: previousPath?.speedKph ?? t.speedKph ?? 0,
+          } : undefined,
+        );
         if (movement) anim.set(t.characterId, movement);
       }
       lastPos.set(t.characterId, p);
+      lastSpeed.set(t.characterId, t.speedKph ?? 0);
       lastPath.set(t.characterId, t.path);
     }
     for (const id of [...lastPos.keys()]) if (!ids.has(id)) {
       lastPos.delete(id);
+      lastSpeed.delete(id);
       lastPath.delete(id);
       anim.delete(id);
     }

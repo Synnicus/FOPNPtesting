@@ -11,6 +11,7 @@ import {
   PERK_TEMPLATES,
   PERK_TRIGGER_OPTIONS,
   readableSkillName,
+  updatePerkSkillMinimum,
   type PerkTemplate,
   type PerkTrigger,
 } from '@/data/customPerkBuilder';
@@ -204,7 +205,8 @@ export function PerkRequirementsEditor({ requirements, onChange, skills }: {
     const cleanStats = Object.fromEntries(
       Object.entries(nextStats ?? {}).filter(([, value]) => typeof value === 'number'));
     const cleanSkills = Object.fromEntries(
-      Object.entries(nextSkills ?? {}).filter(([, value]) => typeof value === 'number'));
+      Object.entries(nextSkills ?? {}).filter(([, value]) => typeof value === 'number'
+        && Number.isFinite(value) && value > 0));
     onChange(Object.keys(cleanStats).length || Object.keys(cleanSkills).length
       ? { stats: cleanStats as Requirements['stats'], skills: cleanSkills as Requirements['skills'] }
       : undefined);
@@ -288,9 +290,9 @@ export function PerkRequirementsEditor({ requirements, onChange, skills }: {
           testID="custom-perk-req-skill-add"
           accessibilityRole="button"
           onPress={() => {
-            const parsed = Math.floor(Number(skillValue));
-            if (!Number.isFinite(parsed) || parsed < 1) return;
-            commit(stats, { ...skillMins, [skill]: Math.min(300, parsed) });
+            const next = updatePerkSkillMinimum(skillMins, skill, skillValue);
+            if (!next) return;
+            commit(stats, next);
           }}
           style={{
             borderWidth: 1, borderColor: colors.primary, borderRadius: 6,

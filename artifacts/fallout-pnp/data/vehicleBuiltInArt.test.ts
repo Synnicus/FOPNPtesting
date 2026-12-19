@@ -70,6 +70,16 @@ test('2D and 3D visualizers both select vehicle art through the shared resolver'
   assert.match(threeD, /loadBuiltInVehicleArt\(builtInId\)/);
 });
 
+test('customized built-in copies retain their source art without inheriting built-in behavior', () => {
+  const componentDir = resolve(dirname(fileURLToPath(import.meta.url)), '../components/tactical');
+  const artResolver = readFileSync(resolve(componentDir, 'builtInVehicleArt.ts'), 'utf8');
+  const equipment = readFileSync(resolve(dirname(fileURLToPath(import.meta.url)), '../app/(tabs)/equipment.tsx'), 'utf8');
+  const vehicles = readFileSync(resolve(dirname(fileURLToPath(import.meta.url)), 'vehicles.ts'), 'utf8');
+  assert.match(artResolver, /vehicle\?\.isCustom\s*\?\s*vehicle\.builtInCatalogId/);
+  assert.match(equipment, /vehicle\.builtInCatalogId \?\? builtInVehicleCatalogId\(vehicle\)/);
+  assert.match(vehicles, /snapshot\.builtInCatalogId \?\? \(!snapshot\.isCustom \? snapshot\.id : undefined\)/);
+});
+
 test('LAV-150 ST, Abrams and Dragoon artwork stays cropped inside transparent bounds', () => {
   for (const id of ['lav_150_st', 'm1a1_abrams', 'dragoon_apc']) {
     for (const view of views) {

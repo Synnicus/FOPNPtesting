@@ -194,6 +194,29 @@ try {
     await click('vehicle-details-close');
   }
 
+  await click('vehicle-catalog-open-corvega_highwayman');
+  await click('vehicle-details-copy');
+  await waitFor(
+    `!!document.querySelector('[data-testid="vehicle-form-save"]')`,
+    'the prefilled custom vehicle form',
+  );
+  await click('vehicle-form-save');
+  await click('equipment-vehicles-filter-custom');
+  await waitFor(
+    `(() => {
+      const row = [...document.querySelectorAll('[data-testid^="vehicle-catalog-open-"]')]
+        .find(element => element.textContent.includes('Highwayman') && element.textContent.includes('(Copy)'));
+      if (!row) return false;
+      const id = row.getAttribute('data-testid').replace('vehicle-catalog-open-', '');
+      const image = document.querySelector('[data-testid="vehicle-built-in-art-' + id + '"] img');
+      return image?.complete && image.naturalWidth > 0
+        && image.currentSrc.startsWith('data:image/png;base64,');
+    })()`,
+    'the customized Corvega copy to retain and load its bundled art',
+    15_000,
+  );
+  await click('equipment-vehicles-filter-all');
+
   const fallbackVisible = await evaluate(`(() => {
     const fallback = document.querySelector('[data-testid="vehicle-category-fallback-browser-no-bundled-vehicle"]');
     const row = document.querySelector('[data-testid="vehicle-catalog-open-browser-no-bundled-vehicle"]');
@@ -206,7 +229,7 @@ try {
     'A built-in profile without a bundled image should render the generic category silhouette.',
   );
 
-  console.log('Equipment vehicle-art regression passed: bundled Corvega and Canyonero art loaded in the list and details cards, and a built-in profile without bundled art used the generic fallback.');
+  console.log('Equipment vehicle-art regression passed: bundled Corvega and Canyonero art loaded in the list and details cards, customized copies retained bundled art, and a built-in profile without bundled art used the generic fallback.');
 } catch (error) {
   if (serverOutput) console.error(`\nExpo output:\n${serverOutput}`);
   throw error;

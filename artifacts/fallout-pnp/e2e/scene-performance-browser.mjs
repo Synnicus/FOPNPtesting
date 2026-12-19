@@ -193,6 +193,15 @@ try {
   assert.equal(afterSelection.builds, initial.builds, 'selection should update highlights without rebuilding the scene');
   assert.equal(afterSelection.clones, initial.clones, 'selection should not reclone any model');
 
+  await click('scene-performance-damage');
+  await delay(120);
+  const afterVitals = await evaluate(`({
+    builds: globalThis.__falloutPnp3dSceneBuildCount ?? 0,
+    clones: globalThis.__falloutPnp3dModelCloneCount ?? 0,
+  })`);
+  assert.equal(afterVitals.builds, afterSelection.builds, 'HP/AP updates should refresh only their status visuals, not rebuild the scene');
+  assert.equal(afterVitals.clones, initial.clones, 'HP/AP updates should not clone any model');
+
   await click('scene-performance-move');
   await waitFor(
     `document.querySelector('[data-testid="scene-performance-first-cell"]')?.textContent === '6,5'`,
@@ -207,7 +216,7 @@ try {
   assert.ok(afterMove.builds > afterSelection.builds, 'moving a token should update the 3D board');
   assert.equal(afterMove.clones, initial.clones, 'moving one token should reuse every unchanged model instance');
   assert.ok(afterMove.maxFrameGap < 1000, `the browser should not freeze for a second (observed ${afterMove.maxFrameGap.toFixed(0)} ms)`);
-  console.log(`Passed: 6 large miniatures; selection ${afterSelection.builds - initial.builds} rebuilds / ${afterSelection.clones - initial.clones} clones; move ${afterMove.clones - afterSelection.clones} clones; max frame gap ${afterMove.maxFrameGap.toFixed(0)} ms.`);
+  console.log(`Passed: 6 large miniatures; selection ${afterSelection.builds - initial.builds} rebuilds; HP/AP ${afterVitals.builds - afterSelection.builds} rebuilds; move ${afterMove.clones - afterVitals.clones} clones; max frame gap ${afterMove.maxFrameGap.toFixed(0)} ms.`);
 } catch (error) {
   failWithServerOutput(error);
 } finally {

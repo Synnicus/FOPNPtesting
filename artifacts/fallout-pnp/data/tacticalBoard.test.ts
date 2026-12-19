@@ -1027,10 +1027,16 @@ test('a queued vehicle path is rejected if a movement-blocking obstacle is added
   const blocked = { ...board, obstacles: [wall], tokens: [{ ...vt, path: { ...path, check: 'success' as const } }] };
   assert.throws(() => resolveDrivingVehicleTurn(blocked, 'v', 1), /path is blocked by Junk fence/);
 });
-test('moving vehicles cannot skip a new round’s path, and damage invalidates unsafe plans', () => {
+test('vehicles may end a turn without a path, and damage invalidates unsafe plans', () => {
   const vc = spawnVehicleCharacter(vehicle, 'v');
   const vt = { ...makeBoardToken(vc.id, token, true), speedKph: 10 };
-  assert.throws(() => resolveDrivingVehicleTurn({ ...board, tokens: [vt] }, vc.id, 2, [vc]), /needs a queued path/);
+  const noPath = resolveDrivingVehicleTurn({ ...board, tokens: [vt] }, vc.id, 2, [vc]);
+  assert.deepEqual(
+    { q: noPath.tokens[0].q, r: noPath.tokens[0].r, speedKph: noPath.tokens[0].speedKph,
+      lastMovedRound: noPath.tokens[0].lastMovedRound, path: noPath.tokens[0].path },
+    { q: vt.q, r: vt.r, speedKph: 10, lastMovedRound: 2, path: undefined },
+    'ending without a route keeps the vehicle in place and does not invent a stop or movement',
+  );
   const path = planDriving({ ...vt, speedKph: 0 }, vehicle, input, board);
   const damaged = { ...vc, vehicle: { ...vehicle, topSpeedKph: 0 } };
   assert.throws(() => resolveDrivingVehicleTurn({ ...board, tokens: [{ ...vt, path: { ...path, check: 'success' } }] }, vc.id, 1, [damaged]), /condition changed/);

@@ -267,7 +267,7 @@ test('board/calculator combat actions preserve AP, ammo, crew, queued drives, an
     // The board and calculator are two views over this same context, and both export the same live snapshot.
     assert.match(visualizerSource, /const app = useApp\(\)/);
     assert.match(visualizerSource, /const board: TacticalBoard = app\.tacticalBoard/);
-    assert.match(visualizerSource, /const chars = app\.characters/);
+    assert.match(visualizerSource, /const chars = useMemo\([\s\S]*?mergeLiveBoardCharacterState\(app\.characters, liveBoardCharacters\)/);
     assert.match(appSource, /const app = useApp\(\)/);
     assert.match(appSource, /const effectiveAPCost = calculateAttackApCost\(\{/);
     assert.match(appSource, /burstFollowup: !!burstFollowup/);

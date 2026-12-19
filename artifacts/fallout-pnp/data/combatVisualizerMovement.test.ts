@@ -77,11 +77,11 @@ test('placement and movement action panels float above the lower character contr
 });
 
 test('placement confirmation stacks above the targeting prompt without covering either panel', () => {
-  assert.match(visualizer, /const showTargetPrompt = !movementMode && !gmTokenMoveId\s*&& \(targetingStep !== null \|\| displayedDistance !== null \|\| !!wreckageEscapePrompt\)/);
+  assert.match(visualizer, /const showTargetPrompt = !movementMode && !gmTokenMoveId\s*&& \(targetingStep !== null \|\| shotReadoutDistance !== null \|\| !!wreckageEscapePrompt\)/);
   assert.match(visualizer, /\{showTargetPrompt \? \([\s\S]*?testID="combat-visualizer-hud-prompt"/);
   assert.match(visualizer, /marginBottom: showTargetPrompt \? targetPromptHeight \+ 14 : 8/);
   assert.match(visualizer, /onLayout=\{event => \{\s*const nextHeight = Math\.round\(event\.nativeEvent\.layout\.height\);\s*setTargetPromptHeight/);
-  assert.match(visualizer, /!movementMode && !gmTokenMoveId\s*&& \(targetingStep !== null \|\| displayedDistance !== null \|\| !!wreckageEscapePrompt\)/);
+  assert.match(visualizer, /!movementMode && !gmTokenMoveId\s*&& \(targetingStep !== null \|\| shotReadoutDistance !== null \|\| !!wreckageEscapePrompt\)/);
 });
 
 test('vehicle Drive replaces Move and opens a floating route planner with a pre-confirm Pilot roll', () => {
@@ -98,6 +98,8 @@ test('vehicle Drive replaces Move and opens a floating route planner with a pre-
   assert.match(visualizer, /<PilotCheckPanel[\s\S]*?queueVehiclePilotCrash/);
   assert.match(visualizer, /pathCells=\{movementMode \? movementPreview\?\.cells \?\? null : visibleDrivePathCells\}/);
   assert.match(visualizer, /drivePanelAvailableHeight[\s\S]*?Math\.floor\(drivePanelAvailableHeight \/ 3\)/);
+  assert.match(visualizer, /canEndTurn=\{app\.initiativeEntries\.length > 0 && hudCharacter\?\.id === activeId\}/);
+  assert.doesNotMatch(tacticalBoard, /moving vehicle needs a queued path/);
   assert.match(drivingPanel, /testID="driving-performance-readouts"/);
   assert.match(drivingPanel, /testID="driving-speed-minus"/);
   assert.match(drivingPanel, /testID="driving-speed-plus"/);
@@ -117,6 +119,12 @@ test('vehicle Drive replaces Move and opens a floating route planner with a pre-
   assert.match(board2d, /createMovementAnimation/);
   assert.match(board3d, /updateTokenMovementAnimations\(runtime, now\)/);
   assert.match(board3d, /previousPath\?\.check === 'success'/);
+  assert.match(board2d, /startSpeedKph: lastSpeed\.get\(t\.characterId\) \?\? 0/);
+  assert.match(board3d, /startSpeedKph: previousTokenSpeeds\.get\(character\.id\) \?\? 0/);
+  assert.match(board2d, /previousPath\?\.check === 'failure' && previousPath\.crashResolved/);
+  assert.match(board3d, /previousPath\?\.check === 'failure' && previousPath\.crashResolved/);
+  assert.match(multiplayerVisualizer, /<BoardCanvas[\s\S]*?board=\{view\.board\}/);
+  assert.match(multiplayerVisualizer, /<Board3DCanvas[\s\S]*?board=\{view\.board\}/);
 });
 
 test('failed Pilot crash resolution renders inside the combat visualizer instead of a competing modal', () => {
@@ -171,6 +179,42 @@ test('movement interpolation follows queued vehicle route points and reaches the
     point: { x: 2, y: 2 },
     complete: true,
   });
+});
+
+test('vehicle movement accelerates from rest and shortens its tween at higher planned speeds', () => {
+  const stoppedAcceleration = createMovementAnimation(
+    { x: 0, y: 0 }, { x: 4, y: 0 }, [], 1000, 300, { startSpeedKph: 0, targetSpeedKph: 10 },
+  );
+  const fasterAcceleration = createMovementAnimation(
+    { x: 0, y: 0 }, { x: 4, y: 0 }, [], 1000, 300, { startSpeedKph: 0, targetSpeedKph: 80 },
+  );
+  const ordinaryMove = createMovementAnimation({ x: 0, y: 0 }, { x: 4, y: 0 }, [], 1000, 300);
+  assert.ok(stoppedAcceleration && fasterAcceleration && ordinaryMove);
+  assert.ok(stoppedAcceleration.durationMs > fasterAcceleration.durationMs,
+    'a vehicle planned at a higher speed crosses the same distance sooner');
+  assert.ok(
+    sampleMovementAnimation(stoppedAcceleration, 1000 + stoppedAcceleration.durationMs / 4).point.x
+      < sampleMovementAnimation(ordinaryMove, 1000 + ordinaryMove.durationMs / 4).point.x,
+    'a vehicle starting at zero covers less distance early, then accelerates',
+  );
+  assert.equal(sampleMovementAnimation(stoppedAcceleration, 1000).point.x, 0);
+  assert.equal(
+    sampleMovementAnimation(stoppedAcceleration, 1000 + stoppedAcceleration.durationMs).point.x,
+    4,
+  );
+});
+
+test('lower combat HUD shows remaining AP dots and a numeric readout above weapon controls', () => {
+  const status = dock.indexOf('testID="combat-hud-ap-status"');
+  const weapon = dock.indexOf('testID={`combat-hud-weapon-${slot.id}`}');
+  const reload = dock.indexOf('testID="combat-hud-reload"');
+  assert.ok(status >= 0 && weapon > status && reload > status);
+  const apRow = dock.slice(status, weapon);
+  assert.match(apRow, /testID="combat-hud-ap-dots"/);
+  assert.match(apRow, /testID="combat-hud-ap-readout"/);
+  assert.match(apRow, /Math\.floor\(shownAP\)\}\/\{Math\.floor\(maxAP\)/);
+  assert.match(apRow, /colors\.targetInRange/);
+  assert.match(dock, /AP AFTER MOVE \{0\}\/\{1\}/);
 });
 
 test('combat HUD hides during projectile camera and vehicle route animations, then restores', () => {
@@ -404,11 +448,12 @@ test('targeting and range prompts float above the lower combat controls', () => 
   assert.match(prompt, /bottom: '100%'/);
   assert.match(prompt, /left: 0,[\s\S]*right: 0,[\s\S]*alignSelf: 'stretch'/);
   assert.match(visualizer, /const displayedDistance = !targetDistanceDismissed && selectedId === p\.attackerId \? dist : null/);
+  assert.match(visualizer, /const shotReadoutDistance = p\.aimingSpendsAP && !p\.apSpent \? null : displayedDistance/);
   assert.match(visualizer, /\{showTargetPrompt \?/);
   assert.match(prompt, /Tap a token to set the target\./);
   assert.match(prompt, /testID="combat-visualizer-targeting-name"/);
   assert.match(prompt, /tr\('\{0\} Targeting: \{1\}', nameOf\(p\.attackerId\), nameOf\(p\.defenderId\)\)/);
-  assert.match(prompt, /Shot distance: \{0\} m/);
+  assert.match(prompt, /shotReadoutDistance !== null[\s\S]*?Shot distance: \{0\} m', shotReadoutDistance/);
   assert.match(prompt, /fontSize: mobileLandscape \? 11 : narrow \? 12 : 13/);
   assert.match(prompt, /fontVariant: \['tabular-nums'\]/);
   assert.match(prompt, /testID="combat-visualizer-hit-chance"/);

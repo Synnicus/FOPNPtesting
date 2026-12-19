@@ -103,7 +103,8 @@ test('player live combat updates pass through the host assignment and turn check
   assert.match(handler, /incoming\.attackerId !== assignedId/);
   assert.match(handler, /incoming\.defenderId && !target/);
   assert.match(handler, /restrictPlayersRef\.current && current\.combatActive/);
-  assert.match(handler, /liveCombatStateRef\.current\?\.set\(\{/);
+  assert.match(handler, /const sessions = \{ \.\.\.liveCombatSessionsRef\.current, \[assignedId\]: nextState \}/);
+  assert.match(handler, /liveCombatStateRef\.current\?\.set\(sessions\)/);
   assert.match(contextSource, /payload\.attackerId !== assignedId[\s\S]*liveCombatActionRef\.current\?\.send\(payload\)/);
 });
 
@@ -114,17 +115,41 @@ test('calculator aim selections reach and relay through the host for visualizer 
 
   assert.ok(publishStart >= 0 && publishEnd > publishStart);
   assert.match(publishAim, /if \(!isHostRef\.current\) \{\s*aimActionRef\.current\?\.send\(aim\)/);
-  assert.match(publishAim, /setRelayedAim\(aim\.defenderId \? aim : null\)/);
+  assert.match(publishAim, /setRelayedAims\(current => \(\{ \.\.\.current, \[aim\.attackerId\]: aim \}\)\)/);
   assert.match(publishAim, /for \(const \[peerId, peer\] of Object\.entries\(room\.getPeers\(\)\)\)[\s\S]*send\(aim, \{ target: peerId \}\)/);
   assert.match(contextSource, /aim\.attackerId !== selfId/);
+  assert.match(contextSource, /const \[relayedAims, setRelayedAims\] = useState<Record<string, AimLine>>/);
   assert.match(screenSource, /multiplayer\?\.role === 'host' \|\| multiplayer\?\.role === 'player'[\s\S]*multiplayer\.publishAim/);
 });
 
 test('players with a campaign copy see the live combat stream and combat log on the calculator tab', () => {
-  assert.match(screenSource, /!aimPopup && multiplayer\?\.role === 'player' && multiplayer\.replicaStatus\.campaignCopy[\s\S]*?<LiveCombatMirror compact/);
+  assert.match(screenSource, /!aimPopup && \([\s\S]*?multiplayer\?\.role === 'player' && multiplayer\.replicaStatus\.campaignCopy[\s\S]*?<LiveCombatMirror compact/);
   assert.match(mirrorSource, /testID="live-combat-monitor"/);
   assert.match(mirrorSource, /testID="live-combat-selection"/);
   assert.match(mirrorSource, /live\.outcome/);
   assert.match(mirrorSource, /live\.damageApplied/);
   assert.match(mirrorSource, /testID="live-combat-monitor-log"/);
+});
+
+test('campaign replica updates use revisioned changed-record deltas with full-copy recovery', () => {
+  assert.match(contextSource, /room\.makeAction<ReplicaDelta>\('replica-delta', \{ roles: 'admin' \}\)/);
+  assert.match(contextSource, /computeReplicaDelta\(previous, currentReplica, hostReplicaRevisionRef\.current\)/);
+  assert.match(contextSource, /applyReplicaDelta\(current, delta\)/);
+  assert.match(contextSource, /replicaStatusAction\.send\(\{ status: 'desynced'/);
+  assert.match(contextSource, /replicaStatusAction\.send\(\{ status: 'received', revision:/);
+});
+
+test('live calculator updates remain separated by actor and appear in the GM monitor', () => {
+  assert.match(contextSource, /liveCombatSessionsRef\.current, \[assignedId\]: nextState/);
+  assert.match(contextSource, /liveCombatSessions: Object\.values\(liveCombatSessions\)/);
+  assert.match(screenSource, /multiplayer\?\.role === 'host' && multiplayer\.liveCombatSessions\.length > 0/);
+  assert.match(mirrorSource, /const sessionSummaries = otherSessions\.map/);
+});
+
+test('routine HP/AP changes update 3D status bars without a scene rebuild', () => {
+  const canvasSource = readFileSync(resolve(testDirectory, '../components/tactical/Board3DCanvas.tsx'), 'utf8');
+  assert.match(canvasSource, /tokenVitals: Map<string, \{ health: THREE\.Mesh; apDots: THREE\.Mesh/);
+  assert.match(canvasSource, /syncCharacterVitals\(runtime, props\.characters\)/);
+  assert.match(canvasSource, /\[props\.board, characterSceneKey, reduceMotion/);
+  assert.doesNotMatch(canvasSource, /\[props\.board, props\.characters, reduceMotion/);
 });

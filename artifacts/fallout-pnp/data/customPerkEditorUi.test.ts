@@ -7,6 +7,28 @@ const panelSource = readFileSync(
   new URL('../components/CustomRulesPanel.tsx', import.meta.url),
   'utf8',
 );
+const builderSource = readFileSync(
+  new URL('../components/CustomPerkBuilder.tsx', import.meta.url),
+  'utf8',
+);
+
+test('entering zero removes the selected skill minimum from the perk editor', () => {
+  assert.match(
+    builderSource,
+    /updatePerkSkillMinimum\(skillMins, skill, skillValue\)/,
+    'the add button applies zero/removal behavior to the currently selected skill',
+  );
+  assert.match(
+    builderSource,
+    /if \(!next\) return;\s*commit\(stats, next\)/,
+    'invalid or blank values do not alter the saved requirements',
+  );
+  assert.match(
+    builderSource,
+    /Number\.isFinite\(value\) && value > 0/,
+    'zero-valued requirements are removed during commit rather than retained',
+  );
+});
 
 test('editing and reopening a custom perk keeps its HP trigger alongside other conditions', () => {
   assert.match(

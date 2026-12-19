@@ -9,6 +9,12 @@ export interface MovementAnimation {
   totalDistance: number;
   startedAt: number;
   durationMs: number;
+  speedProfile?: { startSpeedKph: number; targetSpeedKph: number };
+}
+
+export interface MovementSpeedProfile {
+  startSpeedKph: number;
+  targetSpeedKph: number;
 }
 
 export function createMovementAnimation(
@@ -17,6 +23,7 @@ export function createMovementAnimation(
   route: readonly MovementPoint[] = [],
   startedAt = Date.now(),
   durationPerUnitMs = 300,
+  speedProfile?: MovementSpeedProfile,
 ): MovementAnimation | null {
   const points: MovementPoint[] = [];
   for (const point of [from, ...route, to]) {
@@ -36,12 +43,28 @@ export function createMovementAnimation(
   }
   const totalDistance = cumulativeDistances[cumulativeDistances.length - 1];
   if (totalDistance <= 0.0001) return null;
+  const startSpeedKph = speedProfile && Number.isFinite(speedProfile.startSpeedKph)
+    ? Math.max(0, speedProfile.startSpeedKph)
+    : 0;
+  const targetSpeedKph = speedProfile && Number.isFinite(speedProfile.targetSpeedKph)
+    ? Math.max(0, speedProfile.targetSpeedKph)
+    : 0;
+  const baseDurationMs = Math.min(2500, Math.max(750, totalDistance * durationPerUnitMs));
+  const averageSpeedKph = speedProfile
+    ? Math.max(5, (startSpeedKph + targetSpeedKph) / 2)
+    : 30;
+  const speedDurationScale = speedProfile
+    ? Math.max(0.55, Math.min(1.85, 30 / averageSpeedKph))
+    : 1;
   return {
     points,
     cumulativeDistances,
     totalDistance,
     startedAt,
-    durationMs: Math.min(2500, Math.max(750, totalDistance * durationPerUnitMs)),
+    durationMs: Math.min(3000, Math.max(speedProfile ? 550 : 750, baseDurationMs * speedDurationScale)),
+    ...(speedProfile ? {
+      speedProfile: { startSpeedKph, targetSpeedKph },
+    } : {}),
   };
 }
 
@@ -50,7 +73,11 @@ export function sampleMovementAnimation(
   now = Date.now(),
 ): { point: MovementPoint; complete: boolean } {
   const linearProgress = Math.min(1, Math.max(0, (now - animation.startedAt) / animation.durationMs));
-  const easedProgress = linearProgress * linearProgress * (3 - 2 * linearProgress);
+  const acceleratingFromRest = animation.speedProfile?.startSpeedKph === 0
+    && (animation.speedProfile.targetSpeedKph ?? 0) > 0;
+  const easedProgress = acceleratingFromRest
+    ? linearProgress * linearProgress * (2 - linearProgress)
+    : linearProgress * linearProgress * (3 - 2 * linearProgress);
   const distance = animation.totalDistance * easedProgress;
   if (linearProgress >= 1) {
     return { point: animation.points[animation.points.length - 1], complete: true };

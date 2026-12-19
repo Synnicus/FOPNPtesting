@@ -92,7 +92,7 @@ export interface CombatVisualizerModalProps {
   onConfirmResults?: () => void;
   aimingSpendsAP?: boolean;
   apSpent?: boolean;
-  combatPanel: React.ReactNode; aimPopupCombatPanel?: React.ReactNode; isBurst: boolean; burstRangeCells: number;
+  combatPanel: React.ReactNode; aimPopupCombatPanel?: React.ReactNode; aimPopupOverlay?: React.ReactNode; onCloseAimPopupOverlay?: () => void; isBurst: boolean; burstRangeCells: number;
   shotAnimations?: readonly BoardShotAnimation[];
   meleeAnimations?: readonly BoardMeleeAnimation[];
   rangedMotionAnimations?: readonly BoardRangedMotionAnimation[];
@@ -1484,6 +1484,10 @@ function LocalCombatVisualizerModal(p: CombatVisualizerModalProps) {
       setTargetedAttackMenuOpen(false);
       return true;
     }
+    if (p.aimPopupOverlay) {
+      p.onCloseAimPopupOverlay?.();
+      return true;
+    }
     if (popup) {
       setPopup(null);
       return true;
@@ -1555,11 +1559,12 @@ function LocalCombatVisualizerModal(p: CombatVisualizerModalProps) {
 
   const dist = aTok && dTok ? tokenDistance(aTok, dTok, board) : null;
   const displayedDistance = !targetDistanceDismissed && selectedId === p.attackerId ? dist : null;
+  const shotReadoutDistance = p.aimingSpendsAP && !p.apSpent ? null : displayedDistance;
   const wreckageEscapePrompt = !movementMode && !gmTokenMoveId
     ? hudCharacter?.wreckageEscape
     : undefined;
   const showTargetPrompt = !movementMode && !gmTokenMoveId
-    && (targetingStep !== null || displayedDistance !== null || !!wreckageEscapePrompt);
+    && (targetingStep !== null || shotReadoutDistance !== null || !!wreckageEscapePrompt);
   const targetingRangeProfile = useMemo<TargetingRangeProfile | undefined>(() => {
     const profile = p.targetingRangeProfile;
     return profile ? { ...profile } : undefined;
@@ -2425,7 +2430,7 @@ function LocalCombatVisualizerModal(p: CombatVisualizerModalProps) {
 
         {!calc && (
           floatingHud
-            ? (!!selectedId || !!targetingStep || displayedDistance !== null || !!gmActionToken || !!gmTokenMoveId || !!pendingPlacement || movementMode)
+            ? (!!selectedId || !!targetingStep || shotReadoutDistance !== null || !!gmActionToken || !!gmTokenMoveId || !!pendingPlacement || movementMode)
             : true
         ) && !(cinematicCameraActive || vehicleMovementActive) ? (
           <View
@@ -2661,7 +2666,7 @@ function LocalCombatVisualizerModal(p: CombatVisualizerModalProps) {
                       <Text style={{ color: c.primary, fontSize: 8, fontWeight: '900' }}>{tr('CANCEL')}</Text>
                     </Touch>
                   </View>
-                ) : displayedDistance !== null ? (
+                ) : shotReadoutDistance !== null ? (
                   <View style={{ alignItems: 'center', gap: 3 }}>
                     <Text
                       testID="combat-visualizer-targeting-name"
@@ -2685,7 +2690,7 @@ function LocalCombatVisualizerModal(p: CombatVisualizerModalProps) {
                           fontVariant: ['tabular-nums'],
                         }}
                       >
-                        {tr('Shot distance: {0} m', displayedDistance)}
+                        {tr('Shot distance: {0} m', shotReadoutDistance)}
                       </Text>
                       {p.chanceToHit !== null && p.chanceToHit !== undefined ? (
                         <Text
@@ -3108,37 +3113,48 @@ function LocalCombatVisualizerModal(p: CombatVisualizerModalProps) {
                   {tr(popup === 'attack' ? (p.aimingSpendsAP && !p.apSpent && !p.attackResolved ? 'AIM' : 'ATTACK') : 'ROLL FOR DAMAGE')}
                 </Text>
                 <Touch testID="combat-visualizer-popup-close" accessibilityLabel={tr('Close popup')}
-                  onPress={() => setPopup(null)} style={{ padding: 4 }}>
+                  onPress={() => {
+                    p.onCloseAimPopupOverlay?.();
+                    setPopup(null);
+                  }} style={{ padding: 4 }}>
                   <Feather name="x" size={20} color={c.primary} />
                 </Touch>
               </View>
-              <ScrollView
-                testID="combat-visualizer-roll-popup-scroll"
-                style={{ flex: 1 }}
-                contentContainerStyle={{ padding: 8, gap: 8 }}
-                keyboardShouldPersistTaps="handled"
-              >
-                {popup === 'attack' && p.aimingSpendsAP && !p.apSpent && !p.attackResolved ? (
-                  <View testID="combat-visualizer-aim-popup">{p.aimPopupCombatPanel ?? p.combatPanel}</View>
-                ) : popup === 'attack' ? (
-                  <>
-                    {p.attackPopup}
-                    {p.damageReady && (
-                      <Touch
-                        testID="combat-visualizer-open-damage"
-                        accessibilityRole="button"
-                        accessibilityLabel={tr('Roll Damage')}
-                        onPress={() => setPopup('damage')}
-                        style={{ minHeight: 42, justifyContent: 'center', alignItems: 'center', borderWidth: 1, borderColor: c.primary, borderRadius: 7, backgroundColor: c.primary, paddingHorizontal: 12, marginTop: 2 }}
-                      >
-                        <Text style={{ color: c.primaryForeground, fontSize: 12, fontWeight: '900', letterSpacing: 1 }}>
-                          {tr('ROLL DAMAGE')}
-                        </Text>
-                      </Touch>
-                    )}
-                  </>
-                ) : p.damagePopup}
-              </ScrollView>
+              <View style={{ flex: 1, minHeight: 0, position: 'relative' }}>
+                <ScrollView
+                  testID="combat-visualizer-roll-popup-scroll"
+                  style={{ flex: 1 }}
+                  contentContainerStyle={{ padding: 8, gap: 8 }}
+                  keyboardShouldPersistTaps="handled"
+                >
+                  {popup === 'attack' && p.aimingSpendsAP && !p.apSpent && !p.attackResolved ? (
+                    <View testID="combat-visualizer-aim-popup">{p.aimPopupCombatPanel ?? p.combatPanel}</View>
+                  ) : popup === 'attack' ? (
+                    <>
+                      {p.attackPopup}
+                      {p.damageReady && (
+                        <Touch
+                          testID="combat-visualizer-open-damage"
+                          accessibilityRole="button"
+                          accessibilityLabel={tr('Roll Damage')}
+                          onPress={() => setPopup('damage')}
+                          style={{ minHeight: 42, justifyContent: 'center', alignItems: 'center', borderWidth: 1, borderColor: c.primary, borderRadius: 7, backgroundColor: c.primary, paddingHorizontal: 12, marginTop: 2 }}
+                        >
+                          <Text style={{ color: c.primaryForeground, fontSize: 12, fontWeight: '900', letterSpacing: 1 }}>
+                            {tr('ROLL DAMAGE')}
+                          </Text>
+                        </Touch>
+                      )}
+                    </>
+                  ) : p.damagePopup}
+                </ScrollView>
+                {popup === 'attack'
+                  && p.aimingSpendsAP
+                  && !p.apSpent
+                  && !p.attackResolved
+                  ? p.aimPopupOverlay
+                  : null}
+              </View>
               {p.resultsReady
                 && (!p.damageReady || p.damageApplied)
                 && !p.criticalPopup ? (
