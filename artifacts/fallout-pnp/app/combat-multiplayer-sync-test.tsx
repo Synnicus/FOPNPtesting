@@ -23,6 +23,7 @@ type TestWindow = Window & {
   __combatMultiplayerSyncTest?: {
     startHost: (passphrase: string) => Promise<void>;
     startPlayer: (passphrase: string) => Promise<void>;
+    disconnect: () => Promise<void>;
     assignPlayer: () => boolean;
     setMode: (mode: BoardMode) => void;
     emitAttack: (input: { id: string; attacker: 'gm' | 'player'; hit: boolean; startedAt: number }) => void;
@@ -145,6 +146,7 @@ export default function CombatMultiplayerSyncTestScreen() {
     testWindow.__combatMultiplayerSyncTest = {
       startHost: passphrase => multiplayerRef.current?.hostSession('Sync Test GM', passphrase) ?? Promise.reject(new Error('Multiplayer context is unavailable.')),
       startPlayer: passphrase => multiplayerRef.current?.joinSession(passphrase, 'Sync Test Player') ?? Promise.reject(new Error('Multiplayer context is unavailable.')),
+      disconnect: () => multiplayerRef.current?.leaveSession() ?? Promise.reject(new Error('Multiplayer context is unavailable.')),
       assignPlayer: () => {
         const context = multiplayerRef.current;
         const peer = context?.peers.find(candidate => !candidate.roles.includes('admin'));

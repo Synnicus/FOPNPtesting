@@ -369,7 +369,62 @@ try {
     await runAttack({ gm, player, sender: gm, attacker: 'gm', hit: true, mode, serial: ++serial });
     await runAttack({ gm, player, sender: gm, attacker: 'gm', hit: false, mode, serial: ++serial });
   }
-  console.log('Two-browser multiplayer attack sync passed: player→GM and GM→player hit/miss events rendered in 2D and 3D.');
+
+  await player.setMode('2D');
+  await gm.setMode('2D');
+  await runAttack({
+    gm, player, sender: player, attacker: 'player', hit: true, mode: '2D', serial: ++serial,
+  });
+  const staleEventId = `sync-${serial}-player-hit-2d`;
+  const hostEventsBeforeReconnect = (await gm.state()).eventIds;
+  assert.equal(hostEventsBeforeReconnect.filter(event => event.id === staleEventId).length, 1);
+  await player.evaluate('window.__combatMultiplayerSyncTest.disconnect()');
+  await player.waitFor(
+    `window.__combatMultiplayerSyncTest.state().role === null
+      && window.__combatMultiplayerSyncTest.state().status === 'offline'`,
+    'player session to disconnect before rejoining',
+  );
+  await player.evaluate(`window.__combatMultiplayerSyncTest.startPlayer(${JSON.stringify(passphrase)})`);
+  await Promise.all([
+    gm.waitFor(
+      `window.__combatMultiplayerSyncTest.state().peers.some(peer => !peer.roles.includes('admin'))`,
+      'GM to see the rejoined player',
+      45_000,
+    ),
+    player.waitFor(
+      `window.__combatMultiplayerSyncTest.state().role === 'player'
+        && window.__combatMultiplayerSyncTest.state().status === 'connected'
+        && window.__combatMultiplayerSyncTest.state().hasBoard`,
+      'player to reconnect and receive the board',
+      45_000,
+    ),
+  ]);
+  assert.deepEqual((await player.state()).eventIds, [], 'Old attacks must not replay after rejoining.');
+  assert.equal(
+    (await gm.state()).eventIds.filter(event => event.id === staleEventId).length,
+    1,
+    'The host must retain exactly one copy of the attack sent before disconnect.',
+  );
+  assert.equal(await gm.evaluate('window.__combatMultiplayerSyncTest.assignPlayer()'), true);
+  await player.waitFor(
+    `window.__combatMultiplayerSyncTest.state().assignedCharacterId === 'combat-sync-player'`,
+    'player character assignment to reach the rejoined player',
+  );
+
+  await runAttack({ gm, player, sender: player, attacker: 'player', hit: true, mode: '2D', serial: ++serial });
+  await runAttack({ gm, player, sender: gm, attacker: 'gm', hit: true, mode: '2D', serial: ++serial });
+  await runAttack({ gm, player, sender: player, attacker: 'player', hit: true, mode: '3D', serial: ++serial });
+  await runAttack({ gm, player, sender: gm, attacker: 'gm', hit: true, mode: '3D', serial: ++serial });
+  assert.equal(
+    (await gm.state()).eventIds.filter(event => event.id === staleEventId).length,
+    1,
+    'The pre-reconnect event must not be appended again during later attacks.',
+  );
+  assert.ok(
+    (await player.state()).eventIds.every(event => event.id !== staleEventId),
+    'The rejoined player must not receive the pre-reconnect event as a new animation.',
+  );
+  console.log('Two-browser multiplayer attack sync passed: fresh player and GM attacks rendered before and after reconnect in 2D and 3D, without replaying old events.');
 } finally {
   await Promise.all(browsers.map(stopBrowser));
 }
