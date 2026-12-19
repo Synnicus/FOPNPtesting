@@ -1,6 +1,7 @@
 import React, { useEffect, useRef, useState } from 'react';
 import {
   AccessibilityInfo,
+  AppState,
   findNodeHandle,
   Modal,
   Pressable,
@@ -12,6 +13,7 @@ import {
 } from 'react-native';
 import { LocalizedAlert as Alert, LocalizedText as Text, LocalizedTextInput, LocalizedTouchableOpacity as TouchableOpacity, localizedConfirm } from '@/components/LocalizedText';
 import { Feather } from '@expo/vector-icons';
+import { useAudioPlayer } from 'expo-audio';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
 import { KeyboardAwareScrollViewCompat } from '@/components/KeyboardAwareScrollViewCompat';
@@ -31,6 +33,13 @@ import {
 import type { VaultRadioTrack, VaultRadioTrackMetadata } from '@/data/vaultRadio';
 import type { CampaignVisualTheme } from '@/data/campaignOptions';
 import { APP_LANGUAGES } from '@/data/localization';
+import {
+  COMBAT_VOICE_SOUND_ASSETS,
+  COMBAT_WEAPON_SOUND_ASSETS,
+} from '@/data/combatSoundAssets';
+import type { CombatAudioSource } from '@/data/combatSoundAssets';
+import { COMBAT_WEAPON_SOUND_BASE_VOLUME } from '@/data/combatSoundProfiles';
+import { VEHICLE_COMBAT_SOUND_ASSETS } from '@/data/vehicleCombatSoundAssets';
 
 function SectionHeading({ title }: { title: string }) {
   const palette = useColors();
@@ -397,7 +406,7 @@ function PreferenceSwitchRow({
       backgroundColor: palette.secondary,
     }}>
       <View style={{ flex: 1, gap: 3 }}>
-        <Text style={{ fontSize: 13, fontFamily: 'Inter_700Bold', color: palette.foreground }}>
+        <Text style={{ flex: 1, flexShrink: 1, fontSize: 13, fontFamily: 'Inter_700Bold', color: palette.foreground }}>
           {label}
         </Text>
         <Text style={{ fontSize: 11, lineHeight: 16, fontFamily: 'Inter_400Regular', color: palette.mutedForeground }}>
@@ -424,12 +433,18 @@ function PreferenceSliderRow({
   value,
   onValueChange,
   testID,
+  onTest,
+  testButtonTestID,
+  testButtonAccessibilityLabel,
 }: {
   label: string;
   description: string;
   value: number;
   onValueChange: (value: number) => void;
   testID: string;
+  onTest?: () => void;
+  testButtonTestID?: string;
+  testButtonAccessibilityLabel?: string;
 }) {
   const palette = useColors();
   const sliderWidth = useRef(1);
@@ -452,13 +467,39 @@ function PreferenceSliderRow({
         <Text style={{ fontSize: 13, fontFamily: 'Inter_700Bold', color: palette.foreground }}>
           {label}
         </Text>
-        <Text
-          testID={testID === 'radio-volume' ? 'radio-volume-value' : undefined}
-          accessibilityLabel={testID === 'radio-volume' ? `${label}: ${percent}%` : undefined}
-          style={{ fontSize: 12, fontFamily: 'Inter_700Bold', color: palette.primary, minWidth: 38, textAlign: 'right' }}
-        >
-          {percent}%
-        </Text>
+        <View style={{ flexDirection: 'row', alignItems: 'center', gap: 8 }}>
+          <Text
+            testID={testID === 'radio-volume' ? 'radio-volume-value' : undefined}
+            accessibilityLabel={testID === 'radio-volume' ? `${label}: ${percent}%` : undefined}
+            style={{ fontSize: 12, fontFamily: 'Inter_700Bold', color: palette.primary, minWidth: 38, textAlign: 'right' }}
+          >
+            {percent}%
+          </Text>
+          {onTest ? (
+            <TouchableOpacity
+              accessibilityRole="button"
+              accessibilityLabel={testButtonAccessibilityLabel ?? `Test ${label}`}
+              testID={testButtonTestID}
+              onPress={onTest}
+              style={{
+                minHeight: 28,
+                paddingHorizontal: 8,
+                borderWidth: 1,
+                borderColor: palette.border,
+                borderRadius: palette.radius,
+                flexDirection: 'row',
+                alignItems: 'center',
+                justifyContent: 'center',
+                gap: 4,
+              }}
+            >
+              <Feather name="play" size={12} color={palette.primary} />
+              <Text style={{ color: palette.primary, fontSize: 9, fontFamily: 'Inter_700Bold', letterSpacing: 0.5 }}>
+                TEST
+              </Text>
+            </TouchableOpacity>
+          ) : null}
+        </View>
       </View>
       <Text style={{ fontSize: 11, lineHeight: 16, fontFamily: 'Inter_400Regular', color: palette.mutedForeground }}>
         {description}
@@ -707,6 +748,18 @@ export default function CampaignOptionsModal({
   const palette = useColors();
   const insets = useSafeAreaInsets();
   const mobileWebLandscape = useMobileWebLandscape();
+  const testSoundPlayer = useAudioPlayer(null);
+  useEffect(() => {
+    const pauseTestSound = () => testSoundPlayer.pause();
+    const subscription = AppState.addEventListener('change', pauseTestSound);
+    return () => {
+      subscription.remove();
+      pauseTestSound();
+    };
+  }, [testSoundPlayer]);
+  useEffect(() => {
+    if (!visible) testSoundPlayer.pause();
+  }, [testSoundPlayer, visible]);
   const modalTopInset = mobileWebLandscape ? 8 : Math.max(insets.top, Platform.OS === 'web' ? 67 : 56);
   const {
     characters,
@@ -736,14 +789,50 @@ export default function CampaignOptionsModal({
     setSystemSoundsEnabled,
     combatSoundsEnabled,
     setCombatSoundsEnabled,
-    combatSoundsVolume,
-    setCombatSoundsVolume,
+    combatVoiceVolume,
+    setCombatVoiceVolume,
+    combatEffectsVolume,
+    setCombatEffectsVolume,
+    customCombatVoiceProfiles,
+    customCombatWeaponSoundProfiles,
     musicEnabled,
     setMusicEnabled,
     musicVolume,
     setMusicVolume,
     restoreBuiltInBestiaryDefaults,
   } = useApp();
+  const previewCombatSound = (source: CombatAudioSource, volume: number) => {
+    if (!combatSoundsEnabled) return;
+    testSoundPlayer.volume = Math.max(0, Math.min(1, volume));
+    testSoundPlayer.replace(source);
+    testSoundPlayer.play();
+  };
+  const playRandomCombatVoice = () => {
+    const choices: CombatAudioSource[] = [
+      ...Object.values(COMBAT_VOICE_SOUND_ASSETS).flatMap(assets => [assets.hit, assets.down]),
+      ...customCombatVoiceProfiles.flatMap(profile => [profile.hitAudioDataUri, profile.downAudioDataUri]),
+    ];
+    const source = choices[Math.floor(Math.random() * choices.length)];
+    if (source !== undefined) previewCombatSound(source, 0.54 * combatVoiceVolume);
+  };
+  const playRandomCombatEffect = () => {
+    const choices = [
+      ...Object.values(COMBAT_WEAPON_SOUND_ASSETS).map(source => ({
+        source,
+        baseVolume: COMBAT_WEAPON_SOUND_BASE_VOLUME,
+      })),
+      ...customCombatWeaponSoundProfiles.map(profile => ({
+        source: profile.audioDataUri,
+        baseVolume: COMBAT_WEAPON_SOUND_BASE_VOLUME,
+      })),
+      ...Object.values(VEHICLE_COMBAT_SOUND_ASSETS).map(assets => ({
+        source: assets.rev,
+        baseVolume: 0.42,
+      })),
+    ];
+    const choice = choices[Math.floor(Math.random() * choices.length)];
+    if (choice) previewCombatSound(choice.source, choice.baseVolume * combatEffectsVolume);
+  };
   const { locale, setLocale } = useLocalization();
   const {
     hasPlaybackError,
@@ -1216,19 +1305,34 @@ export default function CampaignOptionsModal({
             />
             <PreferenceSwitchRow
               label="Combat Sounds"
-              description="Plays attack, impact, miss, and critical cues."
+              description="Plays weapon, vehicle, character voice, impact, miss, and critical cues."
               value={combatSoundsEnabled}
               onValueChange={setCombatSoundsEnabled}
               testID="combat-sounds-toggle"
             />
             {combatSoundsEnabled && (
-              <PreferenceSliderRow
-                label="Combat sound volume"
-                description="Set the volume of combat cues independently of system sounds and Vault Radio."
-                value={combatSoundsVolume}
-                onValueChange={setCombatSoundsVolume}
-                testID="combat-sounds-volume"
-              />
+              <>
+                <PreferenceSliderRow
+                  label="Character voice volume"
+                  description="Adjust hit and down voices independently of combat effects."
+                  value={combatVoiceVolume}
+                  onValueChange={setCombatVoiceVolume}
+                  testID="combat-voice-volume"
+                  onTest={playRandomCombatVoice}
+                  testButtonTestID="combat-voice-volume-test"
+                  testButtonAccessibilityLabel="Play a random character voice"
+                />
+                <PreferenceSliderRow
+                  label="Weapon and vehicle effects volume"
+                  description="Adjust weapon and vehicle sounds independently of character voices."
+                  value={combatEffectsVolume}
+                  onValueChange={setCombatEffectsVolume}
+                  testID="combat-effects-volume"
+                  onTest={playRandomCombatEffect}
+                  testButtonTestID="combat-effects-volume-test"
+                  testButtonAccessibilityLabel="Play a random weapon or vehicle sound"
+                />
+              </>
             )}
             <PreferenceSwitchRow
               label="Enable Radio"

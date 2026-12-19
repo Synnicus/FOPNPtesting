@@ -433,7 +433,7 @@ test('direct and area combat handlers request at most one impact for HP damage o
   assert.match(combatScreen, /if \(hasAreaCombatDamage\(areaAttackReceipt\.results\)\) playCombatImpact\(\)/);
   assert.match(combatScreen, /lastAreaImpactRequestId\.current === areaAttackReceipt\.requestId/);
   assert.match(combatScreen, /attackApplied\.current \|\|/);
-  assert.match(combatScreen, /createCombatImpactPlayback\([\s\S]*?\(\) => combatSoundsEnabledRef\.current,[\s\S]*?\(\) => combatSoundsVolumeRef\.current/);
+  assert.match(combatScreen, /createCombatImpactPlayback\([\s\S]*?\(\) => combatSoundsEnabledRef\.current,[\s\S]*?\(\) => combatEffectsVolumeRef\.current/);
   assert.match(combatScreen, /AppState\.addEventListener\('change', state =>/);
   assert.match(combatScreen, /if \(wasInterrupted\) \{[\s\S]*?combatImpactPlayback\.interrupt\(\)/);
   assert.match(combatScreen, /useAudioPlayer\(require\('\.\.\/\.\.\/assets\/combat-impact\.wav'\)\)/);
@@ -443,7 +443,8 @@ test('direct and area combat handlers request at most one impact for HP damage o
 test('audio options keep sound toggles independent and separate radio playback from station selection', () => {
   assert.match(campaignOptionsModal, /label="System sounds"[\s\S]*?value=\{systemSoundsEnabled\}[\s\S]*?onValueChange=\{setSystemSoundsEnabled\}/);
   assert.match(campaignOptionsModal, /label="Combat Sounds"[\s\S]*?value=\{combatSoundsEnabled\}[\s\S]*?onValueChange=\{setCombatSoundsEnabled\}/);
-  assert.match(campaignOptionsModal, /\{combatSoundsEnabled && \([\s\S]*?<PreferenceSliderRow[\s\S]*?label="Combat sound volume"[\s\S]*?value=\{combatSoundsVolume\}[\s\S]*?onValueChange=\{setCombatSoundsVolume\}[\s\S]*?testID="combat-sounds-volume"/);
+  assert.match(campaignOptionsModal, /\{combatSoundsEnabled && \([\s\S]*?label="Character voice volume"[\s\S]*?value=\{combatVoiceVolume\}[\s\S]*?onValueChange=\{setCombatVoiceVolume\}[\s\S]*?testID="combat-voice-volume"[\s\S]*?testButtonTestID="combat-voice-volume-test"/);
+  assert.match(campaignOptionsModal, /label="Weapon and vehicle effects volume"[\s\S]*?value=\{combatEffectsVolume\}[\s\S]*?onValueChange=\{setCombatEffectsVolume\}[\s\S]*?testID="combat-effects-volume"[\s\S]*?testButtonTestID="combat-effects-volume-test"/);
   assert.match(campaignOptionsModal, /<PreferenceSwitchRow[\s\S]*?label="Enable Radio"[\s\S]*?value=\{musicEnabled\}[\s\S]*?onValueChange=\{setMusicEnabled\}/);
   assert.match(campaignOptionsModal, /description="Pauses in the background and resumes on return\. Calls or other interruptions resume only if the device restores audio focus\."/);
   assert.match(vaultRadioContext, /player\.addListener\('playbackStatusUpdate', status => \{\s*setIsRadioPlaying\(status\.playing\)/);

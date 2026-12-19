@@ -10,7 +10,8 @@ export interface CampaignOptions {
   visualTheme: CampaignVisualTheme;
   systemSoundsEnabled: boolean;
   combatSoundsEnabled: boolean;
-  combatSoundsVolume: number;
+  combatVoiceVolume: number;
+  combatEffectsVolume: number;
   musicEnabled: boolean;
   musicVolume: number;
   /** Give built-in explosive ammo without manual blast zones a temporary 5m radius. */
@@ -35,8 +36,8 @@ export const DEFAULT_CAMPAIGN_OPTIONS: CampaignOptions = {
   visualTheme: 'western',
   systemSoundsEnabled: true,
   combatSoundsEnabled: true,
-  // Preserve the previous fixed playback levels until a player adjusts this multiplier.
-  combatSoundsVolume: 1,
+  combatVoiceVolume: 1,
+  combatEffectsVolume: 1,
   musicEnabled: false,
   musicVolume: 0.5,
   missingExplosiveBlastZoneHouseRule: false,
@@ -58,10 +59,9 @@ export function normalizeCampaignOptions(value: unknown): CampaignOptions {
     && Number.isFinite(options.musicVolume)
     && options.musicVolume >= 0
     && options.musicVolume <= 1;
-  const hasValidCombatSoundsVolume = typeof options.combatSoundsVolume === 'number'
-    && Number.isFinite(options.combatSoundsVolume)
-    && options.combatSoundsVolume >= 0
-    && options.combatSoundsVolume <= 1;
+  const validVolume = (volume: unknown): volume is number =>
+    typeof volume === 'number' && Number.isFinite(volume) && volume >= 0 && volume <= 1;
+  const legacyCombatVolume = validVolume(options.combatSoundsVolume) ? options.combatSoundsVolume : undefined;
   return {
     visualTheme: options.visualTheme === 'eastern' ? 'eastern' : 'western',
     systemSoundsEnabled: typeof options.systemSoundsEnabled === 'boolean'
@@ -72,9 +72,13 @@ export function normalizeCampaignOptions(value: unknown): CampaignOptions {
     combatSoundsEnabled: typeof options.combatSoundsEnabled === 'boolean'
       ? options.combatSoundsEnabled
       : DEFAULT_CAMPAIGN_OPTIONS.combatSoundsEnabled,
-    combatSoundsVolume: hasValidCombatSoundsVolume
-      ? options.combatSoundsVolume as number
-      : DEFAULT_CAMPAIGN_OPTIONS.combatSoundsVolume,
+    // Older campaigns used one combined volume. Apply it to both new channels.
+    combatVoiceVolume: validVolume(options.combatVoiceVolume)
+      ? options.combatVoiceVolume
+      : legacyCombatVolume ?? DEFAULT_CAMPAIGN_OPTIONS.combatVoiceVolume,
+    combatEffectsVolume: validVolume(options.combatEffectsVolume)
+      ? options.combatEffectsVolume
+      : legacyCombatVolume ?? DEFAULT_CAMPAIGN_OPTIONS.combatEffectsVolume,
     // Older versions exposed a placeholder Music toggle but had no playback.
     // Its old default was on, so treat states without a saved volume as legacy
     // and keep Vault Radio off after upgrading.

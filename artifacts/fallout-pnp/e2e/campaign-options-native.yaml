@@ -446,7 +446,9 @@ appId: ${APP_ID}
     id: combat-sounds-toggle
     checked: false
 - assertNotVisible:
-    id: combat-sounds-volume
+    id: combat-voice-volume
+- assertNotVisible:
+    id: combat-effects-volume
 - tapOn:
     id: combat-sounds-toggle
 - assertVisible:
@@ -454,9 +456,11 @@ appId: ${APP_ID}
     checked: true
 - scrollUntilVisible:
     element:
-      id: combat-sounds-volume
+      id: combat-effects-volume
     direction: DOWN
 - assertVisible: "35%"
+- assertVisible:
+    id: combat-voice-volume
 
 - tapOn:
     id: combat-sounds-toggle
@@ -497,7 +501,9 @@ appId: ${APP_ID}
     id: combat-sounds-toggle
     checked: false
 - assertNotVisible:
-    id: combat-sounds-volume
+    id: combat-voice-volume
+- assertNotVisible:
+    id: combat-effects-volume
 - tapOn:
     id: combat-sounds-toggle
 - assertVisible:
@@ -505,9 +511,11 @@ appId: ${APP_ID}
     checked: true
 - scrollUntilVisible:
     element:
-      id: combat-sounds-volume
+      id: combat-effects-volume
     direction: DOWN
 - assertVisible: "35%"
+- assertVisible:
+    id: combat-voice-volume
 
 # Import a partial portable campaign with a custom combat volume but no
 # combat-sounds toggle; omitted settings keep their defaults.
@@ -551,9 +559,11 @@ appId: ${APP_ID}
     checked: true
 - scrollUntilVisible:
     element:
-      id: combat-sounds-volume
+      id: combat-effects-volume
     direction: DOWN
 - assertVisible: "35%"
+- assertVisible:
+    id: combat-voice-volume
 - scrollUntilVisible:
     element:
       id: radio-toggle
@@ -597,9 +607,11 @@ appId: ${APP_ID}
     checked: true
 - scrollUntilVisible:
     element:
-      id: combat-sounds-volume
+      id: combat-effects-volume
     direction: DOWN
 - assertVisible: "35%"
+- assertVisible:
+    id: combat-voice-volume
 - scrollUntilVisible:
     element:
       id: radio-toggle

@@ -541,6 +541,10 @@ function LocalCombatVisualizerModal(p: CombatVisualizerModalProps) {
   const offBoardCharacters = chars.filter(character =>
     !character.vehicle && !character.inStorage && !placedCharacterIds.has(character.id),
   );
+  const boardCharactersToRemove = board.tokens.flatMap(token => {
+    const character = chars.find(item => item.id === token.characterId);
+    return character && !character.combatDevice ? [character] : [];
+  });
   const sel = selectedId ? boardTokenFor(selectedId, board, chars) : undefined;
   const selectedTokenCharacter = sel ? chars.find(character => character.id === sel.characterId) : undefined;
   const selectedToken = sel && selectedTokenCharacter
@@ -1191,26 +1195,29 @@ function LocalCombatVisualizerModal(p: CombatVisualizerModalProps) {
     setGmTokenMoveId(null);
     setNotice('');
   };
-  const removeGmTokenFromBoard = () => {
-    if (!gmActionToken) return;
-    const characterId = gmActionToken.characterId;
+  const removeTokenFromBoard = (characterId: string) => {
+    const token = board.tokens.find(candidate => candidate.characterId === characterId);
+    if (!token) return;
     try {
       const character = chars.find(candidate => candidate.id === characterId);
       if (character && !character.boardAppearance) {
-        const legacyAppearance = boardAppearanceFromToken(gmActionToken);
+        const legacyAppearance = boardAppearanceFromToken(token);
         if (legacyAppearance) app.updateCharacter({ ...character, boardAppearance: legacyAppearance });
       }
       app.updateTacticalBoard(current => ({
         ...current,
         tokens: current.tokens.filter(token => token.characterId !== characterId),
       }));
-      setSelectedId(null);
-      setGmTokenMoveId(null);
+      setSelectedId(current => current === characterId ? null : current);
+      setGmTokenMoveId(current => current === characterId ? null : current);
       setNotice('');
       recordHudLog(tr('Removed {0} from the board.', nameOf(characterId)));
     } catch (error) {
       setNotice(error instanceof Error ? error.message : tr('Board update rejected.'));
     }
+  };
+  const removeGmTokenFromBoard = () => {
+    if (gmActionToken) removeTokenFromBoard(gmActionToken.characterId);
   };
   const toggleGmPlacement = () => {
     setDrivePanelOpen(false);
@@ -2365,6 +2372,30 @@ function LocalCombatVisualizerModal(p: CombatVisualizerModalProps) {
                       />
                     ))}
                     {!offBoardCharacters.length ? <Note>{tr('No combatants are available to place.')}</Note> : null}
+                  </View>
+                  <View
+                    testID="combat-visualizer-remove-character-section"
+                    style={{ borderTopWidth: 1, borderTopColor: c.border, paddingTop: 8, gap: 6 }}
+                  >
+                    <Text style={{ color: c.primary, fontSize: 10, fontWeight: '900', letterSpacing: 0.7 }}>
+                      {tr('REMOVE CHARACTERS FROM THE COMBAT VISUALIZER')}
+                    </Text>
+                    <Note>{tr('Select a name to remove it from the board. It will remain in the character or vehicle list.')}</Note>
+                    {boardCharactersToRemove.length ? (
+                      <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: 6 }}>
+                        {boardCharactersToRemove.map(character => (
+                          <Btn
+                            key={character.id}
+                            compact
+                            danger
+                            icon={character.vehicle ? 'car' : 'trash-2'}
+                            label={character.name}
+                            testID={`combat-visualizer-remove-character-${character.id}`}
+                            onPress={() => removeTokenFromBoard(character.id)}
+                          />
+                        ))}
+                      </View>
+                    ) : <Note>{tr('No characters or vehicles are on the board.')}</Note>}
                   </View>
                 </>
               ) : null}

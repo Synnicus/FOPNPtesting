@@ -122,9 +122,12 @@ test('calculator aim selections reach and relay through the host for visualizer 
   assert.match(screenSource, /multiplayer\?\.role === 'host' \|\| multiplayer\?\.role === 'player'[\s\S]*multiplayer\.publishAim/);
 });
 
-test('players with a campaign copy see the live combat stream and combat log on the calculator tab', () => {
+test('calculator compact multiplayer monitor omits attack and log cards while full mirror retains them', () => {
   assert.match(screenSource, /!aimPopup && \([\s\S]*?multiplayer\?\.role === 'player' && multiplayer\.replicaStatus\.campaignCopy[\s\S]*?<LiveCombatMirror compact/);
   assert.match(mirrorSource, /testID="live-combat-monitor"/);
+  const compactBranch = mirrorSource.split('if (compact) {')[1]?.split('\n  return (')[0] ?? '';
+  assert.ok(compactBranch.length > 0, 'compact multiplayer monitor branch should exist');
+  assert.doesNotMatch(compactBranch, /live-combat-selection|live-combat-monitor-log|CURRENT ATTACK|COMBAT LOG · LIVE/);
   assert.match(mirrorSource, /testID="live-combat-selection"/);
   assert.match(mirrorSource, /live\.outcome/);
   assert.match(mirrorSource, /live\.damageApplied/);

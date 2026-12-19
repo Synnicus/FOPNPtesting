@@ -2871,7 +2871,8 @@ test('portable campaign exports round-trip theme, audio, and mutant radiation pr
     visualTheme: 'eastern',
     systemSoundsEnabled: false,
     combatSoundsEnabled: false,
-    combatSoundsVolume: 0.27,
+    combatVoiceVolume: 0.15,
+    combatEffectsVolume: 0.27,
     musicEnabled: true,
     radioStations,
     activeRadioStationId: 'custom-station',
@@ -2888,7 +2889,8 @@ test('portable campaign exports round-trip theme, audio, and mutant radiation pr
     assert.equal(parsed.bundle.state.visualTheme, 'eastern');
     assert.equal(parsed.bundle.state.systemSoundsEnabled, false);
     assert.equal(parsed.bundle.state.combatSoundsEnabled, false);
-    assert.equal(parsed.bundle.state.combatSoundsVolume, 0.27);
+    assert.equal(parsed.bundle.state.combatVoiceVolume, 0.15);
+    assert.equal(parsed.bundle.state.combatEffectsVolume, 0.27);
     assert.equal(parsed.bundle.state.musicEnabled, true);
     assert.deepEqual(parsed.bundle.state.radioStations, radioStations);
     assert.equal(parsed.bundle.state.activeRadioStationId, 'custom-station');
@@ -3661,7 +3663,9 @@ test('legacy and portable campaigns without options remain accepted', () => {
     visualTheme: _theme,
     systemSoundsEnabled: _sounds,
     combatSoundsEnabled: _combatSounds,
-    combatSoundsVolume: _combatSoundsVolume,
+    combatVoiceVolume: _combatVoiceVolume,
+    combatEffectsVolume: _combatEffectsVolume,
+    combatSoundsVolume: _legacyCombatSoundsVolume,
     musicEnabled: _music,
     missingExplosiveBlastZoneHouseRule: _blastHouseRule,
     mutantGhoulRadiationRules: _mutantRadiation,
@@ -3692,6 +3696,10 @@ test('campaign imports reject invalid theme, audio, and mutant radiation options
     { visualTheme: 'northern' },
     { systemSoundsEnabled: 'false' },
     { combatSoundsEnabled: 1 },
+    { combatVoiceVolume: -0.1 },
+    { combatVoiceVolume: 1.1 },
+    { combatEffectsVolume: -0.1 },
+    { combatEffectsVolume: 1.1 },
     { combatSoundsVolume: -0.1 },
     { combatSoundsVolume: 1.1 },
     { musicEnabled: 0 },

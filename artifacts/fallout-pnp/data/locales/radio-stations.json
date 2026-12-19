@@ -46,9 +46,11 @@
     "This removes the station and its playlist data from this campaign. Audio files are not deleted.": "Cela supprime la station et les données de sa liste de lecture de cette campagne. Les fichiers audio ne sont pas supprimés.",
     "Radio volume": "Volume de la radio",
     "Set the radio volume.": "Régler le volume de la radio.",
-    "Combat sound volume": "Volume des sons de combat",
-    "Set the volume of combat cues independently of system sounds and Vault Radio.": "Régler le volume des sons de combat indépendamment des sons système et de la radio de l’Abri.",
-    "Plays attack, impact, miss, and critical cues.": "Joue les sons d’attaque, d’impact, d’échec et de coup critique."
+    "Character voice volume": "Volume des voix des personnages",
+    "Weapon and vehicle effects volume": "Volume des effets d’armes et de véhicules",
+    "Adjust hit and down voices independently of combat effects.": "Régler les voix de blessure et de mise hors de combat indépendamment des effets de combat.",
+    "Adjust weapon and vehicle sounds independently of character voices.": "Régler les sons d’armes et de véhicules indépendamment des voix des personnages.",
+    "Plays weapon, vehicle, character voice, impact, miss, and critical cues.": "Joue les sons d’armes, de véhicules, les voix des personnages, les impacts, les échecs et les coups critiques."
   },
   "it": {
     "Enable Radio": "Attiva radio",
@@ -97,9 +99,11 @@
     "This removes the station and its playlist data from this campaign. Audio files are not deleted.": "La stazione e i dati della playlist verranno rimossi da questa campagna. I file audio non verranno eliminati.",
     "Radio volume": "Volume radio",
     "Set the radio volume.": "Imposta il volume della radio.",
-    "Combat sound volume": "Volume dei suoni di combattimento",
-    "Set the volume of combat cues independently of system sounds and Vault Radio.": "Regola il volume dei segnali di combattimento indipendentemente dai suoni di sistema e dalla radio del Vault.",
-    "Plays attack, impact, miss, and critical cues.": "Riproduce i segnali di attacco, impatto, mancato colpo e colpo critico."
+    "Character voice volume": "Volume delle voci dei personaggi",
+    "Weapon and vehicle effects volume": "Volume degli effetti di armi e veicoli",
+    "Adjust hit and down voices independently of combat effects.": "Regola le voci di colpo e di atterramento indipendentemente dagli effetti di combattimento.",
+    "Adjust weapon and vehicle sounds independently of character voices.": "Regola i suoni di armi e veicoli indipendentemente dalle voci dei personaggi.",
+    "Plays weapon, vehicle, character voice, impact, miss, and critical cues.": "Riproduce suoni di armi, veicoli, voci dei personaggi, impatti, colpi mancati e colpi critici."
   },
   "de": {
     "Enable Radio": "Radio aktivieren",
@@ -148,9 +152,11 @@
     "This removes the station and its playlist data from this campaign. Audio files are not deleted.": "Der Sender und seine Playlist-Daten werden aus dieser Kampagne entfernt. Audiodateien werden nicht gelöscht.",
     "Radio volume": "Radiolautstärke",
     "Set the radio volume.": "Radiolautstärke einstellen.",
-    "Combat sound volume": "Lautstärke der Kampfgeräusche",
-    "Set the volume of combat cues independently of system sounds and Vault Radio.": "Lege die Lautstärke von Kampfgeräuschen unabhängig von Systemsounds und Vault-Radio fest.",
-    "Plays attack, impact, miss, and critical cues.": "Spielt Angriffs-, Treffer-, Fehlschlag- und kritische Treffergeräusche ab."
+    "Character voice volume": "Lautstärke der Charakterstimmen",
+    "Weapon and vehicle effects volume": "Lautstärke der Waffen- und Fahrzeugeffekte",
+    "Adjust hit and down voices independently of combat effects.": "Lege Treffer- und Niedergangsstimmen unabhängig von Kampfeffekten fest.",
+    "Adjust weapon and vehicle sounds independently of character voices.": "Lege Waffen- und Fahrzeuggeräusche unabhängig von Charakterstimmen fest.",
+    "Plays weapon, vehicle, character voice, impact, miss, and critical cues.": "Spielt Waffen-, Fahrzeug- und Charakterstimmen sowie Treffer-, Fehlschlag- und kritische Treffergeräusche ab."
   },
   "es-ES": {
     "Enable Radio": "Activar radio",
@@ -199,9 +205,11 @@
     "This removes the station and its playlist data from this campaign. Audio files are not deleted.": "Se eliminarán la emisora y los datos de su lista de reproducción de esta campaña. Los archivos de audio no se eliminarán.",
     "Radio volume": "Volumen de la radio",
     "Set the radio volume.": "Ajusta el volumen de la radio.",
-    "Combat sound volume": "Volumen de sonidos de combate",
-    "Set the volume of combat cues independently of system sounds and Vault Radio.": "Ajusta el volumen de los sonidos de combate independientemente de los sonidos del sistema y de la radio del Refugio.",
-    "Plays attack, impact, miss, and critical cues.": "Reproduce sonidos de ataque, impacto, fallo y golpe crítico."
+    "Character voice volume": "Volumen de las voces de los personajes",
+    "Weapon and vehicle effects volume": "Volumen de efectos de armas y vehículos",
+    "Adjust hit and down voices independently of combat effects.": "Ajusta las voces de impacto y de caída por separado de los efectos de combate.",
+    "Adjust weapon and vehicle sounds independently of character voices.": "Ajusta los sonidos de armas y vehículos por separado de las voces de los personajes.",
+    "Plays weapon, vehicle, character voice, impact, miss, and critical cues.": "Reproduce sonidos de armas, vehículos y voces de personajes, además de impactos, fallos y golpes críticos."
   },
   "es-MX": {
     "Enable Radio": "Activar radio",
@@ -250,9 +258,11 @@
     "This removes the station and its playlist data from this campaign. Audio files are not deleted.": "Se quitarán la estación y los datos de su lista de reproducción de esta campaña. Los archivos de audio no se eliminarán.",
     "Radio volume": "Volumen de la radio",
     "Set the radio volume.": "Ajusta el volumen de la radio.",
-    "Combat sound volume": "Volumen de sonidos de combate",
-    "Set the volume of combat cues independently of system sounds and Vault Radio.": "Ajusta el volumen de los sonidos de combate independientemente de los sonidos del sistema y de la radio del Refugio.",
-    "Plays attack, impact, miss, and critical cues.": "Reproduce sonidos de ataque, impacto, fallo y golpe crítico."
+    "Character voice volume": "Volumen de las voces de los personajes",
+    "Weapon and vehicle effects volume": "Volumen de efectos de armas y vehículos",
+    "Adjust hit and down voices independently of combat effects.": "Ajusta las voces de impacto y de caída por separado de los efectos de combate.",
+    "Adjust weapon and vehicle sounds independently of character voices.": "Ajusta los sonidos de armas y vehículos por separado de las voces de los personajes.",
+    "Plays weapon, vehicle, character voice, impact, miss, and critical cues.": "Reproduce sonidos de armas, vehículos y voces de personajes, además de impactos, fallos y golpes críticos."
   },
   "ja": {
     "Enable Radio": "ラジオを有効にする",
@@ -301,9 +311,11 @@
     "This removes the station and its playlist data from this campaign. Audio files are not deleted.": "このキャンペーンからラジオ局とプレイリスト情報を削除します。音声ファイルは削除されません。",
     "Radio volume": "ラジオ音量",
     "Set the radio volume.": "ラジオの音量を設定します。",
-    "Combat sound volume": "戦闘サウンド音量",
-    "Set the volume of combat cues independently of system sounds and Vault Radio.": "システム音やVaultラジオとは別に戦闘音の音量を設定します。",
-    "Plays attack, impact, miss, and critical cues.": "攻撃、命中、ミス、クリティカルの効果音を再生します。"
+    "Character voice volume": "キャラクターの音声の音量",
+    "Weapon and vehicle effects volume": "武器と車両の効果音の音量",
+    "Adjust hit and down voices independently of combat effects.": "被弾時とダウン時の音声を戦闘効果音とは別に調整します。",
+    "Adjust weapon and vehicle sounds independently of character voices.": "武器と車両の音をキャラクターの音声とは別に調整します。",
+    "Plays weapon, vehicle, character voice, impact, miss, and critical cues.": "武器、車両、キャラクターの音声、命中、ミス、クリティカルの音を再生します。"
   },
   "pl": {
     "Enable Radio": "Włącz radio",
@@ -352,9 +364,11 @@
     "This removes the station and its playlist data from this campaign. Audio files are not deleted.": "Stacja i dane jej playlisty zostaną usunięte z tej kampanii. Pliki audio nie zostaną skasowane.",
     "Radio volume": "Głośność radia",
     "Set the radio volume.": "Ustaw głośność radia.",
-    "Combat sound volume": "Głośność dźwięków walki",
-    "Set the volume of combat cues independently of system sounds and Vault Radio.": "Ustaw głośność dźwięków walki niezależnie od dźwięków systemowych i radia Krypty.",
-    "Plays attack, impact, miss, and critical cues.": "Odtwarza dźwięki ataku, trafienia, pudła i trafienia krytycznego."
+    "Character voice volume": "Głośność głosów postaci",
+    "Weapon and vehicle effects volume": "Głośność efektów broni i pojazdów",
+    "Adjust hit and down voices independently of combat effects.": "Ustaw głośność głosów przy trafieniu i powaleniu niezależnie od efektów walki.",
+    "Adjust weapon and vehicle sounds independently of character voices.": "Ustaw głośność dźwięków broni i pojazdów niezależnie od głosów postaci.",
+    "Plays weapon, vehicle, character voice, impact, miss, and critical cues.": "Odtwarza dźwięki broni, pojazdów i głosy postaci, a także trafień, chybień i trafień krytycznych."
   },
   "pt-BR": {
     "Enable Radio": "Ativar rádio",
@@ -403,9 +417,11 @@
     "This removes the station and its playlist data from this campaign. Audio files are not deleted.": "A estação e os dados da playlist serão removidos desta campanha. Os arquivos de áudio não serão excluídos.",
     "Radio volume": "Volume do rádio",
     "Set the radio volume.": "Ajustar o volume do rádio.",
-    "Combat sound volume": "Volume dos sons de combate",
-    "Set the volume of combat cues independently of system sounds and Vault Radio.": "Defina o volume dos sons de combate independentemente dos sons do sistema e da Rádio do Refúgio.",
-    "Plays attack, impact, miss, and critical cues.": "Reproduz sons de ataque, impacto, erro e acerto crítico."
+    "Character voice volume": "Volume das vozes dos personagens",
+    "Weapon and vehicle effects volume": "Volume dos efeitos de armas e veículos",
+    "Adjust hit and down voices independently of combat effects.": "Ajuste as vozes de acerto e queda independentemente dos efeitos de combate.",
+    "Adjust weapon and vehicle sounds independently of character voices.": "Ajuste os sons de armas e veículos independentemente das vozes dos personagens.",
+    "Plays weapon, vehicle, character voice, impact, miss, and critical cues.": "Reproduz sons de armas, veículos e vozes dos personagens, além de impactos, erros e acertos críticos."
   },
   "ru": {
     "Enable Radio": "Включить радио",
@@ -454,9 +470,11 @@
     "This removes the station and its playlist data from this campaign. Audio files are not deleted.": "Станция и данные её плейлиста будут удалены из кампании. Аудиофайлы останутся.",
     "Radio volume": "Громкость радио",
     "Set the radio volume.": "Настроить громкость радио.",
-    "Combat sound volume": "Громкость боевых звуков",
-    "Set the volume of combat cues independently of system sounds and Vault Radio.": "Настройте громкость боевых звуков отдельно от системных звуков и радио Убежища.",
-    "Plays attack, impact, miss, and critical cues.": "Воспроизводит звуки атаки, попадания, промаха и критического попадания."
+    "Character voice volume": "Громкость голосов персонажей",
+    "Weapon and vehicle effects volume": "Громкость звуков оружия и транспорта",
+    "Adjust hit and down voices independently of combat effects.": "Настройте громкость голосов при попадании и падении отдельно от боевых эффектов.",
+    "Adjust weapon and vehicle sounds independently of character voices.": "Настройте громкость звуков оружия и транспорта отдельно от голосов персонажей.",
+    "Plays weapon, vehicle, character voice, impact, miss, and critical cues.": "Воспроизводит звуки оружия, транспорта, голоса персонажей, попаданий, промахов и критических ударов."
   },
   "zh-Hans": {
     "Enable Radio": "启用电台",
@@ -505,9 +523,11 @@
     "This removes the station and its playlist data from this campaign. Audio files are not deleted.": "此操作会从战役中删除电台及其播放列表数据，但不会删除音频文件。",
     "Radio volume": "电台音量",
     "Set the radio volume.": "调整电台音量。",
-    "Combat sound volume": "战斗音效音量",
-    "Set the volume of combat cues independently of system sounds and Vault Radio.": "单独设置战斗音效音量，不影响系统音效和避难所电台。",
-    "Plays attack, impact, miss, and critical cues.": "播放攻击、命中、未命中和暴击音效。"
+    "Character voice volume": "角色语音音量",
+    "Weapon and vehicle effects volume": "武器和载具音效音量",
+    "Adjust hit and down voices independently of combat effects.": "单独调节受击和倒地语音的音量，不影响战斗音效。",
+    "Adjust weapon and vehicle sounds independently of character voices.": "单独调节武器和载具音效的音量，不影响角色语音。",
+    "Plays weapon, vehicle, character voice, impact, miss, and critical cues.": "播放武器、载具、角色语音、命中、未命中和暴击音效。"
   },
   "zh-Hant": {
     "Enable Radio": "啟用電台",
@@ -556,8 +576,10 @@
     "This removes the station and its playlist data from this campaign. Audio files are not deleted.": "此操作會從戰役中移除電台及其播放清單資料，但不會刪除音訊檔案。",
     "Radio volume": "電台音量",
     "Set the radio volume.": "調整電台音量。",
-    "Combat sound volume": "戰鬥音效音量",
-    "Set the volume of combat cues independently of system sounds and Vault Radio.": "單獨設定戰鬥音效音量，不影響系統音效和避難所電台。",
-    "Plays attack, impact, miss, and critical cues.": "播放攻擊、命中、未命中和暴擊音效。"
+    "Character voice volume": "角色語音音量",
+    "Weapon and vehicle effects volume": "武器和載具音效音量",
+    "Adjust hit and down voices independently of combat effects.": "單獨調整受擊和倒地語音的音量，不影響戰鬥音效。",
+    "Adjust weapon and vehicle sounds independently of character voices.": "單獨調整武器和載具音效的音量，不影響角色語音。",
+    "Plays weapon, vehicle, character voice, impact, miss, and critical cues.": "播放武器、載具、角色語音、命中、未命中和暴擊音效。"
   }
 }

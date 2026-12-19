@@ -117,16 +117,16 @@ test('portable campaign-options native flow imports a vehicle portrait and reapp
   assert.match(beforeRestart, /theme-option-eastern[\s\S]*?checked: true/);
   assert.match(beforeRestart, /system-sounds-toggle[\s\S]*?checked: false/);
   assert.match(beforeRestart, /combat-sounds-toggle[\s\S]*?checked: false/);
-  assert.match(beforeRestart, /combat-sounds-toggle[\s\S]*?checked: false[\s\S]*?assertNotVisible:[\s\S]*?combat-sounds-volume/);
-  assert.match(beforeRestart, /combat-sounds-toggle[\s\S]*?checked: true[\s\S]*?combat-sounds-volume[\s\S]*?assertVisible: "35%"/);
-  assert.match(beforeRestart, /combat-sounds-volume[\s\S]*?assertVisible: "35%"/);
+  assert.match(beforeRestart, /combat-sounds-toggle[\s\S]*?checked: false[\s\S]*?assertNotVisible:[\s\S]*?combat-voice-volume[\s\S]*?assertNotVisible:[\s\S]*?combat-effects-volume/);
+  assert.match(beforeRestart, /combat-sounds-toggle[\s\S]*?checked: true[\s\S]*?combat-effects-volume[\s\S]*?assertVisible: "35%"/);
+  assert.match(beforeRestart, /combat-voice-volume[\s\S]*?assertVisible/);
   assert.match(afterRestart, /- stopApp[\s\S]*?- launchApp:[\s\S]*?clearState: false/);
   assert.match(afterRestart, /theme-option-eastern[\s\S]*?checked: true/);
   assert.match(afterRestart, /system-sounds-toggle[\s\S]*?checked: false/);
   assert.match(afterRestart, /combat-sounds-toggle[\s\S]*?checked: false/);
-  assert.match(afterRestart, /combat-sounds-toggle[\s\S]*?checked: false[\s\S]*?assertNotVisible:[\s\S]*?combat-sounds-volume/);
-  assert.match(afterRestart, /combat-sounds-toggle[\s\S]*?checked: true[\s\S]*?combat-sounds-volume[\s\S]*?assertVisible: "35%"/);
-  assert.match(afterRestart, /combat-sounds-volume[\s\S]*?assertVisible: "35%"/);
+  assert.match(afterRestart, /combat-sounds-toggle[\s\S]*?checked: false[\s\S]*?assertNotVisible:[\s\S]*?combat-voice-volume[\s\S]*?assertNotVisible:[\s\S]*?combat-effects-volume/);
+  assert.match(afterRestart, /combat-sounds-toggle[\s\S]*?checked: true[\s\S]*?combat-effects-volume[\s\S]*?assertVisible: "35%"/);
+  assert.match(afterRestart, /combat-voice-volume[\s\S]*?assertVisible/);
 
   const fixtureJson = execFileSync(
     process.execPath,
@@ -157,7 +157,7 @@ test('portable campaign-options native flow imports a vehicle portrait and reapp
   assert.equal(parsed.bundle.state.combatSoundsVolume, 0.35);
 });
 
-test('partial portable audio preferences retain the omitted toggle default and custom volume after relaunch', () => {
+test('partial portable audio preferences retain legacy volume for both channels after relaunch', () => {
   const importFlow = nativeFlowSource
     .split('# Import a partial portable campaign with a custom combat volume but no')[1]
     ?.split('# Partial audio preferences must remain selected after a cold app restart')[0] ?? '';
@@ -168,13 +168,15 @@ test('partial portable audio preferences retain the omitted toggle default and c
   assert.match(importFlow, /theme-option-eastern[\s\S]*?checked: true/);
   assert.match(importFlow, /system-sounds-toggle[\s\S]*?checked: false/);
   assert.match(importFlow, /combat-sounds-toggle[\s\S]*?checked: true/);
-  assert.match(importFlow, /combat-sounds-volume[\s\S]*?assertVisible: "35%"/);
+  assert.match(importFlow, /combat-effects-volume[\s\S]*?assertVisible: "35%"/);
+  assert.match(importFlow, /combat-voice-volume[\s\S]*?assertVisible/);
   assert.match(importFlow, /radio-toggle[\s\S]*?checked: false/);
   assert.match(restartFlow, /- stopApp[\s\S]*?- launchApp:[\s\S]*?clearState: false/);
   assert.match(restartFlow, /theme-option-eastern[\s\S]*?checked: true/);
   assert.match(restartFlow, /system-sounds-toggle[\s\S]*?checked: false/);
   assert.match(restartFlow, /combat-sounds-toggle[\s\S]*?checked: true/);
-  assert.match(restartFlow, /combat-sounds-volume[\s\S]*?assertVisible: "35%"/);
+  assert.match(restartFlow, /combat-effects-volume[\s\S]*?assertVisible: "35%"/);
+  assert.match(restartFlow, /combat-voice-volume[\s\S]*?assertVisible/);
   assert.match(restartFlow, /radio-toggle[\s\S]*?checked: false/);
 
   const fixtureJson = execFileSync(
@@ -204,7 +206,8 @@ test('partial portable audio preferences retain the omitted toggle default and c
     ...DEFAULT_CAMPAIGN_OPTIONS,
     visualTheme: 'eastern',
     systemSoundsEnabled: false,
-    combatSoundsVolume: 0.35,
+    combatVoiceVolume: 0.35,
+    combatEffectsVolume: 0.35,
   });
 });
 

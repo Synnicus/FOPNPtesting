@@ -147,6 +147,9 @@ export interface CampaignStateSnapshot {
   visualTheme?: CampaignVisualTheme;
   systemSoundsEnabled?: boolean;
   combatSoundsEnabled?: boolean;
+  combatVoiceVolume?: number;
+  combatEffectsVolume?: number;
+  /** Legacy combined volume, migrated into both current combat audio channels. */
   combatSoundsVolume?: number;
   musicEnabled?: boolean;
   musicVolume?: number;
@@ -873,6 +876,10 @@ function isCampaignState(value: unknown): value is CampaignStateSnapshot {
     && (value.visualTheme === undefined || value.visualTheme === 'western' || value.visualTheme === 'eastern')
     && (value.systemSoundsEnabled === undefined || typeof value.systemSoundsEnabled === 'boolean')
     && (value.combatSoundsEnabled === undefined || typeof value.combatSoundsEnabled === 'boolean')
+    && (value.combatVoiceVolume === undefined
+      || (typeof value.combatVoiceVolume === 'number' && Number.isFinite(value.combatVoiceVolume) && value.combatVoiceVolume >= 0 && value.combatVoiceVolume <= 1))
+    && (value.combatEffectsVolume === undefined
+      || (typeof value.combatEffectsVolume === 'number' && Number.isFinite(value.combatEffectsVolume) && value.combatEffectsVolume >= 0 && value.combatEffectsVolume <= 1))
     && (value.combatSoundsVolume === undefined
       || (typeof value.combatSoundsVolume === 'number' && Number.isFinite(value.combatSoundsVolume) && value.combatSoundsVolume >= 0 && value.combatSoundsVolume <= 1))
     && (value.musicEnabled === undefined || typeof value.musicEnabled === 'boolean')
@@ -1402,6 +1409,10 @@ function isCompletePortableCampaignState(value: unknown): value is CampaignState
     && (value.visualTheme === undefined || value.visualTheme === 'western' || value.visualTheme === 'eastern')
     && (value.systemSoundsEnabled === undefined || typeof value.systemSoundsEnabled === 'boolean')
     && (value.combatSoundsEnabled === undefined || typeof value.combatSoundsEnabled === 'boolean')
+    && (value.combatVoiceVolume === undefined
+      || (typeof value.combatVoiceVolume === 'number' && Number.isFinite(value.combatVoiceVolume) && value.combatVoiceVolume >= 0 && value.combatVoiceVolume <= 1))
+    && (value.combatEffectsVolume === undefined
+      || (typeof value.combatEffectsVolume === 'number' && Number.isFinite(value.combatEffectsVolume) && value.combatEffectsVolume >= 0 && value.combatEffectsVolume <= 1))
     && (value.combatSoundsVolume === undefined
       || (typeof value.combatSoundsVolume === 'number' && Number.isFinite(value.combatSoundsVolume) && value.combatSoundsVolume >= 0 && value.combatSoundsVolume <= 1))
     && (value.musicEnabled === undefined || typeof value.musicEnabled === 'boolean')

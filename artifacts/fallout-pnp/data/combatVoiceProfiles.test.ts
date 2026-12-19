@@ -50,6 +50,7 @@ test('living damage plays hit, while healed, unchanged, and already-down charact
 
 test('character injury cues use the latest selected campaign Combat Sounds preference', () => {
   assert.match(combatScreen, /combatSoundsEnabledRef\.current = app\.combatSoundsEnabled;/);
+  assert.match(combatScreen, /combatVoiceVolumeRef\.current = app\.combatVoiceVolume;/);
   const soundEffect = combatScreen.slice(
     combatScreen.indexOf('const previousCharacterHpRef'),
     combatScreen.indexOf('const lastAreaImpactRequestId'),

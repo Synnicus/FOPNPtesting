@@ -4390,16 +4390,17 @@ test('AppProvider campaign storage lifecycle', async (t) => {
             assert.deepEqual(await currentCampaign().importCampaign(campaignJson), { ok: true });
           });
           assert.equal(currentCampaign().combatSoundsEnabled, expectedEnabled);
-          assert.equal(currentCampaign().combatSoundsVolume, expectedEnabled ? 0.8 : 0.2);
+          assert.equal(currentCampaign().combatVoiceVolume, expectedEnabled ? 0.8 : 0.2);
+          assert.equal(currentCampaign().combatEffectsVolume, expectedEnabled ? 0.8 : 0.2);
           requestCombatImpact(
             player,
             () => currentCampaign().combatSoundsEnabled,
-            () => currentCampaign().combatSoundsVolume,
+            () => currentCampaign().combatEffectsVolume,
           );
           await Promise.resolve();
           await Promise.resolve();
           assert.equal(calls.play, expectedPlays);
-          if (expectedEnabled) assert.equal(player.volume, 0.55 * currentCampaign().combatSoundsVolume);
+          if (expectedEnabled) assert.equal(player.volume, 0.55 * currentCampaign().combatEffectsVolume);
 
           for (const kind of ['miss', 'critical'] as const) {
             const previousPlays = outcomeCalls[kind].play;
@@ -4408,14 +4409,14 @@ test('AppProvider campaign storage lifecycle', async (t) => {
               kind,
               outcomePlayers,
               () => currentCampaign().combatSoundsEnabled,
-              () => currentCampaign().combatSoundsVolume,
+              () => currentCampaign().combatEffectsVolume,
             );
             await Promise.resolve();
             await Promise.resolve();
             assert.equal(outcomeCalls[kind].play, previousPlays + (expectedEnabled ? 1 : 0));
             assert.equal(outcomeCalls[kind].seekTo, previousSeeks + (expectedEnabled ? 1 : 0));
             if (expectedEnabled) {
-              assert.equal(outcomePlayers[kind].volume, 0.6 * currentCampaign().combatSoundsVolume);
+              assert.equal(outcomePlayers[kind].volume, 0.6 * currentCampaign().combatEffectsVolume);
             }
           }
         };
@@ -4425,7 +4426,8 @@ test('AppProvider campaign storage lifecycle', async (t) => {
         await assertSelectedCampaignImpact(silentCampaign, false, 1);
         assert.equal(calls.seekTo, 1, 'silent campaigns skip audio work');
         assert.equal(JSON.parse(storage.get(STORAGE_KEY)!).combatSoundsEnabled, false);
-        assert.equal(JSON.parse(storage.get(STORAGE_KEY)!).combatSoundsVolume, 0.2);
+        assert.equal(JSON.parse(storage.get(STORAGE_KEY)!).combatVoiceVolume, 0.2);
+        assert.equal(JSON.parse(storage.get(STORAGE_KEY)!).combatEffectsVolume, 0.2);
         assert.equal(empty.loaded, true);
       } finally {
         if (renderer) await act(async () => renderer!.unmount());

@@ -463,7 +463,7 @@ function CombatWeaponSoundPicker({ visible, selectedId, onClose, onSelect }: {
 }) {
   const colors = useColors();
   const {
-    combatSoundsVolume,
+    combatEffectsVolume,
     customCombatWeaponSoundProfiles,
     customWeapons,
     saveCustomCombatWeaponSoundProfiles,
@@ -501,10 +501,10 @@ function CombatWeaponSoundPicker({ visible, selectedId, onClose, onSelect }: {
 
   const preview = useCallback((source: number | string) => {
     stopPreview();
-    previewPlayer.volume = COMBAT_WEAPON_SOUND_BASE_VOLUME * combatSoundsVolume;
+    previewPlayer.volume = COMBAT_WEAPON_SOUND_BASE_VOLUME * combatEffectsVolume;
     previewPlayer.replace(source);
     previewPlayer.play();
-  }, [combatSoundsVolume, previewPlayer, stopPreview]);
+  }, [combatEffectsVolume, previewPlayer, stopPreview]);
 
   const saveProfile = () => {
     if (!profileLabel.trim()) {

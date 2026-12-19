@@ -641,7 +641,7 @@ test('grenade launcher, mortar, and rocket launcher profiles use previewable cli
 });
 
 test('weapon previews use the combat volume and stop when replaced or closed', () => {
-  assert.match(equipmentScreen, /previewPlayer\.volume = COMBAT_WEAPON_SOUND_BASE_VOLUME \* combatSoundsVolume/);
+  assert.match(equipmentScreen, /previewPlayer\.volume = COMBAT_WEAPON_SOUND_BASE_VOLUME \* combatEffectsVolume/);
   assert.match(combatScreen, /playCombatSfx\(\s*source,\s*COMBAT_WEAPON_SOUND_BASE_VOLUME,\s*playerIndex/);
   assert.match(equipmentScreen, /const stopPreview = useCallback\(\(\) => \{\s*previewPlayer\.pause\(\);/);
   assert.match(equipmentScreen, /stopPreview\(\);\s*previewPlayer\.volume = COMBAT_WEAPON_SOUND_BASE_VOLUME/);
@@ -668,7 +668,7 @@ test('new attack cues are connected to audio players and still follow Combat Sou
   assert.match(combatScreen, /getCombatWeaponSoundAsset\(profile\.id,\s*customCombatWeaponSoundProfiles\)/);
   assert.match(combatScreen, /const combatSoundsEnabledRef = useRef\(app\.combatSoundsEnabled\);\s*combatSoundsEnabledRef\.current = app\.combatSoundsEnabled;/);
   assert.match(combatScreen, /if \(!combatSoundsEnabledRef\.current\) return/);
-  assert.match(combatScreen, /player\.volume = volume \* combatSoundsVolumeRef\.current/);
+  assert.match(combatScreen, /player\.volume = volume \* \(isVoiceCue \? combatVoiceVolumeRef\.current : combatEffectsVolumeRef\.current\)/);
   assert.match(combatScreen, /player\.replace\(source\)/);
   assert.match(combatSoundPlayback, /currentSequenceId !== sequenceId/);
 });

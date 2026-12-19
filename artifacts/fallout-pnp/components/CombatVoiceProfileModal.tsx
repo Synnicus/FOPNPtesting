@@ -6,6 +6,7 @@ import { useAudioPlayer } from 'expo-audio';
 import { Feather } from '@expo/vector-icons';
 import { LocalizedAlert as Alert, LocalizedText as Text, LocalizedTextInput as TextInput, LocalizedTouchableOpacity as TouchableOpacity } from '@/components/LocalizedText';
 import { useColors } from '@/hooks/useColors';
+import { useApp } from '@/context/AppContext';
 import type { CombatVoiceProfileId, CustomCombatVoiceProfile } from '@/context/types';
 import { COMBAT_VOICE_PROFILES, getCombatVoiceProfile } from '@/data/combatSoundProfiles';
 import { getCombatVoiceSoundAssets } from '@/data/combatSoundAssets';
@@ -83,6 +84,7 @@ export function CombatVoiceProfileModal({
   allowManageProfiles?: boolean;
 }) {
   const colors = useColors();
+  const { combatVoiceVolume } = useApp();
   const previewPlayer = useAudioPlayer(null);
   const [editingProfile, setEditingProfile] = useState<CustomCombatVoiceProfile | null>(null);
   const [isCreating, setIsCreating] = useState(false);
@@ -115,6 +117,7 @@ export function CombatVoiceProfileModal({
   };
   const preview = (source?: number | string) => {
     if (source === undefined) return;
+    previewPlayer.volume = 0.54 * combatVoiceVolume;
     previewPlayer.replace(source);
     previewPlayer.play();
   };

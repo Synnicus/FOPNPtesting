@@ -204,7 +204,7 @@ test('cinematic camera is map-configured and starts only for new 3D shot sequenc
   assert.match(board3D, /if \(!props\.cinematicCameraActive && actor && target\)/);
 });
 
-test('place-character menu lists only off-board, non-vehicle characters', () => {
+test('place-character menu separates available combatants from removable board characters', () => {
   assert.match(combat, /const placedCharacterIds = new Set\(board\.tokens\.map\(token => token\.characterId\)\)/);
   assert.match(combat, /const offBoardCharacters = chars\.filter\(character =>\s*!character\.vehicle && !character\.inStorage && !placedCharacterIds\.has\(character\.id\)/);
 
@@ -214,7 +214,10 @@ test('place-character menu lists only off-board, non-vehicle characters', () => 
   assert.ok(placeMenuStart >= 0 && placeMenuEnd > placeMenuStart);
   assert.match(placeMenu, /offBoardCharacters\.map\(character/);
   assert.match(placeMenu, /!offBoardCharacters\.length/);
-  assert.doesNotMatch(placeMenu, /character\.vehicle|board\.tokens\.some/);
+  const placementList = placeMenu.slice(0, placeMenu.indexOf('combat-visualizer-remove-character-section'));
+  assert.doesNotMatch(placementList, /character\.vehicle|board\.tokens\.some/);
+  assert.match(placeMenu, /boardCharactersToRemove\.map\(character/);
+  assert.match(placeMenu, /icon=\{character\.vehicle \? 'car' : 'trash-2'\}/);
 });
 
 test('the bottom portrait is the only token-settings opener', () => {
@@ -396,7 +399,7 @@ test('Advanced token settings combine board artwork and 3D model editing without
   assert.match(modelManager, /touchAction: 'pan-y'/);
   assert.match(combat, /boardAppearance: mergeCharacterBoardAppearance/);
   assert.match(combat, /applyCharacterBoardAppearance\(previewToken, character\)/);
-  assert.match(combat, /boardAppearanceFromToken\(gmActionToken\)/);
+  assert.match(combat, /boardAppearanceFromToken\(token\)/);
   assert.match(combat, /token=\{selectedToken\}/);
   assert.match(combat, /mergeBoardTokenPatch\(t, tokenPatch\)/);
   assert.match(board3D, /modelOffsetX/);

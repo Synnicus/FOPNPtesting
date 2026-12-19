@@ -169,6 +169,7 @@ export default function SpawnPanel(props: {
               <Row>
                 {availableVehicleCharacters.map(vehicle => (
                   <Btn key={vehicle.id} compact portrait={vehicle} portraitVehicle icon="car" label={vehicle.name}
+                  testID={`spawn-panel-place-vehicle-${vehicle.id}`}
                     onPress={() => props.onPlaceVehicle(vehicle)} />
                 ))}
               </Row>

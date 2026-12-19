@@ -1213,13 +1213,15 @@ export default function CombatScreen() {
   } = app;
   const combatSoundsEnabledRef = useRef(app.combatSoundsEnabled);
   combatSoundsEnabledRef.current = app.combatSoundsEnabled;
-  const combatSoundsVolumeRef = useRef(app.combatSoundsVolume);
-  combatSoundsVolumeRef.current = app.combatSoundsVolume;
+  const combatVoiceVolumeRef = useRef(app.combatVoiceVolume);
+  combatVoiceVolumeRef.current = app.combatVoiceVolume;
+  const combatEffectsVolumeRef = useRef(app.combatEffectsVolume);
+  combatEffectsVolumeRef.current = app.combatEffectsVolume;
   const combatImpactPlayback = useMemo(
     () => createCombatImpactPlayback(
       combatImpactPlayer,
       () => combatSoundsEnabledRef.current,
-      () => combatSoundsVolumeRef.current,
+      () => combatEffectsVolumeRef.current,
     ),
     [combatImpactPlayer],
   );
@@ -1269,7 +1271,7 @@ export default function CombatScreen() {
     if (attackPlayerIndex === undefined) combatSfxPlayerCursorRef.current += 1;
     if (isVoiceCue) combatVoiceCuePlayersRef.current.add(player);
     else combatVoiceCuePlayersRef.current.delete(player);
-    player.volume = volume * combatSoundsVolumeRef.current;
+    player.volume = volume * (isVoiceCue ? combatVoiceVolumeRef.current : combatEffectsVolumeRef.current);
     player.replace(source);
     player.play();
   }, [
@@ -1360,7 +1362,7 @@ export default function CombatScreen() {
           'miss',
           combatOutcomeSoundPlayers,
           () => combatSoundsEnabledRef.current,
-          () => combatSoundsVolumeRef.current,
+          () => combatEffectsVolumeRef.current,
         );
       } else if (event.kind === 'hit' || event.kind === 'healing' || event.kind === 'consumable') {
         playCombatImpact();
@@ -1781,7 +1783,7 @@ export default function CombatScreen() {
       return;
     }
     vehicleIdlePlayer.loop = true;
-    vehicleIdlePlayer.volume = 0.2 * (app.combatSoundsVolume ?? 0.5);
+    vehicleIdlePlayer.volume = 0.2 * app.combatEffectsVolume;
     vehicleIdlePlayer.replace(activeVehicleIdleSource);
     vehicleIdlePlayer.play();
     return () => vehicleIdlePlayer.pause();
@@ -1791,7 +1793,7 @@ export default function CombatScreen() {
     activeVehicleIdleSource,
     combatActive,
     app.combatSoundsEnabled,
-    app.combatSoundsVolume,
+    app.combatEffectsVolume,
     isScreenFocused,
     isAppActive,
     vehicleIdlePlayer,
@@ -2866,7 +2868,7 @@ export default function CombatScreen() {
         kind,
         combatOutcomeSoundPlayers,
         () => combatSoundsEnabledRef.current,
-        () => combatSoundsVolumeRef.current,
+        () => combatEffectsVolumeRef.current,
       );
     }
   }, [

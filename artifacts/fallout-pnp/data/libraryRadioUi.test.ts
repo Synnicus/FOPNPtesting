@@ -54,9 +54,11 @@ test('library overwrite and reusable-item text is translated across all supporte
 test('combat volume controls have translations across all supported languages', () => {
   const translations = JSON.parse(read('./locales/radio-stations.json')) as Record<string, Record<string, string>>;
   const keys = [
-    'Combat sound volume',
-    'Set the volume of combat cues independently of system sounds and Vault Radio.',
-    'Plays attack, impact, miss, and critical cues.',
+    'Character voice volume',
+    'Weapon and vehicle effects volume',
+    'Adjust hit and down voices independently of combat effects.',
+    'Adjust weapon and vehicle sounds independently of character voices.',
+    'Plays weapon, vehicle, character voice, impact, miss, and critical cues.',
   ];
   for (const locale of ['fr', 'it', 'de', 'es-ES', 'es-MX', 'ja', 'pl', 'pt-BR', 'ru', 'zh-Hans', 'zh-Hant']) {
     for (const key of keys) assert.ok(translations[locale]?.[key]?.trim(), `${locale}: ${key}`);

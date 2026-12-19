@@ -15,14 +15,16 @@ test('campaign options preserve explicit preferences and normalize invalid value
     visualTheme: 'eastern',
     systemSoundsEnabled: false,
     combatSoundsEnabled: false,
-    combatSoundsVolume: 0.35,
+    combatVoiceVolume: 0.22,
+    combatEffectsVolume: 0.35,
     musicEnabled: false,
     musicVolume: 0.35,
   }), {
     visualTheme: 'eastern',
     systemSoundsEnabled: false,
     combatSoundsEnabled: false,
-    combatSoundsVolume: 0.35,
+    combatVoiceVolume: 0.22,
+    combatEffectsVolume: 0.35,
     musicEnabled: false,
     musicVolume: 0.35,
     missingExplosiveBlastZoneHouseRule: false,
@@ -39,17 +41,43 @@ test('campaign options preserve explicit preferences and normalize invalid value
     visualTheme: 'unknown',
     systemSoundsEnabled: 'off',
     combatSoundsEnabled: 'off',
-    combatSoundsVolume: 2,
+    combatVoiceVolume: 2,
+    combatEffectsVolume: 2,
     musicEnabled: null,
   }), DEFAULT_CAMPAIGN_OPTIONS);
 });
 
-test('combat sound volume defaults safely and accepts only values from zero through one', () => {
-  assert.equal(normalizeCampaignOptions({}).combatSoundsVolume, 1);
-  assert.equal(normalizeCampaignOptions({ combatSoundsVolume: 0 }).combatSoundsVolume, 0);
-  assert.equal(normalizeCampaignOptions({ combatSoundsVolume: 1 }).combatSoundsVolume, 1);
-  assert.equal(normalizeCampaignOptions({ combatSoundsVolume: -0.1 }).combatSoundsVolume, 1);
-  assert.equal(normalizeCampaignOptions({ combatSoundsVolume: Number.NaN }).combatSoundsVolume, 1);
+test('combat voice and effects volumes default safely and accept independent values from zero through one', () => {
+  assert.equal(normalizeCampaignOptions({}).combatVoiceVolume, 1);
+  assert.equal(normalizeCampaignOptions({}).combatEffectsVolume, 1);
+  assert.deepEqual(normalizeCampaignOptions({
+    combatVoiceVolume: 0.15,
+    combatEffectsVolume: 0.85,
+  }), {
+    ...DEFAULT_CAMPAIGN_OPTIONS,
+    combatVoiceVolume: 0.15,
+    combatEffectsVolume: 0.85,
+  });
+  assert.equal(normalizeCampaignOptions({ combatVoiceVolume: 0 }).combatVoiceVolume, 0);
+  assert.equal(normalizeCampaignOptions({ combatEffectsVolume: 1 }).combatEffectsVolume, 1);
+  assert.equal(normalizeCampaignOptions({ combatVoiceVolume: -0.1 }).combatVoiceVolume, 1);
+  assert.equal(normalizeCampaignOptions({ combatEffectsVolume: Number.NaN }).combatEffectsVolume, 1);
+});
+
+test('legacy combined combat volume migrates to both voice and effects channels', () => {
+  assert.deepEqual(normalizeCampaignOptions({ combatSoundsVolume: 0.35 }), {
+    ...DEFAULT_CAMPAIGN_OPTIONS,
+    combatVoiceVolume: 0.35,
+    combatEffectsVolume: 0.35,
+  });
+  assert.deepEqual(normalizeCampaignOptions({
+    combatSoundsVolume: 0.35,
+    combatVoiceVolume: 0.2,
+  }), {
+    ...DEFAULT_CAMPAIGN_OPTIONS,
+    combatVoiceVolume: 0.2,
+    combatEffectsVolume: 0.35,
+  });
 });
 
 test('legacy music placeholder is migrated to disabled Vault Radio with a safe volume', () => {

@@ -1,7 +1,7 @@
 import PlayerNameplate from '@/components/PlayerNameplate';
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import {
-  AccessibilityInfo, findNodeHandle, FlatList, Image, Modal, PanResponder, Platform, ScrollView,
+  AccessibilityInfo, findNodeHandle, FlatList, Image, Modal, PanResponder, Platform, ScrollView, SectionList,
   Keyboard, View, useWindowDimensions,
 } from 'react-native';
 import { LocalizedText as Text, LocalizedTextInput as TextInput, LocalizedTouchableOpacity as TouchableOpacity } from '@/components/LocalizedText';
@@ -85,6 +85,11 @@ import { TRAITS, MAX_TRAITS, getTraitById, canTakeTrait, computeTraitEffects } f
 import { PREMADE_CHARACTERS, PremadeCharacter, createCharacterFromPremade } from '@/data/premades';
 import { INJURY_LOCATION_INFO, computeInjuryEffects, computeInjurySkillPenalty, getEffectiveCripplingInjuries, getInjuryCauseText, updateInjuryCause } from '@/data/injuries';
 import { clearTemporaryEffectsFromActiveCharacters } from '@/data/statusEffects';
+import {
+  createCharacterListSections,
+  getCharacterListSectionMembers,
+  type CharacterListSection,
+} from '@/data/characterListSections';
 import { ALCOHOL_CONSUMABLES, getAlcoholConsumable, getChem, getChemProfileChoices, resolveChemAddictionCheck } from '@/data/chems';
 import { makeChemEffect, makeCustomChemEffect, progressChemEffect, chemHasNextStage, computePerkStatBonuses } from '@/data/effects';
 import { poisonEffectName } from '@/data/poisonEffects';
@@ -4052,7 +4057,8 @@ export default function CharactersScreen() {
   const matchesSearch = (c: Character) => !search || c.name.toLowerCase().includes(search.toLowerCase());
   const active = characters.filter(c => !c.inStorage && !c.combatDevice && matchesSearch(c));
   const stored = characters.filter(c => c.inStorage && !c.combatDevice && matchesSearch(c));
-  const filtered = active;
+  const activeSections = createCharacterListSections(active);
+  const storedSections = createCharacterListSections(stored);
 
   const toggleStorage = (c: Character) => {
     updateCharacter({ ...c, inStorage: !c.inStorage });
@@ -4140,7 +4146,10 @@ export default function CharactersScreen() {
         break;
       case 'moveUp':
       case 'moveDown': {
-        const visibleCharacters = character.inStorage ? stored : active;
+        const visibleCharacters = getCharacterListSectionMembers(
+          character.inStorage ? stored : active,
+          character,
+        );
         const index = visibleCharacters.findIndex(item => item.id === character.id);
         const step = pendingCharacterAction.action === 'moveUp' ? -1 : 1;
         const neighbor = visibleCharacters[index + step];
@@ -4362,6 +4371,23 @@ export default function CharactersScreen() {
       />
     );
   };
+  const renderCharacterSectionHeader = (section: CharacterListSection) => (
+    <View
+      testID={`character-section-${section.key}`}
+      style={{ flexDirection: 'row', alignItems: 'center', gap: 9, paddingTop: 7, paddingBottom: 1 }}
+    >
+      <Text style={{
+        color: colors.primary,
+        fontSize: 10,
+        fontFamily: 'Inter_700Bold',
+        letterSpacing: 1.2,
+        textTransform: 'uppercase',
+      }}>
+        {section.title}
+      </Text>
+      <View style={{ flex: 1, height: 1, backgroundColor: colors.border }} />
+    </View>
+  );
 
   if (connectedAsPlayer) {
     const openAssignedEditor = () => {
@@ -4465,11 +4491,12 @@ export default function CharactersScreen() {
           )}
         </View>
       ) : (
-        <FlatList
-          data={filtered}
-          keyExtractor={c => c.id}
+        <SectionList
+          sections={activeSections}
+          keyExtractor={character => character.id}
           contentContainerStyle={{ padding: 16, gap: 10, paddingBottom: insets.bottom + 80 }}
-          renderItem={({ item }) => renderCharacterCard(item, active)}
+          renderSectionHeader={({ section }) => renderCharacterSectionHeader(section)}
+          renderItem={({ item, section }) => renderCharacterCard(item, section.data)}
           ListFooterComponent={stored.length > 0 ? (
             <View style={{ marginTop: 18, gap: 10 }}>
               <TouchableOpacity testID="character-storage-toggle" onPress={() => setShowStorage(v => !v)} style={{ flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', paddingVertical: 4 }}>
@@ -4479,7 +4506,12 @@ export default function CharactersScreen() {
                 </View>
                 <Feather name={showStorage ? 'chevron-up' : 'chevron-down'} size={18} color={colors.mutedForeground} />
               </TouchableOpacity>
-              {showStorage && stored.map(item => renderCharacterCard(item, stored))}
+              {showStorage && storedSections.map(section => (
+                <View key={section.key} style={{ gap: 9 }}>
+                  {renderCharacterSectionHeader(section)}
+                  {section.data.map(item => renderCharacterCard(item, section.data))}
+                </View>
+              ))}
             </View>
           ) : null}
         />

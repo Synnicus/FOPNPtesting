@@ -1023,7 +1023,12 @@ function normalizePersistedState(parsed: AppState): AppState {
     characters: ammoWeightMigration.characters,
     ammoWeightProfiles: ammoWeightMigration.profiles,
   };
-  const { fallout3RadiationDebuffs: legacyRadiationRules, ...currentState } = normalized;
+  const {
+    fallout3RadiationDebuffs: legacyRadiationRules,
+    combatSoundsVolume: legacyCombatSoundsVolume,
+    ...currentState
+  } = normalized as AppState & { combatSoundsVolume?: number };
+  void legacyCombatSoundsVolume;
   const allAmmo = [...AMMO_TYPES, ...(normalized.customAmmo ?? [])];
   const customWeapons = (normalized.customWeapons ?? []).map(weapon => ({
     ...weapon,
@@ -1245,7 +1250,8 @@ interface AppContextValue extends AppState {
   setVisualTheme: (theme: CampaignVisualTheme) => void;
   setSystemSoundsEnabled: (enabled: boolean) => void;
   setCombatSoundsEnabled: (enabled: boolean) => void;
-  setCombatSoundsVolume: (volume: number) => void;
+  setCombatVoiceVolume: (volume: number) => void;
+  setCombatEffectsVolume: (volume: number) => void;
   setMusicEnabled: (enabled: boolean) => void;
   setMusicVolume: (volume: number) => void;
   saveRadioStations: (stations: RadioStation[]) => void;
@@ -4892,11 +4898,18 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
     setState(s => ({ ...s, combatSoundsEnabled }));
   }, []);
 
-  const setCombatSoundsVolume = useCallback((combatSoundsVolume: number) => {
-    const normalizedVolume = Number.isFinite(combatSoundsVolume)
-      ? Math.max(0, Math.min(1, combatSoundsVolume))
-      : DEFAULT_CAMPAIGN_OPTIONS.combatSoundsVolume;
-    setState(s => ({ ...s, combatSoundsVolume: normalizedVolume }));
+  const setCombatVoiceVolume = useCallback((combatVoiceVolume: number) => {
+    const normalizedVolume = Number.isFinite(combatVoiceVolume)
+      ? Math.max(0, Math.min(1, combatVoiceVolume))
+      : DEFAULT_CAMPAIGN_OPTIONS.combatVoiceVolume;
+    setState(s => ({ ...s, combatVoiceVolume: normalizedVolume }));
+  }, []);
+
+  const setCombatEffectsVolume = useCallback((combatEffectsVolume: number) => {
+    const normalizedVolume = Number.isFinite(combatEffectsVolume)
+      ? Math.max(0, Math.min(1, combatEffectsVolume))
+      : DEFAULT_CAMPAIGN_OPTIONS.combatEffectsVolume;
+    setState(s => ({ ...s, combatEffectsVolume: normalizedVolume }));
   }, []);
 
   const setMusicEnabled = useCallback((musicEnabled: boolean) => {
@@ -5047,7 +5060,7 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
         setVehicleCrashExitMode,
         setMutantGhoulRadiationRules, setGhoulRadiationHealingOption, setAreaProfileRangeOverride, setAmmoWeightProfile,
         hardcoreRadiationRules: state.hardcoreRadiationRules,
-          setVisualTheme, setSystemSoundsEnabled, setCombatSoundsEnabled, setCombatSoundsVolume, setMusicEnabled, setMusicVolume,
+          setVisualTheme, setSystemSoundsEnabled, setCombatSoundsEnabled, setCombatVoiceVolume, setCombatEffectsVolume, setMusicEnabled, setMusicVolume,
           setMissingExplosiveBlastZoneHouseRule, setAutomaticInventoryTrackingEnabled, setAmmoWeightEnabled, setAimingSpendsAP, setFloatingCombatTextEnabled, setFo3LocalAssetsEnabled,
           saveRadioStations, selectRadioStation,
         spendAP, spendAttackResources, restoreAP, startTimedSkillAction, resolveHealFallen, resolveRobotRepairHealing, completeHealFallen, cancelCombatSkillAction, setPosition, setKnockedOut, applyAreaAttack, markAreaEffectForRemoval, removeAreaEffect, addTempAC, clearTempAC,

@@ -94,17 +94,6 @@ export default function LiveCombatMirror({ onOpenVisualizer, compact = false }: 
             <Text style={{ color: c.primary, fontSize: 11, fontFamily: 'Inter_700Bold', letterSpacing: 1 }}>OPEN VISUALIZER</Text>
           </Touch>
         </View>
-        <View style={card} testID="live-combat-selection">
-          <Text style={label}>CURRENT ATTACK</Text>
-          {currentAttack}
-          {sessionSummaries}
-        </View>
-        {recentLog.length > 0 ? (
-          <View style={card} testID="live-combat-monitor-log">
-            <Text style={label}>COMBAT LOG · LIVE</Text>
-            {recentLog.map(entry => <Text key={entry.id} style={{ fontSize: 12, color: c.foreground }}>{entry.text}</Text>)}
-          </View>
-        ) : null}
       </View>
     );
   }
@@ -156,7 +145,7 @@ export default function LiveCombatMirror({ onOpenVisualizer, compact = false }: 
       </View>
 
       {recentLog.length > 0 && (
-        <View style={card}>
+        <View style={card} testID="live-combat-monitor-log">
           <Text style={label}>COMBAT LOG</Text>
           {recentLog.map(entry => (
             <Text key={entry.id} style={{ fontSize: 12, color: c.foreground }}>{entry.text}</Text>

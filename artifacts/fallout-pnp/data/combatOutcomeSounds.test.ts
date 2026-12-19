@@ -137,7 +137,7 @@ test('combat screen plays one gated outcome cue per resolved attack receipt', ()
   assert.match(combatScreen, /useAudioPlayer\(require\('\.\.\/\.\.\/assets\/combat-miss\.wav'\)\)/);
   assert.match(combatScreen, /useAudioPlayer\(require\('\.\.\/\.\.\/assets\/combat-critical-hit\.wav'\)\)/);
   assert.match(combatScreen, /getCombatOutcomeSoundKind\(shotResults\)/);
-  assert.match(combatScreen, /requestCombatOutcomeSound\([\s\S]*?combatOutcomeSoundPlayers,[\s\S]*?\(\) => combatSoundsEnabledRef\.current,[\s\S]*?\(\) => combatSoundsVolumeRef\.current/);
+  assert.match(combatScreen, /requestCombatOutcomeSound\([\s\S]*?combatOutcomeSoundPlayers,[\s\S]*?\(\) => combatSoundsEnabledRef\.current,[\s\S]*?\(\) => combatEffectsVolumeRef\.current/);
   assert.match(combatScreen, /outcomeSoundReceiptRef\.current === receipt/);
-  assert.match(combatScreen, /createCombatImpactPlayback\([\s\S]*?\(\) => combatSoundsEnabledRef\.current,[\s\S]*?\(\) => combatSoundsVolumeRef\.current/);
+  assert.match(combatScreen, /createCombatImpactPlayback\([\s\S]*?\(\) => combatSoundsEnabledRef\.current,[\s\S]*?\(\) => combatEffectsVolumeRef\.current/);
 });
