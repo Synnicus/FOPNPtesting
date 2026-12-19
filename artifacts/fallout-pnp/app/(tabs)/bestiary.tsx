@@ -22,6 +22,7 @@ import { CombatVoiceProfileModal } from '@/components/CombatVoiceProfileModal';
 import { calcMaxHP, calcMaxAP, calcBaseAC, calcSequence, calcBaseSkills } from '@/data/derived';
 import { BUILT_IN_RACE_TAGS, getSelectableRaceTags, RACES, getRaceById } from '@/data/races';
 import { computeCombinedProtection } from '@/data/armor';
+import { defaultRaceCardBackground } from '@/data/raceStandees';
 import { CatalogImageEditor } from '@/components/CatalogImageEditor';
 import { MouseDraggableFlatList } from '@/components/MouseDraggableFlatList';
 import { PortraitCardBackground } from '@/components/PortraitCardBackground';
@@ -838,6 +839,7 @@ function BestiaryCard({ template, onPress, onEdit, onDelete, allWeapons }: {
       >
         <PortraitCardBackground
           uri={template.portrait}
+          source={template.portrait ? undefined : defaultRaceCardBackground(template.race, template.raceTags ?? [])}
           fit={template.portraitFit ?? 'cover'}
           offset={template.portraitOffset}
           scrimColor={colors.card}

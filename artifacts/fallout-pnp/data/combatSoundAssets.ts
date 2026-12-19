@@ -21,6 +21,8 @@ export const COMBAT_VOICE_SOUND_ASSETS: Record<BuiltInCombatVoiceProfileId, { hi
   deathclaw: { hit: require('../assets/combat-generated/voice-deathclaw-hit.mp3'), down: require('../assets/combat-generated/voice-deathclaw-down.mp3') },
   genericBeast: { hit: require('../assets/combat-generated/voice-generic-beast-hit.mp3'), down: require('../assets/combat-generated/voice-generic-beast-down.mp3') },
   genericBeastSmall: { hit: require('../assets/combat-generated/voice-generic-beast-small-hit.mp3'), down: require('../assets/combat-generated/voice-generic-beast-small-down.mp3') },
+  insectoidSerpentine: { hit: require('../assets/combat-generated/voice-insectoid-serpentine-hit.mp3'), down: require('../assets/combat-generated/voice-insectoid-serpentine-down.mp3') },
+  brahmin: { hit: require('../assets/combat-generated/voice-brahmin-hit.mp3'), down: require('../assets/combat-generated/voice-brahmin-down.mp3') },
   dog: { hit: require('../assets/combat-generated/voice-dog-hit.mp3'), down: require('../assets/combat-generated/voice-dog-down.mp3') },
   smallRobot: { hit: require('../assets/combat-generated/voice-small-robot-hit.mp3'), down: require('../assets/combat-generated/voice-small-robot-down.mp3') },
   largeRobot: { hit: require('../assets/combat-generated/voice-large-robot-hit.mp3'), down: require('../assets/combat-generated/voice-large-robot-down.mp3') },

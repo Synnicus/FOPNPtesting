@@ -45,7 +45,7 @@ export type WeaponCategory = 'smallGuns' | 'bigGuns' | 'energyWeapons' | 'meleeW
 export type BuiltInCombatVoiceProfileId =
   | 'humanMale' | 'humanFemale' | 'ghoulMale' | 'ghoulFemale'
   | 'superMutant' | 'feralGhoul' | 'deathclaw' | 'genericBeast' | 'genericBeastSmall' | 'dog'
-  | 'smallRobot' | 'largeRobot';
+  | 'smallRobot' | 'largeRobot' | 'insectoidSerpentine' | 'brahmin';
 /** Built-in voice IDs plus campaign-local custom profile IDs. */
 export type CombatVoiceProfileId = BuiltInCombatVoiceProfileId | (string & {});
 export interface CustomCombatVoiceProfile {

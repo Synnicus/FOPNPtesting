@@ -1,6 +1,7 @@
 import type {
   BestiaryCategory,
   BestiaryTemplate,
+  BuiltInCombatVoiceProfileId,
   BuiltInCombatWeaponSoundProfileId,
   Character,
   CombatVoiceProfileId,
@@ -84,6 +85,8 @@ export const COMBAT_VOICE_PROFILES: readonly CombatVoiceSoundProfile[] = [
   { id: 'deathclaw', label: 'Deathclaw', description: 'Low, heavy reptilian growls and pain sounds.' },
   { id: 'genericBeast', label: 'Generic Beast', description: 'Lower-pitched general animal hit and down vocalizations.' },
   { id: 'genericBeastSmall', label: 'Generic Beast - Small', description: 'Original-pitch general animal hit and down vocalizations.' },
+  { id: 'insectoidSerpentine', label: 'Insectoid / Serpentine', description: 'Aggressive hiss on a hit; a rasping hiss that ends in a heavy thud when down.' },
+  { id: 'brahmin', label: 'Brahmin', description: 'Distressed cow moo on a hit; a fading moo followed by a body thud when down.' },
   { id: 'dog', label: 'Dog', description: 'Canine hit yelp and defeated whimper.' },
   { id: 'smallRobot', label: 'Small robot', description: 'Sharp metal impact and angry high-pitched buzz; metallic crash with modem-like shutdown.' },
   { id: 'largeRobot', label: 'Large robot', description: 'Solid metal impact followed by a deep robotic alert and low electronic shutdown.' },
@@ -252,6 +255,7 @@ function inferVoiceProfile(input: { name?: string; race?: RaceType; category?: B
   const name = input.name?.toLocaleLowerCase() ?? '';
   if (/feral ghoul/.test(name)) return 'feralGhoul';
   if (/deathclaw/.test(name) || input.race === 'deathclaw') return 'deathclaw';
+  if (/brahmin/.test(name) || input.race === 'brahmin') return 'brahmin';
   if (/super mutant|nightkin/.test(name) || input.race === 'superMutant') return 'superMutant';
   if (input.race === 'dog' || /\bdog\b/.test(name)) return 'dog';
   if (input.race === 'robot' || input.category === 'robot') {
@@ -262,12 +266,22 @@ function inferVoiceProfile(input: { name?: string; race?: RaceType; category?: B
   return 'genericBeast';
 }
 
-const SMALL_BEAST_BESTIARY_TEMPLATE_IDS = new Set([
-  'giant_rat',
-  'rad_rat',
-  'lesser_molerat',
-  'lesser_pigrat',
-]);
+const BUILT_IN_BESTIARY_VOICE_DEFAULTS: Readonly<Record<string, BuiltInCombatVoiceProfileId>> = {
+  giant_rat: 'genericBeastSmall',
+  rad_rat: 'genericBeastSmall',
+  lesser_molerat: 'genericBeastSmall',
+  lesser_pigrat: 'genericBeastSmall',
+  giant_cockroaches: 'insectoidSerpentine',
+  giant_ants: 'insectoidSerpentine',
+  mantis: 'insectoidSerpentine',
+  brahmin: 'brahmin',
+  lesser_radscorpion: 'insectoidSerpentine',
+  greater_radscorpion: 'insectoidSerpentine',
+  spitting_plant: 'insectoidSerpentine',
+  gecko: 'insectoidSerpentine',
+  fire_gecko: 'insectoidSerpentine',
+  golden_gecko: 'insectoidSerpentine',
+};
 
 export function getCombatCharacterSoundProfileId(
   character: Pick<Character, 'name' | 'race' | 'combatSoundProfileId' | 'bestiaryTemplateId'>,
@@ -276,9 +290,10 @@ export function getCombatCharacterSoundProfileId(
   const selectedId = character.combatSoundProfileId;
   if (selectedId && (COMBAT_VOICE_PROFILES.some(profile => profile.id === selectedId)
     || customProfiles.some(profile => profile.id === selectedId))) return selectedId;
-  if (character.bestiaryTemplateId && SMALL_BEAST_BESTIARY_TEMPLATE_IDS.has(character.bestiaryTemplateId)) {
-    return 'genericBeastSmall';
-  }
+  const bestiaryDefault = character.bestiaryTemplateId
+    ? BUILT_IN_BESTIARY_VOICE_DEFAULTS[character.bestiaryTemplateId]
+    : undefined;
+  if (bestiaryDefault) return bestiaryDefault;
   return inferVoiceProfile(character);
 }
 

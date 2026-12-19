@@ -211,7 +211,7 @@ export const MANUAL_BESTIARY: BestiaryTemplate[] = [
     ],
   }),
   manualTemplate({
-    id: 'giant_cockroaches', name: 'Giant Cockroaches',
+    id: 'giant_cockroaches', name: 'Giant Cockroaches', combatSoundProfileId: 'insectoidSerpentine',
     description: 'Cluster-forming mutant cockroaches.',
     hp: 15, sequence: 6, ap: 6, xp: 50, criticalChance: 4, ac: 5,
     protection: natural([3, 0, 0, 0, 0], [30, 0, 0, 0, 0]),
@@ -219,14 +219,14 @@ export const MANUAL_BESTIARY: BestiaryTemplate[] = [
     attacks: [{ weaponId: 'cockroach_mandible', hitChance: 60, notes: 'Poison Type B' }],
   }),
   manualTemplate({
-    id: 'giant_ants', name: 'Giant Ants',
+    id: 'giant_ants', name: 'Giant Ants', combatSoundProfileId: 'insectoidSerpentine',
     description: 'Overgrown radioactive ants that hunt in groups.',
     hp: 15, sequence: 6, ap: 6, xp: 50, criticalChance: 3, ac: 2,
     protection: none, poison: 100, radiation: 60, gas: [60, 90],
     attacks: [{ weaponId: 'giant_ant_mandibles', hitChance: 60, notes: 'Poison Type A' }],
   }),
   manualTemplate({
-    id: 'mantis', name: 'Mantis',
+    id: 'mantis', name: 'Mantis', combatSoundProfileId: 'insectoidSerpentine',
     description: 'Giant mutant praying mantis.',
     hp: 10, sequence: 7, ap: 7, xp: 50, criticalChance: 2, ac: 5,
     protection: none, poison: 75, radiation: 80, gas: [60, 90],
@@ -236,7 +236,7 @@ export const MANUAL_BESTIARY: BestiaryTemplate[] = [
     ],
   }),
   manualTemplate({
-    id: 'brahmin', name: 'Brahmin',
+    id: 'brahmin', name: 'Brahmin', combatSoundProfileId: 'brahmin',
     description: 'Two-headed mutant cattle, usually docile unless threatened.',
     hp: 40, sequence: 6, ap: 6, xp: 50, criticalChance: 2, ac: 5,
     protection: natural([2, 0, 0, 0, 2], [10, 0, 0, 0, 10]),
@@ -275,14 +275,14 @@ export const MANUAL_BESTIARY: BestiaryTemplate[] = [
     attacks: [{ weaponId: 'centaur_swing', hitChance: 90 }],
   }),
   manualTemplate({
-    id: 'lesser_radscorpion', name: 'Lesser Radscorpion',
+    id: 'lesser_radscorpion', name: 'Lesser Radscorpion', combatSoundProfileId: 'insectoidSerpentine',
     description: 'Large mutated scorpion with a venomous tail.',
     hp: 25, sequence: 8, ap: 8, xp: 200, criticalChance: 4, ac: 7,
     protection: radscorpionProtection, poison: 100, radiation: 25, gas: [30, 100],
     attacks: [{ weaponId: 'lesser_radscorpion_tail', hitChance: 70, notes: 'Poison Type D' }],
   }),
   manualTemplate({
-    id: 'greater_radscorpion', name: 'Greater Radscorpion',
+    id: 'greater_radscorpion', name: 'Greater Radscorpion', combatSoundProfileId: 'insectoidSerpentine',
     description: 'Larger and deadlier mutated scorpion.',
     hp: 35, sequence: 8, ap: 8, xp: 400, criticalChance: 5, ac: 10,
     protection: radscorpionProtection, poison: 100, radiation: 50, gas: [50, 100],
@@ -342,14 +342,14 @@ export const MANUAL_BESTIARY: BestiaryTemplate[] = [
     ],
   }),
   manualTemplate({
-    id: 'spitting_plant', name: 'Spitting Plant',
+    id: 'spitting_plant', name: 'Spitting Plant', combatSoundProfileId: 'insectoidSerpentine',
     description: 'Immobile carnivorous plant that launches sharp thorns.',
     hp: 50, sequence: 8, ap: 8, xp: 100, criticalChance: 2, ac: 5,
     protection: none, poison: 100, radiation: 95, gas: [100, 100],
     attacks: [{ weaponId: 'spitting_plant_thorn', hitChance: 75 }],
   }),
   manualTemplate({
-    id: 'gecko', name: 'Gecko',
+    id: 'gecko', name: 'Gecko', combatSoundProfileId: 'insectoidSerpentine',
     description: 'Large desert-dwelling mutant lizard.',
     hp: 30, sequence: 7, ap: 7, xp: 150, criticalChance: 2, ac: 5,
     protection: natural([1, 0, 0, 0, 0], [10, 0, 0, 0, 0]),
@@ -360,7 +360,7 @@ export const MANUAL_BESTIARY: BestiaryTemplate[] = [
     ],
   }),
   manualTemplate({
-    id: 'fire_gecko', name: 'Fire Gecko',
+    id: 'fire_gecko', name: 'Fire Gecko', combatSoundProfileId: 'insectoidSerpentine',
     description: 'More resilient gecko with a poisonous bite.',
     hp: 40, sequence: 9, ap: 9, xp: 300, criticalChance: 4, ac: 8,
     protection: natural([3, 0, 3, 0, 2], [30, 0, 30, 0, 10]),
@@ -371,7 +371,7 @@ export const MANUAL_BESTIARY: BestiaryTemplate[] = [
     ],
   }),
   manualTemplate({
-    id: 'golden_gecko', name: 'Golden Gecko',
+    id: 'golden_gecko', name: 'Golden Gecko', combatSoundProfileId: 'insectoidSerpentine',
     description: 'Large, highly resistant gecko.',
     hp: 50, sequence: 9, ap: 9, xp: 400, criticalChance: 5, ac: 10,
     protection: natural([5, 0, 5, 0, 2], [50, 0, 50, 0, 10]),

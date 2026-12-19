@@ -112,3 +112,59 @@ mtime_ms = 1797657374707
 storage_uri = "gcs://replit-rams-assets-worf/rams/assets/repl:edcffca3-783b-418a-919c-31872dda788e/6b35ff3a-3b4d-4550-aba4-e79663d1801c/62ee7cb6-2c56-4b5e-92c8-ea3a4793b95f"
 storage_version_token = "1797658074818236"
 content_type = "audio/mpeg"
+
+[[outputs]]
+id = "UgeBym5a6gDNJlfRbNpa6"
+uri = "file://artifacts/fallout-pnp/assets/combat-generated/voice-insectoid-serpentine-hit.mp3"
+type = "audio"
+title = "Insectoid / Serpentine — Hit"
+description = "ElevenLabs-generated aggressive, raspy hiss for creature hit reactions."
+logical_id = "0cac6319-3ef1-406d-bbc4-3a560b89c337"
+content_hash = "sha256:3fb148b3cc6d515dca5e2eb10384ebb15a9e065272bcf21cb661ccc4843cf942"
+size = 17179
+mtime_ms = 1797678399173
+storage_uri = "gcs://replit-rams-assets-worf/rams/assets/repl:edcffca3-783b-418a-919c-31872dda788e/0cac6319-3ef1-406d-bbc4-3a560b89c337/5f94a066-d7bd-49e0-ba0a-4f018362aae8"
+storage_version_token = "1797678944375458"
+content_type = "audio/mpeg"
+
+[[outputs]]
+id = "PX8-PqR3_XTz5kCEs-agb"
+uri = "file://artifacts/fallout-pnp/assets/combat-generated/voice-insectoid-serpentine-down.mp3"
+type = "audio"
+title = "Insectoid / Serpentine — Down"
+description = "ElevenLabs-generated rasping hiss that ends with a body thud."
+logical_id = "0427c2be-83ab-465d-ab24-74a8d2c3bbbf"
+content_hash = "sha256:0cc757e1de12a62130792f6d83f3d1f49732e7d3e0e9c8819316104a2a8d48e2"
+size = 33061
+mtime_ms = 1797678399326
+storage_uri = "gcs://replit-rams-assets-worf/rams/assets/repl:edcffca3-783b-418a-919c-31872dda788e/0427c2be-83ab-465d-ab24-74a8d2c3bbbf/f9283caf-e473-48e2-8abf-48fb11c60d10"
+storage_version_token = "1797678944957137"
+content_type = "audio/mpeg"
+
+[[outputs]]
+id = "EjkYgwyIuMVtbGHA9KPdk"
+uri = "file://artifacts/fallout-pnp/assets/combat-generated/voice-brahmin-hit.mp3"
+type = "audio"
+title = "Brahmin — Hit"
+description = "ElevenLabs-generated single distressed cow moo for a Brahmin hit reaction."
+logical_id = "3362caf4-9da0-4e3b-b25f-631589c45f8f"
+content_hash = "sha256:13a34b882d44b7974ffec571e97915f87e98b65d21b8dd0c78c9a184a1c1ac83"
+size = 18433
+mtime_ms = 1797679009708
+storage_uri = "gcs://replit-rams-assets-worf/rams/assets/repl:edcffca3-783b-418a-919c-31872dda788e/3362caf4-9da0-4e3b-b25f-631589c45f8f/25e48d66-af50-4394-b337-8e3882e43e31"
+storage_version_token = "1797679225985676"
+content_type = "audio/mpeg"
+
+[[outputs]]
+id = "9NHNi5wNcqKRXrjq7EB3I"
+uri = "file://artifacts/fallout-pnp/assets/combat-generated/voice-brahmin-down.mp3"
+type = "audio"
+title = "Brahmin — Down"
+description = "ElevenLabs-generated fading death moo followed by a body thud."
+logical_id = "24e6e6e4-d01c-4074-ae10-1d360a3d0537"
+content_hash = "sha256:721b190ae29ab912ae68ece1331f4dea52b251e07b262ca8652b82fc83a27985"
+size = 37659
+mtime_ms = 1797679009608
+storage_uri = "gcs://replit-rams-assets-worf/rams/assets/repl:edcffca3-783b-418a-919c-31872dda788e/24e6e6e4-d01c-4074-ae10-1d360a3d0537/7d577d1c-401a-49e4-b89e-292dd23e9992"
+storage_version_token = "1797679226473868"
+content_type = "audio/mpeg"
