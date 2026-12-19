@@ -5,6 +5,7 @@ import type {
   CatalogPortraitSettings,
   Character,
   CharacterSkills,
+  CombatVoiceProfileId,
   NaturalProtection,
   RaceType,
   SPECIALStats,
@@ -33,6 +34,7 @@ interface ManualEntry {
   name: string;
   category?: 'beast' | 'mutant';
   race?: RaceType;
+  combatSoundProfileId?: CombatVoiceProfileId;
   description: string;
   hp: number;
   sequence: number;
@@ -102,6 +104,7 @@ function manualTemplate(entry: ManualEntry): BestiaryTemplate {
     name: entry.name,
     category: entry.category ?? 'beast',
     race: entry.race,
+    ...(entry.combatSoundProfileId ? { combatSoundProfileId: entry.combatSoundProfileId } : {}),
     ...(MANUAL_SPECIES_RACE_TAG_IDS[entry.id]
       ? { raceTags: [MANUAL_SPECIES_RACE_TAG_IDS[entry.id]] }
       : {}),
@@ -145,7 +148,7 @@ export const EXPECTED_MANUAL_BESTIARY_IDS = [
 
 export const MANUAL_BESTIARY: BestiaryTemplate[] = [
   manualTemplate({
-    id: 'giant_rat', name: 'Giant Rat',
+    id: 'giant_rat', name: 'Giant Rat', combatSoundProfileId: 'genericBeastSmall',
     description: 'Large pack-hunting wasteland rat.',
     hp: 10, sequence: 6, ap: 6, xp: 25, criticalChance: 3, ac: 5,
     protection: none, poison: 50, radiation: 20, gas: [0, 0],
@@ -155,7 +158,7 @@ export const MANUAL_BESTIARY: BestiaryTemplate[] = [
     ],
   }),
   manualTemplate({
-    id: 'rad_rat', name: 'Rad Rat',
+    id: 'rad_rat', name: 'Rad Rat', combatSoundProfileId: 'genericBeastSmall',
     description: 'Radioactive rat whose claws and bite transfer radiation.',
     hp: 10, sequence: 6, ap: 6, xp: 35, criticalChance: 3, ac: 5,
     protection: none, poison: 60, radiation: 100, gas: [0, 50],
@@ -165,7 +168,7 @@ export const MANUAL_BESTIARY: BestiaryTemplate[] = [
     ],
   }),
   manualTemplate({
-    id: 'lesser_molerat', name: 'Lesser Molerat',
+    id: 'lesser_molerat', name: 'Lesser Molerat', combatSoundProfileId: 'genericBeastSmall',
     description: 'Small cave-dwelling molerat.',
     hp: 15, sequence: 7, ap: 7, xp: 100, criticalChance: 3, ac: 9,
     protection: lesserMoleratProtection, poison: 50, radiation: 25, gas: [0, 0],
@@ -186,7 +189,7 @@ export const MANUAL_BESTIARY: BestiaryTemplate[] = [
     ],
   }),
   manualTemplate({
-    id: 'lesser_pigrat', name: 'Lesser Pigrat',
+    id: 'lesser_pigrat', name: 'Lesser Pigrat', combatSoundProfileId: 'genericBeastSmall',
     description: 'Large, territorial rat-pig hybrid.',
     hp: 20, sequence: 7, ap: 7, xp: 200, criticalChance: 4, ac: 10,
     protection: natural([1, 0, 0, 0, 0], [5, 0, 0, 0, 5]),
@@ -527,6 +530,7 @@ export function spawnBestiaryTemplate(
     portraitFit: template.portraitFit,
     portraitOffset: template.portraitOffset,
     race,
+    combatSoundProfileId: template.combatSoundProfileId,
     raceTags: [...new Set([
       ...getBestiaryTemplateRaceTagIds(template),
       ...(builtInRaceTag ? [builtInRaceTag] : []),

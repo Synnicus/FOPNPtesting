@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import type { Character, CombatVoiceProfileId } from '../context/types.ts';
-import { BUILT_IN_BESTIARY } from './bestiary.ts';
+import { BUILT_IN_BESTIARY, spawnBestiaryTemplate } from './bestiary.ts';
 import { BUILT_IN_WEAPONS } from './weapons.ts';
 import {
   COMBAT_VOICE_PROFILES,
@@ -87,7 +87,15 @@ test('Bestiary templates resolve to their race sound profile, including special 
   assert.equal(profileFor('dog'), 'dog');
   assert.equal(profileFor('sentry_bot'), 'largeRobot');
   assert.equal(profileFor('protectron'), 'smallRobot');
-  assert.equal(profileFor('giant_rat'), 'genericBeast');
+  for (const id of ['giant_rat', 'rad_rat', 'lesser_molerat', 'lesser_pigrat']) {
+    assert.equal(profileFor(id), 'genericBeastSmall');
+    const template = byId.get(id)!;
+    const spawned = spawnBestiaryTemplate(template, BUILT_IN_WEAPONS, `Custom ${template.name}`, `spawned-${id}`);
+    assert.equal(spawned.combatSoundProfileId, 'genericBeastSmall');
+    assert.equal(getCombatCharacterSoundProfileId(spawned), 'genericBeastSmall');
+  }
+  assert.equal(profileFor('greater_molerat'), 'genericBeast');
+  assert.equal(profileFor('greater_pigrat'), 'genericBeast');
 });
 
 test('human and ghoul voice variants are selectable and explicit character overrides win', () => {
@@ -104,4 +112,17 @@ test('human and ghoul voice variants are selectable and explicit character overr
     combatSoundProfileId: 'humanFemale',
   } as Character;
   assert.equal(getCombatCharacterSoundProfileId(character), 'humanFemale');
+});
+
+test('existing spawned small rats keep the small-beast default unless explicitly overridden', () => {
+  const existingSpawn = {
+    name: 'Renamed cave critter',
+    race: 'customRace',
+    bestiaryTemplateId: 'lesser_molerat',
+  } as Character;
+  assert.equal(getCombatCharacterSoundProfileId(existingSpawn), 'genericBeastSmall');
+  assert.equal(getCombatCharacterSoundProfileId({
+    ...existingSpawn,
+    combatSoundProfileId: 'genericBeast',
+  }), 'genericBeast');
 });

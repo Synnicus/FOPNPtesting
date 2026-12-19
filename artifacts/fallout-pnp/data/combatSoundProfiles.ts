@@ -262,13 +262,23 @@ function inferVoiceProfile(input: { name?: string; race?: RaceType; category?: B
   return 'genericBeast';
 }
 
+const SMALL_BEAST_BESTIARY_TEMPLATE_IDS = new Set([
+  'giant_rat',
+  'rad_rat',
+  'lesser_molerat',
+  'lesser_pigrat',
+]);
+
 export function getCombatCharacterSoundProfileId(
-  character: Pick<Character, 'name' | 'race' | 'combatSoundProfileId'>,
+  character: Pick<Character, 'name' | 'race' | 'combatSoundProfileId' | 'bestiaryTemplateId'>,
   customProfiles: readonly CustomCombatVoiceProfile[] = [],
 ): CombatVoiceProfileId {
   const selectedId = character.combatSoundProfileId;
   if (selectedId && (COMBAT_VOICE_PROFILES.some(profile => profile.id === selectedId)
     || customProfiles.some(profile => profile.id === selectedId))) return selectedId;
+  if (character.bestiaryTemplateId && SMALL_BEAST_BESTIARY_TEMPLATE_IDS.has(character.bestiaryTemplateId)) {
+    return 'genericBeastSmall';
+  }
   return inferVoiceProfile(character);
 }
 
