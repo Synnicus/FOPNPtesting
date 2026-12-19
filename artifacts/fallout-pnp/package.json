@@ -31,6 +31,7 @@
     "test:character-critical-browser": "node e2e/character-critical-browser.mjs",
     "test:status-panels-browser": "node e2e/status-panels-browser.mjs",
     "test:shot-tracers-browser": "node e2e/shot-tracers-browser.mjs",
+    "test:multiplayer-combat-sync-browser": "node e2e/combat-multiplayer-sync-browser.mjs",
     "test:burst-audio-browser": "node e2e/burst-audio-browser.mjs",
     "test:combat-weapon-sound-browser": "node e2e/combat-weapon-sound-browser.mjs",
     "test:equipment-weapon-sound-browser": "node e2e/equipment-weapon-sound-browser.mjs",

@@ -75,6 +75,7 @@
 - [Pip-Boy map imagery](fallout-pnp-map-imagery.md) — Mercator XYZ tiles via /api/maps/tile; web-only mosaic caches in googleMap.region; SVG layers need an absolute wrapper.
 - [FO3/FNV BYO assets](fallout-pnp-fo3-byo-assets.md) — gated local-game-file 3D standees; mapping unverified, no object import yet
 - [Multiplayer board sync](fallout-pnp-board-sync.md) — public board view + deltas + events + chunked image streaming; never stream FO3/FNV game files; host-only image source.
+- [Multiplayer attack browser timing](fallout-pnp-multiplayer-combat-browser.md) — use event-relative renderer-frame history; CDP timing can miss short recoil and impact phases.
 - [Multiplayer campaign replica delivery](fallout-pnp-replica-transfer.md) — calculator needs campaign copy; visualizer also needs board sync; host roster marks receipt only after client validation and acknowledgement.
 - [Online player character creation](fallout-pnp-online-character-creation.md) — an unassigned online player creates and is assigned their own character immediately by the GM host.
 - [Expo Metro memory budget](fallout-pnp-metro-memory.md) — keep Metro at one worker to avoid memory kills during cold web bundles in this workspace.

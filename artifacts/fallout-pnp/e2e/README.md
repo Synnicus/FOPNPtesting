@@ -328,6 +328,16 @@ COMBAT_SHOT_TRACERS_TEST_BASE_URL=https://$REPLIT_EXPO_DEV_DOMAIN pnpm --filter 
 
 The browser flow opens the dedicated `combat-shot-tracers-test` route, selects its seeded attacker, and exercises the combat visualizer attack popup and both tactical-board renderers. It checks ballistic, laser, and plasma hits and misses against character and vehicle defenders, vehicle-shaped red flashes, miss overshoots, and faded-effect cleanup in 2D and 3D. The 3D path requires Chromium WebGL; the 2D path also asserts the rendered SVG tracer and defender flash.
 
+# Browser multiplayer attack sync regression
+
+With the Fallout PnP Expo workflow running, run:
+
+```sh
+COMBAT_MULTIPLAYER_SYNC_TEST_BASE_URL=https://$REPLIT_EXPO_DEV_DOMAIN pnpm --filter @workspace/fallout-pnp run test:multiplayer-combat-sync-browser
+```
+
+This test opens separate GM and player Chromium profiles, connects them through the real multiplayer session and board-sync transports, assigns the player character, then sends hit and miss attacks in both directions. It verifies that both peers receive one matching attack event and render its projectile and recoil/impact motion in 2D and 3D, with misses not retaining hit feedback. The test requires an available Trystero relay and Chromium WebGL for 3D.
+
 # Browser weapon-burst audio tail regression
 
 With the Fallout PnP Expo workflow running, run:

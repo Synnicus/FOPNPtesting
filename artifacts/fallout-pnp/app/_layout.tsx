@@ -48,6 +48,7 @@ function RootLayoutNav() {
         <Stack.Screen name="character-critical-test" options={{ headerShown: false }} />
         <Stack.Screen name="character-injury-language-test" options={{ headerShown: false }} />
         <Stack.Screen name="combat-shot-tracers-test" options={{ headerShown: false }} />
+        <Stack.Screen name="combat-multiplayer-sync-test" options={{ headerShown: false }} />
         <Stack.Screen name="combat-burst-audio-test" options={{ headerShown: false }} />
         <Stack.Screen name="combat-weapon-sound-test" options={{ headerShown: false }} />
         <Stack.Screen name="equipment-weapon-sound-test" options={{ headerShown: false }} />
