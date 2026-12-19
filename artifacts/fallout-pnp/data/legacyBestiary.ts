@@ -220,6 +220,7 @@ export const RESTORED_BESTIARY: BestiaryTemplate[] = RESTORED_BESTIARY_ENTRIES.m
   const extraRaceTags = [
     ...(FERAL_GHOUL_TEMPLATE_IDS.has(template.id) ? ['race-feral-ghoul'] : []),
     ...(template.id === 'ncr_trooper' ? ['race-ncr-trooper'] : []),
+    ...(template.id === 'raider_veteran' ? ['race-veteran-raider'] : []),
   ];
 
   return {

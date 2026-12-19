@@ -57,6 +57,7 @@ test('every built-in and custom race has a compact portrait standee asset', asyn
     ...bestiarySpeciesArtwork.map(([, asset]) => `${asset}.png`),
     'feralGhoul.png',
     'ncrTrooper.png',
+    'veteranRaider.png',
   ].sort();
   assert.deepEqual(files, expectedFiles);
 
@@ -78,6 +79,7 @@ test('3D fallback standees use transparent cutouts and preserve original 2D art'
     ['dog', 'dog', []],
     ['ghoul', 'feralGhoul', ['race-feral-ghoul']],
     ['human', 'ncrTrooper', ['race-ncr-trooper']],
+    ['human', 'veteranRaider', ['race-veteran-raider']],
     ['floater', 'floater', []],
     ['ghoul', 'ghoul', []],
     ['halfMutant', 'halfMutant', []],
@@ -125,6 +127,7 @@ test('every race has a square portrait crop for tokens and crew badges', async (
     'feralGhoul.png',
     'feralGhoulToken.png',
     'ncrTrooper.png',
+    'veteranRaider.png',
   ].sort();
   assert.deepEqual(files, expectedFiles);
 
@@ -143,6 +146,7 @@ test('every race has a compact negative standee for character-card backgrounds',
     ...bestiarySpeciesArtwork.map(([, asset]) => `${asset}.png`),
     'feralGhoul.png',
     'ncrTrooper.png',
+    'veteranRaider.png',
   ].sort();
   assert.deepEqual(files, expectedFiles);
 
