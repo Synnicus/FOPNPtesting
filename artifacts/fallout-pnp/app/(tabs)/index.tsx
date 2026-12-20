@@ -75,6 +75,7 @@ import { addCarriedToolProtectionBonuses, applyCarriedToolSkillBonuses, BUILT_IN
 import { makePoisonedEffect, poisonExposuresForAttack, poisonStreamTargetIds, resolvePoisonResistance, resolvePoisonStream, type PoisonResistanceResult, type PoisonStreamExposureResult, type PoisonStreamTarget } from '@/data/poisonEffects';
 import { ALCOHOL_CONSUMABLES, CHEMS, getChem, resolveChemAddictionCheck } from '@/data/chems';
 import { isConsumableBlockedByRabid } from '@/data/consumables';
+import { hasConsumableMechanics, resolveCustomConsumableUse } from '@/data/customConsumableEffects';
 import { CHEM_AP_COST, makeChemEffect, computeEffectModifiers, effectiveSpecial, computePerkStatBonuses } from '@/data/effects';
 import { computeTraitEffects } from '@/data/traits';
 import { applyTightNutsDamageResistance, isCriticalFailureRoll } from '@/data/traitRules';
@@ -4112,12 +4113,25 @@ export default function CombatScreen() {
     const category = key.slice(0, separator);
     const itemId = key.slice(separator + 1);
     if (category !== 'consumable' && category !== 'tool') return;
+    const customItem = category === 'consumable' ? customConsumables.find(item => item.id === itemId) : undefined;
+    const plan = customItem && hasConsumableMechanics(customItem.mechanics)
+      ? resolveCustomConsumableUse(customItem, attacker, () => Math.random())
+      : null;
+    if (plan && isConsumableBlockedByRabid(attacker.traits)) {
+      notify('Consumable Has No Effect', `${attacker.name} has the Rabid trait; consumables have no effect.`);
+      return;
+    }
     const used = useInventoryItem(
       attacker.id,
       category,
       itemId,
       AP_COSTS.USE_ITEM,
+      plan?.effect ?? undefined,
+      plan?.conditionId,
+      plan?.addiction,
+      plan ? { hp: plan.hp, ap: plan.ap } : undefined,
     );
+    if (used && plan?.radiation) app.adjustRadiation(attacker.id, plan.radiation);
     if (!used) {
       if (attacker.currentAP < AP_COSTS.USE_ITEM) {
         notify('Not Enough AP', `Grab / Use Item needs ${AP_COSTS.USE_ITEM} AP; ${attacker.name} has ${attacker.currentAP}.`);
@@ -4131,12 +4145,13 @@ export default function CombatScreen() {
       ? BUILT_IN_TOOLS.find(tool => tool.id === itemId)?.name ?? itemId
       : customConsumables.find(item => item.id === itemId)?.name ?? itemId;
     app.addCombatLogEntry(
-      appendApSpentToCombatLog(`${attacker.name} uses ${itemName}.`, AP_COSTS.USE_ITEM),
+      appendApSpentToCombatLog(`${attacker.name} uses ${itemName}${plan?.summary.length ? ` (${plan.summary.join(', ')})` : ''}.`, AP_COSTS.USE_ITEM),
       'action',
       attacker.id,
     );
+    for (const line of plan?.logLines ?? []) app.addCombatLogEntry(line, 'action', attacker.id);
     Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Light);
-  }, [attacker, useInventoryItem, customConsumables, app.addCombatLogEntry]);
+  }, [attacker, useInventoryItem, customConsumables, app.addCombatLogEntry, app.adjustRadiation]);
 
   // Equip/Switch passes its fixed AP cost; the separate GM override uses this
   // picker without charging AP.

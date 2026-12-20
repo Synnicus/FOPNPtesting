@@ -79,7 +79,7 @@ export interface WeaponAttackModes {
   burst: boolean;
 }
 export type ArmorSlot = 'body' | 'helmet';
-export type ConsumableCategory = 'chem' | 'medical' | 'food' | 'drink' | 'other';
+export type ConsumableCategory = 'chem' | 'medical' | 'food' | 'drink' | 'poison' | 'other';
 export type CharacterType = 'pc' | 'npc';
 export type VehicleCategory =
   | 'car' | 'truck' | 'motorcycle' | 'boat' | 'aircraft' | 'apc' | 'tank' | 'trailer' | 'artillery';
@@ -263,8 +263,49 @@ export interface CustomWeaponMod {
   effects: CustomRuleEffect[];
 }
 
-/** Campaign-defined consumable catalog entry. Effect text is descriptive only;
- * custom entries do not alter character stats or combat automatically. */
+/** Target of a programmatic consumable modifier: a SPECIAL stat, derived value, or `skill:<id>`. */
+export type ConsumableModTarget =
+  | keyof SPECIALStats
+  | 'ac' | 'ap' | 'sequence' | 'dr' | 'dt' | 'radResist' | 'poisonResist' | 'healingRate' | 'carryWeight'
+  | `skill:${string}`;
+export type ConsumableDurationUnit = 'rounds' | 'minutes' | 'hours';
+export interface ConsumableStatModifier { target: ConsumableModTarget; value: number }
+export interface ConsumableDuration { amount: number; unit: ConsumableDurationUnit }
+/** One timed stage: Stage 1 is the peak, Stage 2 the crash or hangover. */
+export interface ConsumableStage {
+  label?: string;
+  modifiers: ConsumableStatModifier[];
+  duration: ConsumableDuration;
+}
+export interface ConsumableInstantEffects {
+  /** Flat HP restored (negative harms). Added to the dice roll when both are set. */
+  hpFlat?: number;
+  hpDice?: { count: number; sides: number; bonus?: number };
+  /** Radiation added (positive) or removed (negative). */
+  radiation?: number;
+  /** Poison inflicted (positive) or cured (negative). */
+  poison?: number;
+  ap?: number;
+}
+export interface ConsumableAddictionConfig {
+  addictive: boolean;
+  /** Base chance in percent, 0–100; Chem Reliant/Resistant modifiers still apply. */
+  chance: number;
+  recovery: ConsumableDuration;
+  /** Penalties while the dependent character is abstaining and in withdrawal. */
+  withdrawal: ConsumableStatModifier[];
+}
+export interface ConsumableMechanics {
+  instant?: ConsumableInstantEffects;
+  peak?: ConsumableStage;
+  crash?: ConsumableStage;
+  /** Applies the Drunk condition when used. */
+  drunk?: boolean;
+  addiction?: ConsumableAddictionConfig;
+}
+
+/** Campaign-defined consumable catalog entry. `mechanics` adds automated effects;
+ * `effectText` stays as free-form GM notes. */
 export interface CustomConsumable {
   id: string;
   name: string;
@@ -272,6 +313,7 @@ export interface CustomConsumable {
   value: number;
   description: string;
   effectText: string;
+  mechanics?: ConsumableMechanics;
   isCustom?: boolean;
 }
 
@@ -771,6 +813,13 @@ export interface ActiveEffect {
   healingRateMod?: number;
   radResistMod?: number;
   poisonResistMod?: number;
+  /** Skill-point deltas by skill id (custom consumables). */
+  skillMods?: Record<string, number>;
+  dtMod?: number;
+  carryWeightMod?: number;
+  /** Multi-stage custom consumables: label and snapshot of the stage that follows. */
+  stageLabel?: string;
+  nextStage?: Omit<Partial<ActiveEffect>, 'id' | 'nextStage'> & { stageLabel: string };
   notes?: string[];
   isActive: boolean;
 }
@@ -967,6 +1016,8 @@ export type AddictionStatusId = 'dependent' | 'minorWithdrawal' | 'majorWithdraw
 export interface CharacterAddiction {
   chemId: string;
   stage: AddictionStatusId;
+  /** SPECIAL penalties that apply while this dependency is in withdrawal (custom consumables). */
+  withdrawalMods?: Partial<SPECIALStats>;
   /** Last-known profile name for causes whose custom chem is no longer available. */
   lastKnownChemName?: string;
 }

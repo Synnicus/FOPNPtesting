@@ -10,6 +10,7 @@ import {
   calculateSequence,
 } from './effectiveRules.ts';
 import { getCharacterRaceDefinition } from './races.ts';
+import { resolveCustomConsumableUse } from './customConsumableEffects.ts';
 
 // ─── Effects framework — Fallout PnP 2.0 ──────────────────────────────────────
 // Merges chems (data/chems.ts) into the character's ActiveEffect[] and provides
@@ -79,8 +80,12 @@ export function makeChemEffect(chem: Chem, stageIdx: number): ActiveEffect {
   };
 }
 
-/** Create a descriptive, GM-adjudicated active effect for a campaign chem profile. */
+/** Create the active effect for a campaign chem profile (programmatic stages when configured). */
 export function makeCustomChemEffect(profile: CustomConsumable): ActiveEffect {
+  if (profile.mechanics) {
+    const plan = resolveCustomConsumableUse(profile);
+    if (plan.effect) return plan.effect;
+  }
   return {
     id: `${profile.id}-${Date.now()}-${Math.floor(Math.random() * 1e6)}`,
     kind: 'chem',
@@ -128,6 +133,9 @@ export interface AggregatedEffectModifiers {
   radResistMod: number;
   poisonResistMod: number;
   healingRateMod: number;
+  dtMod: number;
+  carryWeightMod: number;
+  skillMods: Record<string, number>;
   notes: string[];
 }
 
@@ -141,6 +149,9 @@ function emptyModifiers(): AggregatedEffectModifiers {
     radResistMod: 0,
     poisonResistMod: 0,
     healingRateMod: 0,
+    dtMod: 0,
+    carryWeightMod: 0,
+    skillMods: {},
     notes: [],
   };
 }
@@ -171,6 +182,11 @@ export function computeEffectModifiers(
     agg.radResistMod += effect.radResistMod ?? 0;
     agg.poisonResistMod += effect.poisonResistMod ?? 0;
     agg.healingRateMod += effect.healingRateMod ?? 0;
+    agg.dtMod += effect.dtMod ?? 0;
+    agg.carryWeightMod += effect.carryWeightMod ?? 0;
+    for (const [skill, delta] of Object.entries(effect.skillMods ?? {})) {
+      agg.skillMods[skill] = (agg.skillMods[skill] ?? 0) + delta;
+    }
 
     const label = effect.name;
     if (effect.notes && effect.notes.length) {

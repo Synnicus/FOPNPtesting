@@ -92,6 +92,7 @@ import {
   type CharacterListSection,
 } from '@/data/characterListSections';
 import { ALCOHOL_CONSUMABLES, getAlcoholConsumable, getChem, getChemProfileChoices, resolveChemAddictionCheck } from '@/data/chems';
+import { progressCustomEffect } from '@/data/customConsumableEffects';
 import { makeChemEffect, makeCustomChemEffect, progressChemEffect, chemHasNextStage, computePerkStatBonuses } from '@/data/effects';
 import { poisonEffectName } from '@/data/poisonEffects';
 import { applyImmediateTraitSpecial, calculateHealingRate, calculateSkillPointsPerLevel as calculateRuleSkillPointsPerLevel, calculateTotalSkillPointPool, calculateTagSkillRules, calculatePerkCadence } from '@/data/effectiveRules';
@@ -1193,7 +1194,11 @@ function CharacterFormModal({ character, onSave, onClose, visible, playerEditMod
       const effect = effects.find(e => e.id === id);
       if (!effect || !effect.chemId) return prev;
       const chem = getChem(effect.chemId);
-      if (!chem) return prev;
+      if (!chem) {
+        if (!effect.nextStage) return prev;
+        const advanced = progressCustomEffect(effect);
+        return { ...prev, effects: effects.map(e => e.id === id ? advanced ?? e : e) };
+      }
       const next = progressChemEffect(effect, chem);
       if (next === null) {
         return { ...prev, effects: effects.filter(e => e.id !== id) };
@@ -3085,7 +3090,7 @@ function CharacterFormModal({ character, onSave, onClose, visible, playerEditMod
                 ))}
                 {(char.effects ?? []).map(effect => {
                   const chem = effect.chemId ? getChem(effect.chemId) : undefined;
-                  const hasNext = chem ? chemHasNextStage(effect, chem) : false;
+                  const hasNext = chem ? chemHasNextStage(effect, chem) : !!effect.nextStage;
                   const effectModifiers = formatActiveEffectModifiers(effect);
                   return (
                     <View key={effect.id} style={{ padding: 12, borderRadius: colors.radius, borderWidth: 1, borderColor: effect.isActive ? colors.primary + '66' : colors.border, backgroundColor: colors.secondary, gap: 6 }}>

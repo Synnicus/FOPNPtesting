@@ -1,11 +1,13 @@
 import type { CustomConsumable, ConsumableCategory } from '../context/types.ts';
 import { ALCOHOL_CONSUMABLES, CHEMS } from './chems.ts';
+import { isConsumableMechanics } from './customConsumableEffects.ts';
 
 export const CONSUMABLE_CATEGORIES: readonly ConsumableCategory[] = [
   'chem',
   'medical',
   'food',
   'drink',
+  'poison',
   'other',
 ];
 
@@ -34,6 +36,7 @@ export function isCustomConsumableRecord(value: unknown): value is CustomConsuma
     && record.description.length <= 4000
     && typeof record.effectText === 'string'
     && record.effectText.length <= 4000
+    && (record.mechanics === undefined || isConsumableMechanics(record.mechanics))
     && (record.isCustom === undefined || record.isCustom === true);
 }
 

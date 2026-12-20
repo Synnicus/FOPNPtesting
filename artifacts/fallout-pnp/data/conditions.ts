@@ -29,6 +29,13 @@ export function isAddictionStatusId(id: string): id is AddictionStatusId {
   return ADDICTION_STATUS_IDS.some(statusId => statusId === id);
 }
 
+const SPECIAL_MOD_KEYS = ['strength', 'perception', 'endurance', 'charisma', 'intelligence', 'agility', 'luck'];
+function isSpecialMods(value: unknown): boolean {
+  return !!value && typeof value === 'object' && !Array.isArray(value)
+    && Object.entries(value).every(([key, amount]) =>
+      SPECIAL_MOD_KEYS.includes(key) && typeof amount === 'number' && Number.isFinite(amount) && Math.abs(amount) <= 20);
+}
+
 export function isCharacterAddiction(value: unknown): value is CharacterAddiction {
   if (!value || typeof value !== 'object' || Array.isArray(value)) return false;
   const record = value as Record<string, unknown>;
@@ -40,7 +47,8 @@ export function isCharacterAddiction(value: unknown): value is CharacterAddictio
       && record.lastKnownChemName.trim().length > 0
       && record.lastKnownChemName.length <= 200)
     && typeof record.stage === 'string'
-    && isAddictionStatusId(record.stage);
+    && isAddictionStatusId(record.stage)
+    && (record.withdrawalMods === undefined || isSpecialMods(record.withdrawalMods));
 }
 
 export function isCharacterAddictionList(value: unknown): value is CharacterAddiction[] {
@@ -58,6 +66,7 @@ export function normalizeCharacterAddictions(value: unknown): CharacterAddiction
       byChemId.set(entry.chemId, {
         chemId: entry.chemId,
         stage: entry.stage,
+        ...(entry.withdrawalMods ? { withdrawalMods: { ...entry.withdrawalMods } } : {}),
         ...(entry.lastKnownChemName ? { lastKnownChemName: entry.lastKnownChemName } : {}),
       });
     }
@@ -70,6 +79,7 @@ export function setCharacterAddiction(
   chemId: string,
   stage: AddictionStatusId,
   lastKnownChemName?: string,
+  withdrawalMods?: Partial<SPECIALStats>,
 ): CharacterAddiction[] {
   const normalizedId = chemId.trim();
   if (!normalizedId) return [...(addictions ?? [])];
@@ -77,7 +87,11 @@ export function setCharacterAddiction(
   const savedName = lastKnownChemName?.trim() || existing?.lastKnownChemName;
   return [
     ...(addictions ?? []).filter(addiction => addiction.chemId !== normalizedId),
-    { chemId: normalizedId, stage, ...(savedName ? { lastKnownChemName: savedName } : {}) },
+    {
+      chemId: normalizedId,
+      stage,
+      ...((withdrawalMods ?? existing?.withdrawalMods) ? { withdrawalMods: { ...(withdrawalMods ?? existing?.withdrawalMods) } } : {}),
+      ...(savedName ? { lastKnownChemName: savedName } : {}) },
   ];
 }
 
@@ -226,6 +240,12 @@ export function getConditionDefinition(
   return getAllConditionDefinitions(campaignStatuses).find(condition => condition.id === id);
 }
 
+function mergeStatMods(base: Partial<SPECIALStats>, extra: Partial<SPECIALStats>): Partial<SPECIALStats> {
+  const out: Partial<SPECIALStats> = { ...base };
+  for (const [key, value] of Object.entries(extra) as [keyof SPECIALStats, number][]) out[key] = (out[key] ?? 0) + value;
+  return out;
+}
+
 export function computeConditionModifiers(
   char: Pick<Character, 'conditions' | 'addictions'>,
   campaignStatuses: readonly CampaignStatusDefinition[] = [],
@@ -249,10 +269,14 @@ export function computeConditionModifiers(
   for (const addiction of char.addictions ?? []) {
     const condition = getConditionDefinition(addiction.stage, campaignStatuses);
     if (!condition) continue;
+    const withdrawing = addiction.stage === 'minorWithdrawal' || addiction.stage === 'majorWithdrawal';
     apply({
       ...condition,
       id: `addiction:${encodeURIComponent(addiction.chemId)}:${addiction.stage}`,
       sourceChemId: addiction.chemId,
+      statMods: withdrawing && addiction.withdrawalMods
+        ? mergeStatMods(condition.statMods, addiction.withdrawalMods)
+        : condition.statMods,
     });
   }
 

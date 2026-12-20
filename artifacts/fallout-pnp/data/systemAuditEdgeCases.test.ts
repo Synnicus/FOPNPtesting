@@ -31,7 +31,9 @@ import {
 import { resolveVehicleCrewAssignments } from './vehicles.ts';
 import { vehicleCombatActionPointOwner } from './vehiclePilots.ts';
 import { CRITICAL_HIT_TABLE, resolveVehicleCriticalHit } from './criticals.ts';
-import { CONDITION_IDS, setCharacterAddiction } from './conditions.ts';
+import { CONDITION_IDS, setCharacterAddiction, computeConditionModifiers } from './conditions.ts';
+import { CONSUMABLE_TEMPLATES, resolveCustomConsumableUse, progressCustomEffect, describeConsumableMechanics, isConsumableMechanics } from './customConsumableEffects.ts';
+import { isCustomConsumableRecord } from './consumables.ts';
 import {
   buildPartitionSkinAttributes, buildSkinAttributes, makeNifBoneInverse, nifTransformToMatrix4,
 } from './fo3/model.ts';
@@ -641,4 +643,58 @@ test('NIF skin partition palettes and vertex maps resolve to the instance bone o
   assert.deepEqual([...attributes.indices.slice(4, 6)], [0, 1]);
   assert.ok(Math.abs(attributes.weights[4] - 0.75) < 1e-6);
   assert.ok(Math.abs(attributes.weights[5] - 0.25) < 1e-6);
+});
+
+// ─── custom consumable effect builder ────────────────────────────────────────
+
+const customItem = (id: string) => {
+  const t = CONSUMABLE_TEMPLATES.find(template => template.id === id)!;
+  return { id: `custom-${id}`, name: t.label, category: t.category, value: 10, description: '', effectText: '', mechanics: t.mechanics, isCustom: true as const };
+};
+const fixedRolls = (...values: number[]) => { let i = 0; return () => (values[i++ % values.length] - 0.5) / 100; };
+
+test('custom healing consumable rolls dice plus bonus and survives validation', () => {
+  const item = customItem('healing');
+  assert.equal(isCustomConsumableRecord(JSON.parse(JSON.stringify(item))), true);
+  const plan = resolveCustomConsumableUse(item, {}, () => 0.65); // d10 -> 7
+  assert.equal(plan.hp, 12);
+  assert.equal(plan.effect, null);
+  assert.match(plan.summary.join(' '), /\+12 HP/);
+});
+
+test('custom multi-stage consumable applies peak then crash modifiers', () => {
+  const plan = resolveCustomConsumableUse(customItem('booster'), {}, () => 0.99);
+  const peak = plan.effect!;
+  assert.equal(computeEffectModifiers({ effects: [peak] }).statMods.strength, 2);
+  assert.equal(computeEffectModifiers({ effects: [peak] }).apMod, 2);
+  const crash = progressCustomEffect(peak)!;
+  const mods = computeEffectModifiers({ effects: [crash] });
+  assert.equal(mods.statMods.strength, -1);
+  assert.equal(mods.statMods.agility, -1);
+  assert.equal(progressCustomEffect(crash), null);
+});
+
+test('custom alcohol applies the Drunk condition and describes itself', () => {
+  const plan = resolveCustomConsumableUse(customItem('alcohol'), {}, () => 0.99);
+  assert.equal(plan.conditionId, 'drunk');
+  assert.ok(describeConsumableMechanics(customItem('alcohol').mechanics).some(line => /Drunk/.test(line)));
+  assert.equal(isConsumableMechanics({ peak: { modifiers: [{ target: 'bogus', value: 1 }], duration: { amount: 1, unit: 'hours' } } }), false);
+});
+
+test('custom addiction uses the configured percentage, traits, and applies withdrawal penalties', () => {
+  const item = customItem('narcotic'); // 80%
+  const hit = resolveCustomConsumableUse(item, {}, fixedRolls(80));
+  assert.equal(hit.addictionCheck?.roll, 80);
+  assert.equal(hit.addictionCheck?.addicted, true);
+  assert.deepEqual(hit.addiction?.withdrawalMods, { strength: -2, agility: -2 });
+  assert.ok(hit.manualWithdrawal.some(text => /Action Points/.test(text)));
+  const miss = resolveCustomConsumableUse(item, {}, fixedRolls(81));
+  assert.equal(miss.addictionCheck?.addicted, false);
+  const resistant = resolveCustomConsumableUse(item, { traits: ['chem_resistant'] }, fixedRolls(50));
+  assert.equal(resistant.addictionCheck?.chance, 40);
+  assert.equal(resistant.addictionCheck?.addicted, false);
+  const again = resolveCustomConsumableUse(item, { addictions: [{ chemId: item.id }] }, fixedRolls(1));
+  assert.equal(again.addictionCheck?.alreadyDependent, true);
+  const addictions = setCharacterAddiction(undefined, item.id, 'majorWithdrawal', item.name, hit.addiction!.withdrawalMods);
+  assert.equal(computeConditionModifiers({ addictions, conditions: [] }).statMods.strength! <= -2, true);
 });

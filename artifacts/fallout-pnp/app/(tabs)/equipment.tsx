@@ -55,9 +55,11 @@ import {
 } from '@/data/customChemDeletionConfirmation';
 import { ALCOHOL_CONSUMABLES, CHEMS } from '@/data/chems';
 import { CONSUMABLE_CATEGORIES, validateCustomConsumable } from '@/data/consumables';
+import { ConsumableEffectBuilder } from '@/components/ConsumableEffectBuilder';
+import { describeConsumableMechanics, hasConsumableMechanics } from '@/data/customConsumableEffects';
 import { BUILT_IN_ARMOR } from '@/data/armor';
 import { AP_COSTS } from '@/data/apCosts';
-import { Weapon, WeaponCategory, Armor, DamageType, DAMAGE_TYPE_LABELS, DAMAGE_TYPE_NAMES, SPECIALStats, CharacterSkills, VehicleProfile, CustomConsumable, ConsumableCategory, CustomToolDefensiveBuffs, CustomToolProfile, SkillType, CustomAreaEffect, AreaAttackKind, CustomAreaDamageType, AreaRangeUnit, SKILL_LABELS as CHARACTER_SKILL_LABELS } from '@/context/types';
+import { Weapon, WeaponCategory, Armor, DamageType, DAMAGE_TYPE_LABELS, DAMAGE_TYPE_NAMES, SPECIALStats, CharacterSkills, VehicleProfile, CustomConsumable, ConsumableCategory, ConsumableMechanics, CustomToolDefensiveBuffs, CustomToolProfile, SkillType, CustomAreaEffect, AreaAttackKind, CustomAreaDamageType, AreaRangeUnit, SKILL_LABELS as CHARACTER_SKILL_LABELS } from '@/context/types';
 import { VehicleFormModal } from '@/components/VehicleFormModal';
 import { CatalogImageEditor } from '@/components/CatalogImageEditor';
 import { PortraitCardBackground } from '@/components/PortraitCardBackground';
@@ -1782,9 +1784,11 @@ function ConsumableFormModal({ visible, onClose, onSave, editConsumable, catalog
   const [value, setValue] = useState(0);
   const [description, setDescription] = useState('');
   const [effectText, setEffectText] = useState('');
+  const [mechanics, setMechanics] = useState<ConsumableMechanics>({});
 
   React.useEffect(() => {
     if (!visible) return;
+    setMechanics(editConsumable?.mechanics ? JSON.parse(JSON.stringify(editConsumable.mechanics)) as ConsumableMechanics : {});
     setName(editConsumable?.name ?? '');
     setCategory(editConsumable?.category ?? 'other');
     setValue(editConsumable?.value ?? 0);
@@ -1799,16 +1803,18 @@ function ConsumableFormModal({ visible, onClose, onSave, editConsumable, catalog
     value,
     description: description.trim(),
     effectText: effectText.trim(),
+    ...(hasConsumableMechanics(mechanics) ? { mechanics } : {}),
     isCustom: true,
   };
   const validationCatalog = catalog.filter(item => item.id !== editConsumable?.id);
   const errors = validateCustomConsumable(candidate, validationCatalog);
   const isValid = name.trim().length > 0 && errors.length === 0;
   const categoryLabels: Record<ConsumableCategory, string> = {
-    chem: 'CHEM',
-    medical: 'MEDICAL',
-    food: 'FOOD',
-    drink: 'DRINK',
+    chem: 'CHEM / DRUG',
+    medical: 'STIMPAK / MEDICAL',
+    food: 'FOOD / WATER',
+    drink: 'ALCOHOL / BEVERAGE',
+    poison: 'POISON / TOXIN',
     other: 'OTHER',
   };
 
@@ -1893,8 +1899,14 @@ function ConsumableFormModal({ visible, onClose, onSave, editConsumable, catalog
               onChangeText={setEffectText}
               maxLength={4000}
             />
+            <ConsumableEffectBuilder
+              mechanics={mechanics}
+              colors={colors}
+              onChange={setMechanics}
+              onTemplate={(templateCategory, templateMechanics) => { setCategory(templateCategory); setMechanics(templateMechanics); }}
+            />
             <Text style={{ fontSize: 11, lineHeight: 16, color: colors.mutedForeground }}>
-              Custom effect notes are descriptive for now; they do not automatically change character stats or combat.
+              Configured effects run automatically when the item is used; the notes above stay as GM reference text.
             </Text>
             {!isValid && errors[0] && <Text style={{ fontSize: 11, color: colors.destructive }}>{errors[0]}</Text>}
           </ScrollView>

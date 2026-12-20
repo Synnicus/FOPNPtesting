@@ -1302,7 +1302,8 @@ interface AppContextValue extends AppState {
     apCost: number,
     effect?: ActiveEffect,
     conditionId?: string,
-    addiction?: { chemId: string; chemName: string },
+    addiction?: { chemId: string; chemName: string; withdrawalMods?: Partial<SPECIALStats> },
+    instant?: { hp?: number; ap?: number },
   ) => boolean;
   useCustomToolForAutomaticSuccess: (characterId: string, toolId: string, skill: SkillType) => boolean;
 
@@ -3455,7 +3456,8 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
     apCost: number,
     effect?: ActiveEffect,
     conditionId?: string,
-    addiction?: { chemId: string; chemName: string },
+    addiction?: { chemId: string; chemName: string; withdrawalMods?: Partial<SPECIALStats> },
+    instant?: { hp?: number; ap?: number },
   ): boolean => {
     let success = false;
     setState(s => {
@@ -3469,6 +3471,7 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
       success = true;
 
       const spentAP = character.currentAP - apCost;
+      const hpDelta = (effect?.hpMod ?? 0) + (instant?.hp ?? 0);
       const nextEffects = effect
         ? [...(character.effects ?? []), effect]
         : character.effects;
@@ -3477,7 +3480,7 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
         : character.conditions;
       const withUseApplied = {
         ...character,
-        currentHp: effect ? resolveHpChange(character, effect.hpMod ?? 0) : character.currentHp,
+        currentHp: (effect || instant) ? resolveHpChange(character, hpDelta) : character.currentHp,
         currentAP: spentAP,
         inventoryItems: inventoryItems ?? character.inventoryItems,
         ...(effect ? { effects: nextEffects } : {}),
@@ -3488,10 +3491,11 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
             addiction.chemId,
             'dependent',
             addiction.chemName,
+            addiction.withdrawalMods,
           ),
         } : {}),
       };
-      const apMod = effect?.apMod ?? 0;
+      const apMod = (effect?.apMod ?? 0) + (instant?.ap ?? 0);
       const currentAP = apMod !== 0
         ? Math.max(0, Math.min(charMaxAP(
           withUseApplied, [...BUILT_IN_ARMOR, ...s.customArmor], s.hardcoreRadiationRules,
@@ -3501,10 +3505,10 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
       const updatedCharacter = { ...withUseApplied, currentAP };
       const updatedInitiativeEntries = s.initiativeEntries.map(entry => {
         if (entry.characterId !== characterId) return entry;
-        const entryHp = effect
+        const entryHp = (effect || instant)
           ? Math.min(entry.maxHp, resolveHpChange(
             { ...character, currentHp: entry.currentHp, maxHp: entry.maxHp },
-            effect.hpMod ?? 0,
+            hpDelta,
           ))
           : entry.currentHp;
         const maxAP = effect
