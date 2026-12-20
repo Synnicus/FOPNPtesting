@@ -227,6 +227,7 @@ export function defaultRaceStandeeScaleMultiplier(
   if (hasCustomArtwork) return 1;
   const standee = defaultRaceStandee(race, raceTagIds);
   if (standee === DEFAULT_RACE_STANDEES.superMutant) return 1.3;
+  if (standee === DEFAULT_RACE_STANDEES.brahmin) return 2;
   if (standee === RAIDER_WARLORD_STANDEE || standee === BROTHERHOOD_PALADIN_STANDEE || standee === ENCLAVE_SOLDIER_STANDEE) return 1.2;
   return standee === DEFAULT_RACE_STANDEES.deathclaw || standee === DEFAULT_RACE_STANDEES.centaur ? 2 : 1;
 }
