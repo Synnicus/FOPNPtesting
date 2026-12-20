@@ -71,6 +71,12 @@ Object.assign(DEFAULT_RACE_STANDEES_BY_TAG, {
   'race-rad-rat': require('../assets/images/race-standees/radRat.png'),
   'race-spitting-plant': require('../assets/images/race-standees/spittingPlant.png'),
   'race-wolf': require('../assets/images/race-standees/wolf.png'),
+  'race-flailer': require('../assets/images/race-standees/flailer.png'),
+  'race-crawler': require('../assets/images/race-standees/crawler.png'),
+  'race-protectron': require('../assets/images/race-standees/protectron.png'),
+  'race-mr-handy': require('../assets/images/race-standees/mrHandy.png'),
+  'race-sentry-bot': require('../assets/images/race-standees/sentryBot.png'),
+  'race-eyebot': require('../assets/images/race-standees/eyebot.png'),
 });
 const DEFAULT_RACE_PORTRAITS_BY_TAG: Record<string, number> = Object.fromEntries(
   Object.entries(DEFAULT_RACE_PORTRAITS)
@@ -88,6 +94,12 @@ Object.assign(DEFAULT_RACE_PORTRAITS_BY_TAG, {
   'race-rad-rat': require('../assets/images/race-portraits/radRat.png'),
   'race-spitting-plant': require('../assets/images/race-portraits/spittingPlant.png'),
   'race-wolf': require('../assets/images/race-portraits/wolf.png'),
+  'race-flailer': require('../assets/images/race-portraits/flailer.png'),
+  'race-crawler': require('../assets/images/race-portraits/crawler.png'),
+  'race-protectron': require('../assets/images/race-portraits/protectron.png'),
+  'race-mr-handy': require('../assets/images/race-portraits/mrHandy.png'),
+  'race-sentry-bot': require('../assets/images/race-portraits/sentryBot.png'),
+  'race-eyebot': require('../assets/images/race-portraits/eyebot.png'),
 });
 const DEFAULT_RACE_CARD_BACKGROUNDS_BY_TAG: Record<string, number> = Object.fromEntries(
   Object.entries(DEFAULT_RACE_CARD_BACKGROUNDS)
@@ -105,6 +117,12 @@ Object.assign(DEFAULT_RACE_CARD_BACKGROUNDS_BY_TAG, {
   'race-rad-rat': require('../assets/images/race-card-backgrounds/radRat.png'),
   'race-spitting-plant': require('../assets/images/race-card-backgrounds/spittingPlant.png'),
   'race-wolf': require('../assets/images/race-card-backgrounds/wolf.png'),
+  'race-flailer': require('../assets/images/race-card-backgrounds/flailer.png'),
+  'race-crawler': require('../assets/images/race-card-backgrounds/crawler.png'),
+  'race-protectron': require('../assets/images/race-card-backgrounds/protectron.png'),
+  'race-mr-handy': require('../assets/images/race-card-backgrounds/mrHandy.png'),
+  'race-sentry-bot': require('../assets/images/race-card-backgrounds/sentryBot.png'),
+  'race-eyebot': require('../assets/images/race-card-backgrounds/eyebot.png'),
 });
 
 const FERAL_GHOUL_STANDEE = require('../assets/images/race-standees/feralGhoul.png');
@@ -134,6 +152,13 @@ const ENCLAVE_SOLDIER_CARD_BACKGROUND = require('../assets/images/race-card-back
 const DEATHCLAW_TOKEN_PORTRAIT = require('../assets/images/race-portraits/deathclawToken.png');
 const FERAL_GHOUL_TOKEN_PORTRAIT = require('../assets/images/race-portraits/feralGhoulToken.png');
 const THREE_D_WHITE_BACKGROUND_CUTOUTS = new Map<number, number>([
+  [DEFAULT_RACE_STANDEES_BY_TAG['race-flailer'], require('../assets/images/race-standees-3d/flailer.png')],
+  [DEFAULT_RACE_STANDEES_BY_TAG['race-crawler'], require('../assets/images/race-standees-3d/crawler.png')],
+  [DEFAULT_RACE_STANDEES_BY_TAG['race-protectron'], require('../assets/images/race-standees-3d/protectron.png')],
+  [DEFAULT_RACE_STANDEES_BY_TAG['race-mr-handy'], require('../assets/images/race-standees-3d/mrHandy.png')],
+  [DEFAULT_RACE_STANDEES_BY_TAG['race-sentry-bot'], require('../assets/images/race-standees-3d/sentryBot.png')],
+  [DEFAULT_RACE_STANDEES_BY_TAG['race-eyebot'], require('../assets/images/race-standees-3d/eyebot.png')],
+
   [DEFAULT_RACE_STANDEES.brahmin, require('../assets/images/race-standees-3d/brahmin.png')],
   [DEFAULT_RACE_STANDEES.centaur, require('../assets/images/race-standees-3d/centaur.png')],
   [DEFAULT_RACE_STANDEES.customRace, require('../assets/images/race-standees-3d/customRace.png')],
@@ -164,6 +189,9 @@ const TOP_FOCUSED_RACE_PORTRAITS = new Set<number>([
   DEFAULT_RACE_PORTRAITS.halfMutant,
   DEFAULT_RACE_PORTRAITS.robot,
   FERAL_GHOUL_PORTRAIT,
+  DEFAULT_RACE_PORTRAITS_BY_TAG['race-protectron'],
+  DEFAULT_RACE_PORTRAITS_BY_TAG['race-mr-handy'],
+  DEFAULT_RACE_PORTRAITS_BY_TAG['race-sentry-bot'],
   NCR_TROOPER_PORTRAIT,
   VETERAN_RAIDER_PORTRAIT,
   RAIDER_SCAVENGER_PORTRAIT,
@@ -228,6 +256,7 @@ export function defaultRaceStandeeScaleMultiplier(
   const standee = defaultRaceStandee(race, raceTagIds);
   if (standee === DEFAULT_RACE_STANDEES.superMutant) return 1.3;
   if (standee === DEFAULT_RACE_STANDEES.brahmin) return 2;
+  if (standee === DEFAULT_RACE_STANDEES_BY_TAG['race-sentry-bot']) return 1.3;
   if (standee === RAIDER_WARLORD_STANDEE || standee === BROTHERHOOD_PALADIN_STANDEE || standee === ENCLAVE_SOLDIER_STANDEE) return 1.2;
   return standee === DEFAULT_RACE_STANDEES.deathclaw || standee === DEFAULT_RACE_STANDEES.centaur ? 2 : 1;
 }

@@ -259,6 +259,12 @@ export const BUILT_IN_RACE_TAGS: RaceTagOption[] = RACES.map(race => ({
   { id: 'race-rad-rat', label: 'Rad Rat' },
   { id: 'race-spitting-plant', label: 'Spitting Plant' },
   { id: 'race-wolf', label: 'Wolf' },
+  { id: 'race-flailer', label: 'Flailer' },
+  { id: 'race-crawler', label: 'Crawler' },
+  { id: 'race-protectron', label: 'Protectron' },
+  { id: 'race-mr-handy', label: 'Mr. Handy' },
+  { id: 'race-sentry-bot', label: 'Sentry Bot' },
+  { id: 'race-eyebot', label: 'Eyebot' },
 ]);
 
 export function getBuiltInRaceTagId(race: string): string | undefined {

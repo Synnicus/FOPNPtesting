@@ -44,7 +44,7 @@ const synthProfile: CustomRaceDefinition = {
 };
 
 test('race tags have stable IDs for every built-in race', () => {
-  assert.equal(BUILT_IN_RACE_TAGS.length, 27);
+  assert.equal(BUILT_IN_RACE_TAGS.length, 33);
   assert.equal(new Set(BUILT_IN_RACE_TAGS.map(tag => tag.id)).size, BUILT_IN_RACE_TAGS.length);
   assert.equal(getBuiltInRaceTagId('halfMutant'), 'race-half-mutant');
   assert.equal(getBuiltInRaceTagId('superMutant'), 'race-super-mutant');

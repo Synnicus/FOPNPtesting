@@ -22,6 +22,12 @@ const bestiarySpeciesArtwork = [
   ['race-rad-rat', 'radRat'],
   ['race-spitting-plant', 'spittingPlant'],
   ['race-wolf', 'wolf'],
+  ['race-flailer', 'flailer'],
+  ['race-crawler', 'crawler'],
+  ['race-protectron', 'protectron'],
+  ['race-mr-handy', 'mrHandy'],
+  ['race-sentry-bot', 'sentryBot'],
+  ['race-eyebot', 'eyebot'],
 ] as const;
 
 const testGlobal = globalThis as unknown as Record<string, unknown>;
