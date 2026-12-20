@@ -261,6 +261,16 @@ export function defaultRaceStandeeScaleMultiplier(
   return standee === DEFAULT_RACE_STANDEES.deathclaw || standee === DEFAULT_RACE_STANDEES.centaur ? 2 : 1;
 }
 
+/** Default vertical lift for default standees whose silhouette floats above the ground. */
+export function defaultRaceStandeeOffsetY(
+  race: RaceType | undefined,
+  raceTagIds: readonly string[] = [],
+  hasCustomArtwork = false,
+): number {
+  if (hasCustomArtwork) return 0;
+  return defaultRaceStandee(race, raceTagIds) === DEFAULT_RACE_STANDEES_BY_TAG['race-eyebot'] ? 0.35 : 0;
+}
+
 /** Resolve the square crop for circular tokens, compact portraits, and crew badges. */
 export function defaultRacePortrait(race: RaceType | undefined, raceTagIds: readonly string[] = []): number {
   return resolveRaceArtwork(

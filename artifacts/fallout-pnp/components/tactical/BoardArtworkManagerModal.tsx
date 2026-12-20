@@ -22,7 +22,7 @@ import {
   inspectDecodedVehicleArtworkTransparency,
   type VehicleArtworkTransparency,
 } from '@/data/vehicleArtworkExtrusion';
-import { defaultRaceStandee } from '@/data/raceStandees';
+import { defaultRaceStandee, defaultRaceStandeeOffsetY } from '@/data/raceStandees';
 import { getCharacterRaceTagIds } from '@/data/races';
 import { useColors } from '@/hooks/useColors';
 import { useStaticArtworkUri } from '@/components/useStaticArtworkUri';
@@ -117,7 +117,7 @@ export default function BoardArtworkManagerModal({
     modelName: token.modelName,
     modelScale: token.modelScale ?? 1,
     modelOffsetX: token.modelOffsetX ?? 0,
-    modelOffsetY: token.modelOffsetY ?? 0,
+    modelOffsetY: token.modelOffsetY ?? (character.vehicle ? 0 : defaultRaceStandeeOffsetY(character.race, getCharacterRaceTagIds(character), !!(token.imageDataUri || character.portrait || token.modelDataUri))),
     modelOffsetZ: token.modelOffsetZ ?? 0,
     modelRotationX: token.modelRotationX ?? 0,
     modelRotationY: token.modelRotationY ?? 0,

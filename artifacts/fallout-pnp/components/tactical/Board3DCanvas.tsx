@@ -16,7 +16,7 @@ import { buildFo3Object } from './fo3Object';
 import { buildFo3Figure, finishFo3Movement, startFo3Movement, isFo3RenderingActive, releaseFo3Controllers, tickFo3Controllers } from './fo3Standee';
 import { isBoardModel } from '@/data/tacticalBoard';
 import { isCameraOnStandeeFront, standeeArtworkFrontHeading } from './cameraMath';
-import { defaultRacePortrait, defaultRaceStandee3D, defaultRaceStandeeScaleMultiplier } from '@/data/raceStandees';
+import { defaultRacePortrait, defaultRaceStandee3D, defaultRaceStandeeOffsetY, defaultRaceStandeeScaleMultiplier } from '@/data/raceStandees';
 import { getCharacterRaceTagIds } from '@/data/races';
 import {
   CHEM_BADGE_FIGURE_DATA_URI,
@@ -2866,10 +2866,13 @@ function appendScene(runtime: Runtime, props: Props, color: ReturnType<typeof us
       };
     }
   }
-  for (const token of board.tokens) {
-    const character = characters.find(item => item.id === token.characterId);
+  for (const boardToken of board.tokens) {
+    const character = characters.find(item => item.id === boardToken.characterId);
     if (!character || character.inStorage) continue;
     const isVehicle = !!character.vehicle;
+    const token = !isVehicle && boardToken.modelOffsetY === undefined
+      ? { ...boardToken, modelOffsetY: defaultRaceStandeeOffsetY(character.race, getCharacterRaceTagIds(character), !!(boardToken.imageDataUri || character.portrait || boardToken.modelDataUri)) || undefined }
+      : boardToken;
     const isDeadCharacter = !isVehicle && character.currentHp <= 0;
     const deadTint = isDeadCharacter ? colorHex(color.destructive) : null;
     const targetingBand = props.targetingHighlights?.find(highlight => highlight.characterId === character.id)?.band;
