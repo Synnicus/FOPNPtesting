@@ -229,6 +229,16 @@ export default function MultiplayerLobby() {
               </Section>
             )}
 
+            {!m.role && m.discordActivity && m.discordReady && (
+              <Section title="DISCORD SESSION">
+                <Text style={{ color: c.mutedForeground, fontSize: 10, lineHeight: 15 }}>
+                  No passphrase needed here. The GM hosts, and players in this Activity join automatically.
+                </Text>
+                <SmallButton label="HOST DISCORD SESSION" testID="multiplayer-host-discord-top" active fullWidth onPress={() => { if (nameInput.trim()) m.setDisplayName(nameInput); void run(() => m.hostSession(nameInput || undefined)); }} />
+                <SmallButton label="JOIN / RECONNECT AS PLAYER" testID="multiplayer-join-discord" fullWidth onPress={() => { if (nameInput.trim()) m.setDisplayName(nameInput); void run(() => m.joinDiscordActivity(nameInput || undefined)); }} />
+              </Section>
+            )}
+
             {!m.role ? (
               <>
                 <Section title="START A SESSION">
@@ -251,9 +261,6 @@ export default function MultiplayerLobby() {
                   <Text style={{ color: c.primary, fontSize: 9, fontFamily: 'Inter_700Bold', letterSpacing: 0.8, marginTop: 4 }}>GM: HOST WITH A PASSPHRASE</Text>
                   <TextInput testID="multiplayer-host-passphrase" value={hostPassphrase} onChangeText={setHostPassphrase} autoCapitalize="none" autoCorrect={false} placeholder="Session passphrase, e.g. vault-13" placeholderTextColor={c.mutedForeground} style={displayFieldStyle(c)} />
                   <SmallButton label="HOST SESSION" testID="multiplayer-host" active fullWidth onPress={() => { if (nameInput.trim()) m.setDisplayName(nameInput); void run(() => m.hostSession(nameInput || undefined, hostPassphrase)); }} />
-                  {m.discordActivity && (
-                    <SmallButton label="HOST THIS DISCORD ACTIVITY (NO PASSPHRASE)" testID="multiplayer-host-discord" onPress={() => { if (nameInput.trim()) m.setDisplayName(nameInput); void run(() => m.hostSession(nameInput || undefined)); }} />
-                  )}
                   <Text style={{ color: c.primary, fontSize: 9, fontFamily: 'Inter_700Bold', letterSpacing: 0.8, marginTop: 8 }}>PLAYER: JOIN WITH THE GM’S PASSPHRASE</Text>
                   <TextInput testID="multiplayer-room-code" value={roomInput} onChangeText={setRoomInput} autoCapitalize="none" autoCorrect={false} placeholder="Passphrase" placeholderTextColor={c.mutedForeground} style={displayFieldStyle(c)} />
                   <SmallButton label="JOIN AS PLAYER" testID="multiplayer-join" active fullWidth onPress={() => { if (nameInput.trim()) m.setDisplayName(nameInput); void run(() => m.joinSession(roomInput, nameInput || undefined)); }} />

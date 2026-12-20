@@ -319,6 +319,8 @@ interface MultiplayerContextValue {
   openLobby: () => void;
   closeLobby: () => void;
   hostSession: (displayName?: string, passphrase?: string) => Promise<void>;
+  /** Join the Discord Activity instance's room as a player, with no passphrase. */
+  joinDiscordActivity: (displayName?: string) => Promise<void>;
   joinSession: (roomCodeOrPassphrase: string, displayName?: string) => Promise<void>;
   leaveSession: () => Promise<void>;
   setDisplayName: (displayName: string) => void;
@@ -1894,6 +1896,24 @@ export function MultiplayerProvider({ children }: { children: React.ReactNode })
     await connectRoom(invite.roomId, invite.password, false, invite.roomId, name);
   }, [connectRoom, discordActivity, displayName, joinWithPassphrase]);
 
+  const joinDiscordActivity = useCallback(async (name = displayName) => {
+    const instanceId = discordReady ? activityInstanceIdRef.current : null;
+    if (!instanceId) throw new Error('Discord Activity is not ready yet.');
+    await connectRoom(makeDiscordRoomId(instanceId), instanceId, false, makeDiscordRoomId(instanceId), name);
+  }, [connectRoom, discordReady, displayName]);
+
+  // Players opening the Activity pair with the GM automatically; one attempt per launch so
+  // pressing Leave is respected and the lobby's reconnect button restores the connection.
+  const discordAutoJoinAttemptedRef = useRef(false);
+  useEffect(() => {
+    if (!available || !discordActivity || !discordReady || !activityInstanceIdRef.current) return;
+    if (discordAutoJoinAttemptedRef.current || role || status !== 'offline') return;
+    discordAutoJoinAttemptedRef.current = true;
+    joinDiscordActivity().catch(cause => {
+      setError(cause instanceof Error ? cause.message : 'Could not join the Discord session.');
+    });
+  }, [available, discordActivity, discordReady, joinDiscordActivity, role, status]);
+
   const setDisplayName = useCallback((name: string) => {
     const clean = name.trim().slice(0, 36);
     setDisplayNameState(clean || 'Wasteland Player');
@@ -2507,7 +2527,7 @@ export function MultiplayerProvider({ children }: { children: React.ReactNode })
     autoAcceptPlayerSheetEdits, pendingCharacterEdits: pendingCharacterEdits.map(({ intent: _intent, ...item }) => item),
     setRestrictPlayers, setAutoAcceptPlayerSheetEdits, resolveCharacterEdit, submitPlayerCharacterEdit,
     playerForCharacter, voiceUnavailable, lobbyOpen, openLobby, closeLobby,
-    hostSession, joinSession, leaveSession, setDisplayName, setDiscordIdentity, assignCharacter, requestCharacterAssignment, pushCampaignCopy, sendDMMessage,
+    hostSession, joinDiscordActivity, joinSession, leaveSession, setDisplayName, setDiscordIdentity, assignCharacter, requestCharacterAssignment, pushCampaignCopy, sendDMMessage,
     submitTokenMove, submitCombatAction, uploadAppearanceImage, submitAppearanceUpdate, searchFo3Catalog, intentResult,
     requestCombatVisualizer, consumeCombatVisualizerRequest,
     combatVisualizerRequested, combatFxEvents, emitCombatFxEvent, respondToDMMessage,
