@@ -61,6 +61,7 @@ import {
   type PassphraseRoom,
 } from '@/data/discordSession';
 import { selectRelayUrls } from '@/data/multiplayerRelays';
+import { makeChunkedState, type ChunkedRoom } from '@/context/chunkedState';
 import { attachBoardSync, type BoardSyncController } from '@/context/boardSyncTransport';
 import { hydrateBoardView, type SyncBoardView, type SyncEvent, type SyncObservation } from '@/data/multiplayerSync';
 import {
@@ -432,7 +433,7 @@ export function MultiplayerProvider({ children }: { children: React.ReactNode })
   const [combatFxEvents, setCombatFxEvents] = useState<CombatFxEvent[]>([]);
   const endTurnActionRef = useRef<import('trystero').MessageAction<{ id: string }> | null>(null);
   const playerPatchActionRef = useRef<import('trystero').MessageAction<PlayerStatePatch> | null>(null);
-  const snapshotStateRef = useRef<import('trystero').SharedState<SessionSnapshot | null> | null>(null);
+  const snapshotStateRef = useRef<import('@/context/chunkedState').ChunkedState<SessionSnapshot | null> | null>(null);
   const sheetActionRef = useRef<import('trystero').MessageAction<{ character: AssignedCharacterSheet | null }> | null>(null);
   const requestActionRef = useRef<import('trystero').MessageAction<PlayerDMMessageIntent> | null>(null);
   const playerMoveActionRef = useRef<import('trystero').MessageAction<PlayerTokenMoveIntent> | null>(null);
@@ -801,10 +802,12 @@ export function MultiplayerProvider({ children }: { children: React.ReactNode })
       const self = await room.getSelf();
       selfUserIdRef.current = self.userId;
       setSelfUserId(self.userId);
-      const snapshotState = room.makeState<SessionSnapshot | null>('campaign-state', null, {
-        roles: 'admin',
-        validate: next => next === null || isSessionSnapshot(next),
-      });
+      // Chunked (<=12 KB) transport: a plain Trystero state is capped at 16,384 bytes.
+      const snapshotState = makeChunkedState<SessionSnapshot | null>(
+        room as unknown as ChunkedRoom, 'campaign-state', null,
+        { isHost: asHost, validate: next => next === null || isSessionSnapshot(next) },
+      );
+      unsubsRef.current.push(() => snapshotState.dispose());
       const assignmentsState = room.makeState<Record<string, string>>('assignments', {}, {
         roles: 'admin',
         validate: next => !!next && typeof next === 'object' && !Array.isArray(next)

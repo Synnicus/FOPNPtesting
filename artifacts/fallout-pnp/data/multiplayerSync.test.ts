@@ -1,4 +1,7 @@
 import assert from 'node:assert/strict';
+import {
+  WireChunkAssembler, assetMatchesId, collectExternalAssetIds, externalizeDataUris, internalizeAssets, splitIntoWireChunks, wireChunkBytes,
+} from './wireChunks.ts';
 import test from 'node:test';
 import {
   AssetAssembler, SYNC_CHUNK_CHARS, applyValidatedDelta, assetIdFor, buildSyncBoardView, chunkAsset,
@@ -241,4 +244,63 @@ test('buildSyncBoardView strips private character fields', () => {
   assert.equal(view.characters.length, 1);
   assert.ok(!json.includes('GM secret'));
   assert.ok(!('inventory' in view.characters[0]) && !('stats' in view.characters[0]) && !('notes' in view.characters[0]));
+});
+
+test('a multi-megabyte campaign payload externalizes media, splits into <=12 KB chunks, and reassembles identically', () => {
+  const blob = (mime: string, bytes: number, seed: number) =>
+    `data:${mime};base64,${Buffer.from(Uint8Array.from({ length: bytes }, (_, index) => (index * 31 + seed) % 251)).toString('base64')}`;
+  const campaign = {
+    version: 1,
+    characters: Array.from({ length: 40 }, (_, index) => ({
+      id: `c${index}`, notes: 'Scavenged parts. '.repeat(120), name: `Wastelander ${index} “é”\n`, portrait: blob('image/png', 60_000, index),
+      boardAppearance: { imageDataUri: blob('image/webp', 30_000, index + 100), modelDataUri: blob('model/gltf-binary', 50_000, index + 200) },
+    })),
+    maps: [{ id: 'm1', backgroundDataUri: blob('image/jpeg', 900_000, 7), texture: blob('image/png', 400_000, 8) }],
+    // A repeated portrait must deduplicate to a single asset.
+    duplicate: blob('image/png', 60_000, 0),
+  };
+  const originalJson = JSON.stringify(campaign);
+  assert.ok(originalJson.length > 5_000_000, 'payload is several megabytes');
+
+  const { value: lean, assets } = externalizeDataUris(campaign);
+  const leanJson = JSON.stringify(lean);
+  assert.ok(!leanJson.includes('data:'), 'no inline data URIs remain');
+  assert.ok(leanJson.includes('asset://a1:'));
+  assert.equal(assets.size, 40 * 3 + 2, 'identical media is deduplicated by content hash');
+  assert.ok(leanJson.length < 400_000, 'the control payload stays lightweight');
+  assert.deepEqual(collectExternalAssetIds(lean).sort(), [...assets.keys()].sort());
+
+  const control = splitIntoWireChunks('1', leanJson);
+  assert.ok(control.length > 1, 'control payload exceeds one chunk');
+  const assembler = new WireChunkAssembler();
+  let restored = '';
+  for (const chunk of [...control].reverse()) {
+    assert.ok(wireChunkBytes(chunk) <= 12_000 && wireChunkBytes(chunk) < 16_384);
+    const result = assembler.accept(chunk);
+    if (result.status === 'complete') restored = result.data;
+  }
+  assert.equal(restored, leanJson);
+
+  let rebuilt = '';
+  for (const [id, data] of assets) {
+    const chunks = splitIntoWireChunks(id, data);
+    const assetAssembler = new WireChunkAssembler();
+    let out = '';
+    for (const chunk of chunks) {
+      assert.ok(wireChunkBytes(chunk) <= 12_000);
+      const result = assetAssembler.accept(chunk);
+      if (result.status === 'complete') out = result.data;
+    }
+    assert.equal(out, data);
+    assert.ok(assetMatchesId(id, out));
+    rebuilt = out;
+  }
+  assert.ok(rebuilt.length > 0);
+  assert.equal(JSON.stringify(internalizeAssets(JSON.parse(leanJson), id => assets.get(id))), originalJson);
+
+  // Even the unexternalized multi-megabyte JSON splits and rejoins within the limit.
+  const raw = splitIntoWireChunks('2', originalJson);
+  assert.ok(raw.every(chunk => wireChunkBytes(chunk) <= 12_000));
+  assert.equal(raw.map(chunk => chunk.d).join(''), originalJson);
+  assert.equal(assetMatchesId(assetIdFor('data:text/plain,a'), 'data:text/plain,b'), false);
 });
