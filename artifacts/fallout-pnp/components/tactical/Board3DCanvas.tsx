@@ -18,6 +18,7 @@ import { isBoardModel } from '@/data/tacticalBoard';
 import { isCameraOnStandeeFront, standeeArtworkFrontHeading } from './cameraMath';
 import { defaultRacePortrait, defaultRaceStandee3D, defaultRaceStandeeOffsetY, defaultRaceStandeeScaleMultiplier } from '@/data/raceStandees';
 import { getCharacterRaceTagIds } from '@/data/races';
+import { useOptionalMultiplayer } from '@/context/MultiplayerContext';
 import {
   CHEM_BADGE_FIGURE_DATA_URI,
   CROUCHING_BADGE_FIGURE_DATA_URI,
@@ -25,6 +26,8 @@ import {
   INJURY_BADGE_FIGURE_DATA_URI,
   PRONE_BADGE_FIGURE_DATA_URI,
   WITHDRAWAL_BADGE_FIGURE_DATA_URI,
+  SPEAKING_BADGE_FIGURE_DATA_URI,
+  SPEAKING_STATUS_BADGE,
   combatStatusBadgeDataUri,
   combatStatusBadgeHorizontalOffset,
   combatStatusBadgeStackOffset,
@@ -97,6 +100,10 @@ interface Props {
   selectedId: string | null;
   attackerId: string | null;
   defenderId: string | null;
+  /** Characters with a live Discord player; each gets a hidden speaking badge slot at the bottom of the stack. */
+  speakerCharacterIds?: ReadonlySet<string>;
+  /** Subset of speakerCharacterIds currently talking; toggles badge visibility without a scene rebuild. */
+  speakingCharacterIds?: ReadonlySet<string>;
   targetingHighlights?: readonly {
     characterId: string;
     band: 'inRange' | 'longRange' | 'unavailable';
@@ -307,6 +314,7 @@ interface Runtime {
   tokenGroups: Map<string, THREE.Group>;
   combatMotionGroups: Map<string, THREE.Group>;
   tokenStatusGroups: Map<string, THREE.Group>;
+  speakingBadges: Map<string, THREE.Object3D>;
   tokenVitals: Map<string, { health: THREE.Mesh; apDots: THREE.Mesh; width: number; apCount: number }>;
   tokenPaths: Map<string, BoardToken['path']>;
   tokenSpeeds: Map<string, number>;
@@ -2699,6 +2707,7 @@ function appendScene(runtime: Runtime, props: Props, color: ReturnType<typeof us
   runtime.tokenGroups.clear();
   runtime.combatMotionGroups.clear();
   runtime.tokenStatusGroups.clear();
+  runtime.speakingBadges.clear();
   runtime.tokenVitals.clear();
   runtime.tokenPaths.clear();
   runtime.tokenSpeeds.clear();
@@ -3407,6 +3416,44 @@ function appendScene(runtime: Runtime, props: Props, color: ReturnType<typeof us
       }
     });
 
+    if (!isVehicle && props.speakerCharacterIds?.has(character.id)) {
+      const speakingIndex = statusBadges.length;
+      const speakingY = -0.32 - statusBadgeSize / 2 - combatStatusBadgeStackOffset(speakingIndex, statusBadgeSize);
+      const speakingVisible = props.speakingCharacterIds?.has(character.id) === true;
+      const registerSpeakingBadge = (icon: THREE.Object3D) => {
+        icon.position.set(statusBadgeX, speakingY, 0.015);
+        icon.visible = speakingVisible;
+        statusGroup.add(icon);
+        runtime.speakingBadges.set(character.id, icon);
+      };
+      if (Platform.OS === 'web') {
+        addTexture(runtime, combatStatusBadgeDataUri(SPEAKING_STATUS_BADGE, statusBadgePalette), generation, texture => {
+          const icon = new THREE.Mesh(
+            new THREE.PlaneGeometry(statusBadgeSize, statusBadgeSize),
+            new THREE.MeshBasicMaterial({
+              map: texture, transparent: true, alphaTest: 0.01, side: THREE.DoubleSide, depthTest: false, depthWrite: false,
+            }),
+          );
+          icon.renderOrder = 10003;
+          registerSpeakingBadge(icon);
+        });
+      } else {
+        const icon = createNativeCombatStatusBadge(SPEAKING_STATUS_BADGE, statusBadgePalette, statusBadgeSize);
+        registerSpeakingBadge(icon);
+        addTexture(runtime, SPEAKING_BADGE_FIGURE_DATA_URI, generation, texture => {
+          const figureMesh = new THREE.Mesh(
+            new THREE.PlaneGeometry(statusBadgeSize * 22 / 32, statusBadgeSize * 22 / 32),
+            new THREE.MeshBasicMaterial({
+              map: texture, transparent: true, alphaTest: 0.01, side: THREE.DoubleSide, depthTest: false, depthWrite: false,
+            }),
+          );
+          figureMesh.position.z = 0.022;
+          figureMesh.renderOrder = 10005;
+          icon.add(figureMesh);
+        });
+      }
+    }
+
     const addCharacterStandee = () => {
       if (!isVehicle && isFo3RenderingActive()) {
         const figureHeight = Math.min(2.6, 1.0 * Math.max(0.6, visualSize) * characterImageScaleMultiplier);
@@ -3836,7 +3883,16 @@ const Board3DCanvas = forwardRef<BoardCanvasHandle, Props>(function Board3DCanva
     dead: character.currentHp <= 0,
     badges: combatStatusBadgesFor(character),
   }))), [props.characters]);
-  propsRef.current = { ...props, reduceMotion };
+  const multiplayer = useOptionalMultiplayer();
+  const speakerKey = multiplayer
+    ? Object.keys(multiplayer.assignments).map(userId => multiplayer.assignments[userId]).filter(id => !!id && !!multiplayer.playerForCharacter(id)).sort().join('|')
+    : '';
+  const speakingKey = multiplayer
+    ? Object.keys(multiplayer.assignments).map(userId => multiplayer.assignments[userId]).filter(id => !!id && multiplayer.playerForCharacter(id)?.speaking).sort().join('|')
+    : '';
+  const speakerCharacterIds = useMemo(() => new Set(speakerKey ? speakerKey.split('|') : []), [speakerKey]);
+  const speakingCharacterIds = useMemo(() => new Set(speakingKey ? speakingKey.split('|') : []), [speakingKey]);
+  propsRef.current = { ...props, reduceMotion, speakerCharacterIds, speakingCharacterIds };
   const buildRef = useRef<(runtime: Runtime) => void>(() => undefined);
   const viewRef = useRef<View | null>(null);
 
@@ -3986,6 +4042,7 @@ const Board3DCanvas = forwardRef<BoardCanvasHandle, Props>(function Board3DCanva
         tokenGroups: new Map(),
         combatMotionGroups: new Map(),
         tokenStatusGroups: new Map(),
+        speakingBadges: new Map(),
         tokenVitals: new Map(),
         tokenPaths: new Map(),
         tokenSpeeds: new Map(),
@@ -4226,7 +4283,7 @@ const Board3DCanvas = forwardRef<BoardCanvasHandle, Props>(function Board3DCanva
   useEffect(() => {
     const runtime = runtimeRef.current;
     if (runtime?.running) buildRef.current(runtime);
-  }, [props.board, characterSceneKey, reduceMotion,
+  }, [props.board, characterSceneKey, reduceMotion, speakerKey,
     props.selectedObstacleId,
     props.editingObstacleFootprint, props.showCollisionMeshes, isFo3RenderingActive(),
     colors.background, colors.card, colors.text, colors.primary, colors.destructive, colors.border, colors.muted,
@@ -4248,6 +4305,12 @@ const Board3DCanvas = forwardRef<BoardCanvasHandle, Props>(function Board3DCanva
     colors.primary, colors.destructive, colors.text, colors.warning,
     colors.targetInRange, colors.targetLongRange, colors.targetUnavailable,
   ]);
+
+  useEffect(() => {
+    const runtime = runtimeRef.current;
+    if (!runtime?.running) return;
+    for (const [id, badge] of runtime.speakingBadges) badge.visible = speakingCharacterIds.has(id);
+  }, [speakingCharacterIds]);
 
   useEffect(() => {
     const runtime = runtimeRef.current;

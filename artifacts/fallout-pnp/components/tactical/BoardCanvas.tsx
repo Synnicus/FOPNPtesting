@@ -12,7 +12,7 @@ import { builtInVehicleArtId, builtInVehicleTopUri, useBuiltInVehicleArtLoading 
 import { defaultRacePortrait, defaultRaceTokenPortrait } from '@/data/raceStandees';
 import type { CombatTargetingHighlight } from '@/data/combatTargeting';
 import { getCharacterRaceTagIds } from '@/data/races';
-import { combatStatusBadgeDataUri, combatStatusBadgeStackOffset, combatStatusBadgeStackStartOffset, combatStatusBadgesFor } from '@/data/combatStatusBadges';
+import { SPEAKING_STATUS_BADGE, combatStatusBadgeDataUri, combatStatusBadgeStackOffset, combatStatusBadgeStackStartOffset, combatStatusBadgesFor } from '@/data/combatStatusBadges';
 import {
   rangedMotionAnimationDurationMs, sampleMeleeAnimation, sampleShotAnimation,
   sampleShotImpactShake, sampleShotRecoil,
@@ -789,7 +789,7 @@ const BoardCanvas = forwardRef<BoardCanvasHandle, Props>(function BoardCanvas(pr
               stroke="#ff3038" strokeOpacity={hitFlashOpacity} strokeWidth={2} />
         ) : null}
         {role || burst ? <Circle cx={p.x} cy={p.y} r={tokenR + 4} fill="none" stroke={role ?? c.primary} strokeWidth={2} strokeDasharray={burst ? '3 3' : undefined} /> : null}
-        {statusBadges.map((badge, index) => {
+        {(multiplayer?.playerForCharacter(t.characterId)?.speaking && !veh ? [...statusBadges, SPEAKING_STATUS_BADGE] : statusBadges).map((badge, index) => {
           const size = 12;
           const stackStartOffset = combatStatusBadgeStackStartOffset(statusBadges.length, size);
           const palette = {

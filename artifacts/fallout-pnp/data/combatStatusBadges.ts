@@ -6,6 +6,7 @@ import { CROUCHING_BADGE_FIGURE_DATA_URI } from './crouchingBadgeImage.ts';
 import { GAS_MASK_BADGE_FIGURE_DATA_URI } from './gasMaskBadgeImage.ts';
 import { INJURY_BADGE_FIGURE_DATA_URI } from './injuryBadgeImage.ts';
 import { PRONE_BADGE_FIGURE_DATA_URI } from './proneBadgeImage.ts';
+import { SPEAKING_BADGE_FIGURE_DATA_URI } from './speakingBadgeImage.ts';
 import { WITHDRAWAL_BADGE_FIGURE_DATA_URI } from './withdrawalBadgeImage.ts';
 
 export {
@@ -14,6 +15,7 @@ export {
   GAS_MASK_BADGE_FIGURE_DATA_URI,
   INJURY_BADGE_FIGURE_DATA_URI,
   PRONE_BADGE_FIGURE_DATA_URI,
+  SPEAKING_BADGE_FIGURE_DATA_URI,
   WITHDRAWAL_BADGE_FIGURE_DATA_URI,
 };
 
@@ -25,7 +27,11 @@ export type CombatStatusBadgeKind =
   | 'withdrawal'
   | 'gas-mask'
   | 'drunk'
-  | 'unconscious';
+  | 'unconscious'
+  | 'speaking';
+
+/** Discord speaking indicator; always rendered as the last badge so other badges never shift. */
+export const SPEAKING_STATUS_BADGE: CombatStatusBadge = { kind: 'speaking' };
 
 export interface CombatStatusBadge {
   kind: CombatStatusBadgeKind;
@@ -140,6 +146,9 @@ export function combatStatusBadgeSvg(badge: CombatStatusBadge, palette: CombatSt
         <path d="M13 16h6" stroke="${green}" stroke-width="1.8"/>
         <path d="M14 6V4h4v2" fill="none" stroke="${white}" stroke-width="1.6" stroke-linejoin="round"/>
       `;
+      break;
+    case 'speaking':
+      graphic = `<image x="5" y="5" width="22" height="22" href="${SPEAKING_BADGE_FIGURE_DATA_URI}" preserveAspectRatio="xMidYMid meet"/>`;
       break;
     case 'unconscious': {
       background = palette.warning;

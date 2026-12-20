@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import {
+  buildDiscordUrlMappings,
   createRoomCode,
   detectDiscordActivityContext,
   makeDiscordRoomId,
@@ -42,4 +43,16 @@ test('manual room codes use a cryptographic random source and avoid ambiguous ch
   const code = createRoomCode(cryptoApi);
   assert.equal(code.length, 14);
   assert.match(code, /^[2-9A-HJ-NP-Z]+$/);
+});
+
+test('Discord URL mappings cover each unique relay host and the API host', () => {
+  assert.deepEqual(
+    buildDiscordUrlMappings(['wss://a.example/x', 'wss://a.example/y', 'wss://b.example', 'bad'], 'api.example.com'),
+    [
+      { prefix: '/relay0', target: 'a.example' },
+      { prefix: '/relay1', target: 'b.example' },
+      { prefix: '/api-host', target: 'api.example.com' },
+    ],
+  );
+  assert.deepEqual(buildDiscordUrlMappings([], null), []);
 });

@@ -52,6 +52,7 @@ import {
   isSignedPassphraseRoomId,
   isValidPassphrase,
   looksLikeLegacyInvite,
+  buildDiscordUrlMappings,
   makeDiscordRoomId,
   makeRoomShareUrl,
   normalizePassphrase,
@@ -504,9 +505,46 @@ export function MultiplayerProvider({ children }: { children: React.ReactNode })
     let cleanupSubscription: (() => void) | undefined;
     const connectDiscord = async () => {
       try {
-        const { DiscordSDK, Events } = await import('@discord/embedded-app-sdk');
+        const { DiscordSDK, Events, patchUrlMappings } = await import('@discord/embedded-app-sdk');
         const sdk = new DiscordSDK(DISCORD_CLIENT_ID);
         await sdk.ready();
+        if (disposed) return;
+        // Discord blocks every unmapped external host. Rewrite relay and API traffic through the
+        // Activity proxy; each mapping must also be registered in the Developer Portal.
+        try {
+          const { defaultRelayUrls } = await import('trystero');
+          patchUrlMappings(
+            buildDiscordUrlMappings(selectRelayUrls(defaultRelayUrls), process.env.EXPO_PUBLIC_DOMAIN),
+            { patchFetch: true, patchWebSocket: true, patchXhr: true, patchSrcAttributes: false },
+          );
+        } catch (cause) {
+          if (!disposed) setError(cause instanceof Error ? `Discord URL mapping failed: ${cause.message}` : 'Discord URL mapping failed.');
+        }
+        // Speaking events require an authenticated session with the voice-read scope.
+        let authenticated = false;
+        try {
+          const apiDomain = process.env.EXPO_PUBLIC_DOMAIN?.trim();
+          if (!apiDomain) throw new Error('no API domain configured');
+          const { code } = await sdk.commands.authorize({
+            client_id: DISCORD_CLIENT_ID,
+            response_type: 'code',
+            state: '',
+            prompt: 'none',
+            scope: ['identify', 'rpc.voice.read'],
+          });
+          const response = await fetch(`https://${apiDomain}/api/discord/token`, {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({ code }),
+          });
+          if (!response.ok) throw new Error(`token exchange returned ${response.status}`);
+          const { access_token: accessToken } = await response.json() as { access_token?: string };
+          if (!accessToken) throw new Error('token exchange returned no token');
+          await sdk.commands.authenticate({ access_token: accessToken });
+          authenticated = true;
+        } catch {
+          // Multiplayer still works without voice; speaking indicators stay off.
+        }
         if (disposed) return;
         setDiscordReady(true);
         setDiscordChannelId(sdk.channelId);
@@ -536,7 +574,7 @@ export function MultiplayerProvider({ children }: { children: React.ReactNode })
         ];
         // Speaking events need the voice-read scope; without it Discord rejects the
         // subscription and speaking indicators simply stay off.
-        if (sdk.channelId) {
+        if (sdk.channelId && authenticated) {
           const setSpeaking = (userId: string, speaking: boolean) => setSpeakingDiscordIds(current => {
             if (current.has(userId) === speaking) return current;
             const next = new Set(current);

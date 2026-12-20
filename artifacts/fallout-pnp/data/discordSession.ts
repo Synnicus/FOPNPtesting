@@ -144,3 +144,27 @@ export function isSignedPassphraseRoomId(value: unknown, roomName: string): valu
     && value.slice(0, separator) === roomName
     && /^[A-Za-z0-9]{22}$/.test(value.slice(separator + 1));
 }
+
+export interface DiscordUrlMapping {
+  prefix: string;
+  target: string;
+}
+
+/**
+ * Hosts a Discord Activity must reach, as the URL mappings to register in the Developer Portal
+ * (Activities > URL Mappings) and pass to the SDK's patchUrlMappings. Discord's iframe CSP blocks
+ * every external host that is not mapped, including the Nostr relays Trystero uses for signaling.
+ */
+export function buildDiscordUrlMappings(relayUrls: readonly string[], apiDomain?: string | null): DiscordUrlMapping[] {
+  const hosts: string[] = [];
+  for (const url of relayUrls) {
+    try {
+      const host = new URL(url).host.toLowerCase();
+      if (host && !hosts.includes(host)) hosts.push(host);
+    } catch { /* ignore malformed relay URLs */ }
+  }
+  const mappings = hosts.map((target, index) => ({ prefix: `/relay${index}`, target }));
+  const api = apiDomain?.trim();
+  if (api && !hosts.includes(api.toLowerCase())) mappings.push({ prefix: '/api-host', target: api });
+  return mappings;
+}
