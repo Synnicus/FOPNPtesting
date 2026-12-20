@@ -884,7 +884,7 @@ export default function CampaignOptionsModal({
   const restoreBestiary = () => {
     const message = 'This restores the current built-in NPC roster and removes its edits and removals. Custom NPCs and catalog photos are kept.';
     if (Platform.OS === 'web') {
-      if (localizedConfirm('Restore default Bestiary?', message)) restoreBuiltInBestiaryDefaults();
+      void localizedConfirm('Restore default Bestiary?', message).then(confirmed => { if (confirmed) restoreBuiltInBestiaryDefaults(); });
       return;
     }
     Alert.alert('Restore default Bestiary?', message, [
@@ -905,7 +905,7 @@ export default function CampaignOptionsModal({
     const title = 'Clear partial Ghoul healing progress?';
     const message = 'Changing this setting clears partial Ghoul radiation-healing progress. HP and accumulated radiation remain unchanged.';
     if (Platform.OS === 'web') {
-      if (localizedConfirm(title, message)) onConfirm();
+      void localizedConfirm(title, message).then(confirmed => { if (confirmed) onConfirm(); });
       return;
     }
     Alert.alert(title, message, [

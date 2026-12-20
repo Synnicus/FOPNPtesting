@@ -1,6 +1,5 @@
 import React, { forwardRef } from 'react';
 import {
-  Alert as NativeAlert,
   Pressable as NativePressable,
   Text as NativeText,
   TextInput as NativeTextInput,
@@ -12,16 +11,14 @@ import {
   type TextProps,
   type TouchableOpacityProps,
 } from 'react-native';
+import { Alert as PipBoyAlert } from '@/components/pipBoyAlert';
 import { useLocalization } from '@/context/LocalizationContext';
 import { useSystemUiSounds } from '@/context/SystemSoundsContext';
 import { getActiveLocale, translateText } from '@/data/localization';
+import { pipBoyDialog } from '@/data/pipBoyDialogService';
 
-export function localizedConfirm(title: string, message?: string): boolean {
-  if (typeof window === 'undefined') return false;
-  const prompt = message
-    ? `${translateText(title)}\n\n${translateText(message)}`
-    : translateText(title);
-  return window.confirm(prompt);
+export function localizedConfirm(title: string, message?: string): Promise<boolean> {
+  return pipBoyDialog.confirm(translateText(title), message ? translateText(message) : undefined);
 }
 
 function translateChildren(children: React.ReactNode, locale: ReturnType<typeof getActiveLocale>): React.ReactNode {
@@ -100,14 +97,8 @@ export const LocalizedPressable = forwardRef<
 export const LocalizedAlert = {
   alert(title?: string, message?: string, buttons?: AlertButton[], options?: AlertOptions) {
     const locale = getActiveLocale();
-    NativeAlert.alert(
-      title ? translateText(title, locale) : '',
-      message ? translateText(message, locale) : message,
-      buttons?.map(button => ({
-        ...button,
-        text: button.text ? translateText(button.text, locale) : button.text,
-      })),
-      options,
-    );
+    void options;
+    void locale;
+    PipBoyAlert.alert(title, message, buttons);
   },
 };

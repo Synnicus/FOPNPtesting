@@ -20,6 +20,7 @@ import { LocalizationProvider } from '@/context/LocalizationContext';
 import { SystemSoundsProvider } from '@/context/SystemSoundsContext';
 import { VaultRadioProvider } from '@/context/VaultRadioContext';
 import { MultiplayerProvider } from '@/context/MultiplayerContext';
+import { PipBoyDialogProvider } from '@/context/PipBoyDialogContext';
 import { AppTourProvider } from '@/context/AppTourContext';
 import AppTourOverlay from '@/components/AppTourOverlay';
 import CampaignSaveWarning from '@/components/CampaignSaveWarning';
@@ -122,7 +123,9 @@ export default function RootLayout() {
                     <ErrorBoundary>
                       <GestureHandlerRootView style={{ flex: 1 }}>
                         <KeyboardProvider>
-                          <RootLayoutNav />
+                          <PipBoyDialogProvider>
+                            <RootLayoutNav />
+                          </PipBoyDialogProvider>
                         </KeyboardProvider>
                       </GestureHandlerRootView>
                     </ErrorBoundary>

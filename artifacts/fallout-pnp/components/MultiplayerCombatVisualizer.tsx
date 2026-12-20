@@ -1,3 +1,4 @@
+import { pipBoyDialog } from '@/data/pipBoyDialogService';
 import React, { useEffect, useMemo, useRef, useState } from 'react';
 import { Modal, Platform, View, useWindowDimensions } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
@@ -131,7 +132,7 @@ export default function MultiplayerCombatVisualizer({ visible, onClose }: Props)
     try {
       await m?.submitTokenMove(characterId, { q: cell.q, r: cell.r });
     } catch (error) {
-      if (typeof window !== 'undefined') window.alert(error instanceof Error ? error.message : 'Could not send movement.');
+      if (typeof window !== 'undefined') void pipBoyDialog.alert('', error instanceof Error ? error.message : 'Could not send movement.');
     } finally {
       setSending(false);
     }
@@ -150,7 +151,7 @@ export default function MultiplayerCombatVisualizer({ visible, onClose }: Props)
       });
       setActionSummary('');
     } catch (error) {
-      if (typeof window !== 'undefined') window.alert(error instanceof Error ? error.message : 'Could not send combat action.');
+      if (typeof window !== 'undefined') void pipBoyDialog.alert('', error instanceof Error ? error.message : 'Could not send combat action.');
     } finally {
       setSending(false);
     }
@@ -162,7 +163,7 @@ export default function MultiplayerCombatVisualizer({ visible, onClose }: Props)
       totalLimit: null,
     });
     if (!picked || 'error' in picked) {
-      if (picked && typeof window !== 'undefined') window.alert(picked.error);
+      if (picked && typeof window !== 'undefined') void pipBoyDialog.alert('', picked.error);
       return;
     }
     setSending(true);
@@ -174,7 +175,7 @@ export default function MultiplayerCombatVisualizer({ visible, onClose }: Props)
         ...(target === 'portrait' ? { portraitAssetId: assetId } : { boardImageAssetId: assetId }),
       });
     } catch (error) {
-      if (typeof window !== 'undefined') window.alert(error instanceof Error ? error.message : 'Could not update appearance.');
+      if (typeof window !== 'undefined') void pipBoyDialog.alert('', error instanceof Error ? error.message : 'Could not update appearance.');
     } finally {
       setSending(false);
     }
@@ -188,7 +189,7 @@ export default function MultiplayerCombatVisualizer({ visible, onClose }: Props)
         ...(target === 'portrait' ? { portraitAssetId: null } : { boardImageAssetId: null }),
       });
     } catch (error) {
-      if (typeof window !== 'undefined') window.alert(error instanceof Error ? error.message : 'Could not clear appearance.');
+      if (typeof window !== 'undefined') void pipBoyDialog.alert('', error instanceof Error ? error.message : 'Could not clear appearance.');
     } finally {
       setSending(false);
     }
@@ -202,7 +203,7 @@ export default function MultiplayerCombatVisualizer({ visible, onClose }: Props)
     try {
       await m?.submitAppearanceUpdate({ characterId: ownCharacterId, fo3Appearance: fo3Appearance ?? null });
     } catch (error) {
-      if (typeof window !== 'undefined') window.alert(error instanceof Error ? error.message : 'Could not update the 3D appearance.');
+      if (typeof window !== 'undefined') void pipBoyDialog.alert('', error instanceof Error ? error.message : 'Could not update the 3D appearance.');
     }
   };
 

@@ -73,9 +73,7 @@ export default function KarmaTracker({ character, onChange }: KarmaTrackerProps)
     const title = 'Are you sure?';
     const message = 'Delete this Karma history entry? The total will be recalculated from the remaining entries. This cannot be undone.';
     if (Platform.OS === 'web') {
-      if (localizedConfirm(title, message)) {
-        deleteEntry(entryId);
-      }
+      void localizedConfirm(title, message).then(confirmed => { if (confirmed) deleteEntry(entryId); });
       return;
     }
 

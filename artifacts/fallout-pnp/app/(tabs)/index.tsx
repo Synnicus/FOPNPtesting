@@ -1,3 +1,4 @@
+import { pipBoyDialog } from '@/data/pipBoyDialogService';
 import PlayerNameplate from '@/components/PlayerNameplate';
 import {
   AppState, FlatList, Modal, Platform, ScrollView, View, useWindowDimensions,
@@ -394,7 +395,7 @@ function describeCombatConditionStatMods(condition: ConditionDefinition): string
 }
 
 function notify(title: string, message?: string) {
-  if (Platform.OS === 'web') window.alert(message ? `${translateText(title, getActiveLocale())}\n\n${translateText(message, getActiveLocale())}` : translateText(title, getActiveLocale()));
+  if (Platform.OS === 'web') void pipBoyDialog.alert(translateText(title, getActiveLocale()), message ? translateText(message, getActiveLocale()) : undefined);
   else Alert.alert(title, message);
 }
 
@@ -3094,7 +3095,7 @@ export default function CombatScreen() {
     if (burstFollowup && followupUsedRef.current) { notify('Burst follow-up', 'These rounds have already been resolved against this target. Continue to the next target or finish the burst.'); return; }
     if (!attackRollReady) { notify('Confirm Attack First', 'Confirm the attack to spend AP and ammunition before rolling.'); return; }
     if (weaponBroken) {
-      if (Platform.OS === 'web') { alert('Weapon jammed/broken! Repair before firing.'); }
+      if (Platform.OS === 'web') { void pipBoyDialog.alert('', 'Weapon jammed/broken! Repair before firing.'); }
       else Alert.alert('Weapon Broken', 'This weapon is jammed/broken and cannot fire until repaired.');
       return;
     }
@@ -3961,7 +3962,7 @@ export default function CombatScreen() {
     );
     setShowReloadPicker(false);
     if (cur >= mag) {
-      if (Platform.OS === 'web') alert(`${w.name} is already fully loaded (${cur}/${mag}).`);
+      if (Platform.OS === 'web') void pipBoyDialog.alert('', `${w.name} is already fully loaded (${cur}/${mag}).`);
       else Alert.alert('Magazine Full', `${w.name} is already fully loaded (${cur}/${mag}).`);
       return;
     }
@@ -3970,7 +3971,7 @@ export default function CombatScreen() {
       return;
     }
     if (!spendAP(actionActor.id, cost)) {
-      if (Platform.OS === 'web') alert(`Not enough AP (need ${cost}) to reload.`);
+      if (Platform.OS === 'web') void pipBoyDialog.alert('', `Not enough AP (need ${cost}) to reload.`);
       else Alert.alert('Not Enough AP', `Reload needs ${cost} AP; ${actionActor.name} has ${actionActor.currentAP}.`);
       return;
     }
@@ -4021,7 +4022,7 @@ export default function CombatScreen() {
     );
     if (!used) {
       if (attacker.currentAP < CHEM_AP_COST) {
-        if (Platform.OS === 'web') alert(`Not enough AP (need ${CHEM_AP_COST}) to take a chem.`);
+        if (Platform.OS === 'web') void pipBoyDialog.alert('', `Not enough AP (need ${CHEM_AP_COST}) to take a chem.`);
         else Alert.alert('Not Enough AP', `Taking a chem needs ${CHEM_AP_COST} AP; ${attacker.name} has ${attacker.currentAP}.`);
       } else {
         notify('Nothing available.', 'No carried item remains.');
@@ -4152,7 +4153,7 @@ export default function CombatScreen() {
     if (automaticInventoryTrackingEnabled && newAmmoId
       && getInventoryItemQuantity(ammoOwner.inventoryItems, 'ammo', newAmmoId) <= 0) {
       const message = 'This ammunition is no longer in the available inventory.';
-      if (Platform.OS === 'web') alert(message);
+      if (Platform.OS === 'web') void pipBoyDialog.alert('', message);
       else Alert.alert('Ammo Not Available', message);
       return;
     }
@@ -4160,7 +4161,7 @@ export default function CombatScreen() {
     const effectiveAmmoChangeCost = apCostOverride ?? AP_COSTS.EQUIP_WEAPON;
     const apActor = attackActor ?? attacker;
     if (shouldCharge && !spendAP(apActor.id, effectiveAmmoChangeCost)) {
-      if (Platform.OS === 'web') alert(`Not enough AP (need ${effectiveAmmoChangeCost}) to change ammunition.`);
+      if (Platform.OS === 'web') void pipBoyDialog.alert('', `Not enough AP (need ${effectiveAmmoChangeCost}) to change ammunition.`);
       else Alert.alert(
         'Not Enough AP',
         `Changing ammunition needs ${effectiveAmmoChangeCost} AP; ${apActor.name} has ${apActor.currentAP}.`,
@@ -4197,7 +4198,7 @@ export default function CombatScreen() {
     if (!attacker) return;
     if (!free) {
       if (!spendAP(attacker.id, AP_COSTS.EQUIP_WEAPON)) {
-        if (Platform.OS === 'web') alert(`Not enough AP (need ${AP_COSTS.EQUIP_WEAPON}) to switch weapons.`);
+        if (Platform.OS === 'web') void pipBoyDialog.alert('', `Not enough AP (need ${AP_COSTS.EQUIP_WEAPON}) to switch weapons.`);
         else Alert.alert('Not Enough AP', `Switching weapons needs ${AP_COSTS.EQUIP_WEAPON} AP; ${attacker.name} has ${attacker.currentAP}.`);
         return;
       }
@@ -4233,7 +4234,7 @@ export default function CombatScreen() {
   // either hand (prevents a 1H weapon occupying both hand slots).
     if (weaponId === L || weaponId === R) {
       if (!free && !spendAP(attacker.id, AP_COSTS.EQUIP_WEAPON)) {
-        if (Platform.OS === 'web') alert(`Not enough AP (need ${AP_COSTS.EQUIP_WEAPON}) to switch weapons.`);
+        if (Platform.OS === 'web') void pipBoyDialog.alert('', `Not enough AP (need ${AP_COSTS.EQUIP_WEAPON}) to switch weapons.`);
         else Alert.alert('Not Enough AP', `Switching weapons needs ${AP_COSTS.EQUIP_WEAPON} AP; ${attacker.name} has ${attacker.currentAP}.`);
         return;
       }
@@ -4272,7 +4273,7 @@ export default function CombatScreen() {
     if (!attacker) return;
     const ok = spendAP(attacker.id, cost);
     if (!ok) {
-      if (Platform.OS === 'web') alert(`Not enough AP (need ${cost}).`);
+      if (Platform.OS === 'web') void pipBoyDialog.alert('', `Not enough AP (need ${cost}).`);
       else Alert.alert('Not Enough AP', `This action needs ${cost} AP; ${attacker.name} has ${attacker.currentAP}.`);
       return;
     }
@@ -4307,7 +4308,7 @@ export default function CombatScreen() {
     if (!attacker) return;
     const ok = spendAP(attacker.id, cost);
     if (!ok) {
-      if (Platform.OS === 'web') alert(`Not enough AP (need ${cost}) for ${label}.`);
+      if (Platform.OS === 'web') void pipBoyDialog.alert('', `Not enough AP (need ${cost}) for ${label}.`);
       else Alert.alert('Not Enough AP', `${label} needs ${cost} AP; ${attacker.name} has ${attacker.currentAP}.`);
       return;
     }
@@ -4432,7 +4433,7 @@ export default function CombatScreen() {
       Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Light);
     };
     if (Platform.OS === 'web') {
-      if (localizedConfirm(message)) cancel();
+      void localizedConfirm(message).then(confirmed => { if (confirmed) cancel(); });
     } else {
       Alert.alert('Cancel Pending Skill?', message, [
         { text: 'Keep Action', style: 'cancel' },
@@ -5779,7 +5780,7 @@ export default function CombatScreen() {
                               const remove = () => removeAreaEffect(entryChar.id, effect.id);
                               const message = 'Confirm the acid was washed off with water or chemicals the GM ruled appropriate.';
                               if (Platform.OS === 'web') {
-                                if (localizedConfirm(message)) remove();
+                                void localizedConfirm(message).then(confirmed => { if (confirmed) remove(); });
                               } else {
                                 Alert.alert('GM: Acid Removed?', message, [{ text: 'Cancel', style: 'cancel' }, { text: 'Confirm Removed', onPress: remove }]);
                               }
@@ -9273,7 +9274,7 @@ function CombatSkillModal({ visible, actor, target, effectiveSkills, customTools
     const message = `${generalLabel} needs ${requestedAP} AP, but ${actor.name} has ${actor.currentAP}. Spend all remaining AP? Only equipped-armor AC applies until their next turn.`;
     const confirm = () => onResolve({ ...request, spendAllRemaining: true });
     if (Platform.OS === 'web') {
-      if (localizedConfirm(message)) confirm();
+      void localizedConfirm(message).then(confirmed => { if (confirmed) confirm(); });
     } else {
       Alert.alert('Underfunded GM Skill', message, [
         { text: 'Cancel', style: 'cancel' },

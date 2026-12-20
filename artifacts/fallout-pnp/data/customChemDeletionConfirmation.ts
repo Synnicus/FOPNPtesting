@@ -15,7 +15,7 @@ interface RequestCustomChemDeletionConfirmationOptions {
   message: string;
   cancelLabel: string;
   confirmLabel: string;
-  confirmWeb: (title: string, message: string) => boolean;
+  confirmWeb: (title: string, message: string) => boolean | Promise<boolean>;
   showNativeAlert: (title: string, message: string, buttons: CustomChemDeletionAlertButton[]) => void;
   onConfirm: () => void;
 }
@@ -40,7 +40,9 @@ export function requestCustomChemDeletionConfirmation({
   onConfirm,
 }: RequestCustomChemDeletionConfirmationOptions): void {
   if (platform === 'web') {
-    if (confirmWeb(title, message)) onConfirm();
+    const answer = confirmWeb(title, message);
+    if (typeof answer === 'boolean') { if (answer) onConfirm(); }
+    else void answer.then(confirmed => { if (confirmed) onConfirm(); });
     return;
   }
 

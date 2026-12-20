@@ -1,3 +1,4 @@
+import { pipBoyDialog } from '@/data/pipBoyDialogService';
 import React, { useCallback, useEffect, useRef, useState } from 'react';
 import { router, useFocusEffect, useLocalSearchParams } from 'expo-router';
 import {
@@ -147,7 +148,7 @@ function measureNativeAudioDuration(uri: string): Promise<number> {
 
 function alertCombatWeaponSound(title: string, message: string) {
   if (Platform.OS === 'web' && typeof window !== 'undefined') {
-    window.alert(`${title}\n\n${message}`);
+    void pipBoyDialog.alert(title, message);
     return;
   }
   Alert.alert(title, message);
@@ -3378,7 +3379,7 @@ export default function EquipmentScreen({ testVehicleProfiles = [] }: {
   const confirmDelete = (name: string, onDelete: () => void) => {
     // React Native Web does not implement Alert.alert action buttons.
     if (Platform.OS === 'web') {
-      if (localizedConfirm(`Delete ${name}?`)) onDelete();
+      void localizedConfirm(`Delete ${name}?`).then(confirmed => { if (confirmed) onDelete(); });
       return;
     }
     Alert.alert('Delete', `Delete ${name}?`, [

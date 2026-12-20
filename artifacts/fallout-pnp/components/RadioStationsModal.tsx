@@ -148,7 +148,7 @@ export default function RadioStationsModal({ visible, onClose }: RadioStationsMo
       setMessage('');
     };
     if (Platform.OS === 'web') {
-      if (localizedConfirm('Remove this custom station?', 'This removes the station and its playlist data from this campaign. Audio files are not deleted.')) remove();
+      void localizedConfirm('Remove this custom station?', 'This removes the station and its playlist data from this campaign. Audio files are not deleted.').then(confirmed => { if (confirmed) remove(); });
       return;
     }
     LocalizedAlert.alert(

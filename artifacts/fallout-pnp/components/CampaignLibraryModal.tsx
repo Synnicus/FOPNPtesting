@@ -1,3 +1,4 @@
+import { pipBoyDialog } from '@/data/pipBoyDialogService';
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import {
   ActivityIndicator,
@@ -140,7 +141,7 @@ async function collectPortraitAssets(
 const yieldToUi = () => new Promise<void>(resolve => setTimeout(resolve, 0));
 
 function confirmCampaignReplacement(title: string, message: string): Promise<boolean> {
-  if (Platform.OS === 'web') return Promise.resolve(window.confirm(`${title}\n\n${message}`));
+  if (Platform.OS === 'web') return pipBoyDialog.confirm(title, message);
   return new Promise(resolve => {
     let settled = false;
     const settle = (confirmed: boolean) => {
@@ -556,7 +557,7 @@ export default function CampaignLibraryModal({
     const title = 'Overwrite saved campaign?';
     const message = 'Replace this library entry with the current campaign? Its previous contents will be replaced. Its name and description will be kept.';
     if (Platform.OS === 'web') {
-      if (localizedConfirm(title, message)) void overwrite();
+      void localizedConfirm(title, message).then(confirmed => { if (confirmed) void overwrite(); });
     } else {
       LocalizedAlert.alert(title, message, [
         { text: 'Cancel', style: 'cancel' },
@@ -653,7 +654,7 @@ export default function CampaignLibraryModal({
     const title = 'Are you sure?';
     const message = 'Delete this saved campaign from this device? This cannot be undone.';
     if (Platform.OS === 'web') {
-      if (window.confirm(`${title}\n\n${message}`)) void remove();
+      void pipBoyDialog.confirm(title, message, { destructive: true }).then(confirmed => { if (confirmed) void remove(); });
     } else {
       LocalizedAlert.alert(title, message, [
         { text: 'Cancel', style: 'cancel' },

@@ -39,10 +39,6 @@ type ToolTab = 'home' | 'loot' | 'encounters' | 'maps';
 const id = () => `${Date.now()}-${Math.random().toString(36).slice(2, 8)}`;
 
 function confirmDestructive(title: string, message: string, onConfirm: () => void) {
-  if (Platform.OS === 'web' && typeof window !== 'undefined') {
-    if (window.confirm(`${translateText(title)}\n\n${translateText(message)}`)) onConfirm();
-    return;
-  }
   Alert.alert(title, message, [
     { text: 'CANCEL', style: 'cancel' },
     { text: 'DELETE', style: 'destructive', onPress: onConfirm },
@@ -168,11 +164,7 @@ export default function CampaignToolsPanel({
   };
 
   const showMapImportError = (message: string) => {
-    if (Platform.OS === 'web' && typeof window !== 'undefined') {
-      window.alert(`${translateText('Map import failed')}\n\n${translateText(message)}`);
-    } else {
-      Alert.alert(translateText('Map import failed'), translateText(message));
-    }
+    Alert.alert(translateText('Map import failed'), translateText(message));
   };
 
   const addImportedMap = (importedMap: CampaignMap) => {
@@ -339,11 +331,7 @@ export default function CampaignToolsPanel({
       }
     } catch (error) {
       const message = error instanceof Error ? error.message : 'The map PNG could not be saved.';
-      if (Platform.OS === 'web' && typeof window !== 'undefined') {
-        window.alert(message);
-      } else {
-        Alert.alert('Map export failed', message);
-      }
+      Alert.alert('Map export failed', message);
     } finally {
       setPngExportMap(null);
     }
@@ -1067,8 +1055,7 @@ export default function CampaignToolsPanel({
         colors={{ background: colors.background, foreground: colors.foreground, primary: colors.primary }}
         onPngReady={downloadMapPng}
         onError={message => {
-          if (Platform.OS === 'web' && typeof window !== 'undefined') window.alert(message);
-          else Alert.alert('Map export failed', message);
+          Alert.alert('Map export failed', message);
           setPngExportMap(null);
         }}
       />

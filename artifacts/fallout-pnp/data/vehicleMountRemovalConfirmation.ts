@@ -15,7 +15,7 @@ export function requestVehicleWeaponSlotRemovalConfirmation({
   platform: 'web' | 'native';
   slot: { id: string; name: string; weaponId?: string; quantity: number };
   weaponName?: string;
-  confirmWeb: (title: string, message: string) => boolean;
+  confirmWeb: (title: string, message: string) => boolean | Promise<boolean>;
   showNativeAlert: (title: string, message: string, buttons: VehicleMountRemovalButton[]) => void;
   onConfirm: () => void;
 }) {
@@ -30,7 +30,9 @@ export function requestVehicleWeaponSlotRemovalConfirmation({
   const confirm = () => onConfirm();
 
   if (platform === 'web') {
-    if (confirmWeb('Remove weapon mount?', message)) confirm();
+    const answer = confirmWeb('Remove weapon mount?', message);
+    if (typeof answer === 'boolean') { if (answer) confirm(); }
+    else void answer.then(confirmed => { if (confirmed) confirm(); });
     return;
   }
 

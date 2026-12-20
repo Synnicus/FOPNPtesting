@@ -1,3 +1,4 @@
+import { pipBoyDialog } from '@/data/pipBoyDialogService';
 import React, { useEffect, useState } from 'react';
 import { Modal, Platform, ScrollView, View } from 'react-native';
 import { Feather } from '@expo/vector-icons';
@@ -643,7 +644,7 @@ export default function CustomRulesPanel({
     const characterList = owners.map(character => character.name).join(', ');
     const message = `${owners.length} character${owners.length === 1 ? '' : 's'} (${characterList}) currently own ${perk.name}. Deleting the definition removes it from future selection and stops its ongoing effects. Existing ranks and recorded one-time grants stay on those characters, and can still be refunded later. Continue?`;
     if (Platform.OS === 'web' && typeof window !== 'undefined') {
-      if (window.confirm(`${translateText('Delete custom perk?')}\n\n${translateText(message)}`)) removeDefinition();
+      void pipBoyDialog.confirm(translateText('Delete custom perk?'), translateText(message), { destructive: true }).then(confirmed => { if (confirmed) removeDefinition(); });
       return;
     }
     Alert.alert('Delete custom perk?', message, [
@@ -676,7 +677,7 @@ export default function CustomRulesPanel({
     const message = `Permanently delete ${status.name}? This cannot be undone.`;
     const deleteStatus = () => saveCampaignStatuses(campaignStatuses.filter(item => item.id !== status.id));
     if (Platform.OS === 'web' && typeof window !== 'undefined') {
-      if (window.confirm(`${translateText('Delete campaign status?')}\n\n${translateText(message)}`)) deleteStatus();
+      void pipBoyDialog.confirm(translateText('Delete campaign status?'), translateText(message), { destructive: true }).then(confirmed => { if (confirmed) deleteStatus(); });
       return;
     }
     Alert.alert('Delete campaign status?', message, [
@@ -723,7 +724,7 @@ export default function CustomRulesPanel({
 
     const message = `Retiring "${tag.label}" hides it from new selections. Existing references will remain unchanged.\n\nCurrent references:\nWeapons: ${usage.weapons}\nArmor: ${usage.armor}\nMods: ${usage.weaponMods}\nPerk conditions: ${usage.perkConditions}\n\nContinue?`;
     if (Platform.OS === 'web' && typeof window !== 'undefined') {
-      if (window.confirm(`${translateText('Retire campaign equipment tag?')}\n\n${translateText(message)}`)) retire();
+      void pipBoyDialog.confirm(translateText('Retire campaign equipment tag?'), translateText(message), { destructive: true }).then(confirmed => { if (confirmed) retire(); });
       return;
     }
     Alert.alert('Retire campaign equipment tag?', message, [

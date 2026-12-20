@@ -1,3 +1,4 @@
+import { pipBoyDialog } from '@/data/pipBoyDialogService';
 import React, { useState } from 'react';
 import { router } from 'expo-router';
 import {
@@ -261,7 +262,7 @@ function createPortraitImportSession(): {
 const yieldToUi = () => new Promise<void>(resolve => setTimeout(resolve, 0));
 
 function confirmCampaignReplacement(title: string, message: string): Promise<boolean> {
-  if (Platform.OS === 'web') return Promise.resolve(window.confirm(`${title}\n\n${message}`));
+  if (Platform.OS === 'web') return pipBoyDialog.confirm(title, message, { destructive: true, confirmLabel: 'Replace Campaign' });
   return new Promise(resolve => {
     let settled = false;
     const settle = (confirmed: boolean) => {
@@ -976,7 +977,7 @@ export default function CampaignScreen() {
       else showStatus('error', result.message);
     };
     if (Platform.OS === 'web') {
-      if (confirm('Clear all campaign data? This cannot be undone.')) doReset();
+      void pipBoyDialog.confirm('Clear Campaign', 'Clear all campaign data? This cannot be undone.', { destructive: true, confirmLabel: 'Clear All' }).then(confirmed => { if (confirmed) void doReset(); });
     } else {
       Alert.alert('Clear Campaign', 'This will remove all characters and custom equipment. Continue?', [
         { text: 'Cancel', style: 'cancel' },

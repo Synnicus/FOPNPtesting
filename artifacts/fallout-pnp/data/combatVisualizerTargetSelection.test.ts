@@ -75,7 +75,7 @@ test('out-of-turn target selection warns without changing initiative or remainin
   assert.match(turnOrderGuard, /initiativeOrderActive \|\| activeId === characterId \|\| outOfTurnApprovedId === characterId/);
   assert.match(turnOrderGuard, /Acting with \{0\} while \{1\} has the active turn/);
   assert.match(turnOrderGuard, /Initiative will not change, and \{1\} will keep their remaining AP/);
-  assert.match(turnOrderGuard, /window\.confirm/);
+  assert.match(turnOrderGuard, /pipBoyDialog\.confirm/);
   assert.match(turnOrderGuard, /LocalizedAlert\.alert/);
   assert.match(modalSource, /const requestTargetSelection =[\s\S]*?withTurnOrderWarning\(characterId, \(\) => beginDefenderSelection\(characterId\)\)/);
 });

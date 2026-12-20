@@ -1,3 +1,4 @@
+import { pipBoyDialog } from '@/data/pipBoyDialogService';
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { Modal, Platform, ScrollView, View, useWindowDimensions } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
@@ -795,7 +796,7 @@ function LocalCombatVisualizerModal(p: CombatVisualizerModalProps) {
     const title = 'Clear combat log?';
     const message = 'This removes all recorded combat log entries from the current campaign.';
     if (Platform.OS === 'web') {
-      if (localizedConfirm(title, message)) clear();
+      void localizedConfirm(title, message).then(confirmed => { if (confirmed) clear(); });
       return;
     }
     LocalizedAlert.alert(title, message, [
@@ -837,7 +838,7 @@ function LocalCombatVisualizerModal(p: CombatVisualizerModalProps) {
       proceed();
     };
     if (Platform.OS === 'web') {
-      if (typeof window !== 'undefined' && window.confirm(`${tr('Interrupt turn order?')}\n\n${message}`)) accept();
+      void pipBoyDialog.confirm(tr('Interrupt turn order?'), message).then(confirmed => { if (confirmed) accept(); });
     } else {
       LocalizedAlert.alert(tr('Interrupt turn order?'), message, [
         { text: tr('CANCEL'), style: 'cancel' },
@@ -1425,7 +1426,7 @@ function LocalCombatVisualizerModal(p: CombatVisualizerModalProps) {
     );
     const proceed = () => stagePlacement(character);
     if (Platform.OS === 'web') {
-      if (localizedConfirm(title, message)) proceed();
+      void localizedConfirm(title, message).then(confirmed => { if (confirmed) proceed(); });
       return;
     }
     LocalizedAlert.alert(title, message, [

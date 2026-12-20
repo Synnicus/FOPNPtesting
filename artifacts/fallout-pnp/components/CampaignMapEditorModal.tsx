@@ -325,14 +325,6 @@ export default function CampaignMapEditorModal({
       if (saveMap()) onClose();
     };
     const discardAndClose = () => onClose();
-    if (Platform.OS === 'web' && typeof window !== 'undefined') {
-      if (window.confirm(`${translateText('Unsaved map changes')}\n\n${translateText('Save changes before leaving this map?')}`)) {
-        saveAndClose();
-      } else {
-        discardAndClose();
-      }
-      return;
-    }
     Alert.alert('Unsaved map changes', 'Save changes before leaving this map?', [
       { text: 'Continue editing', style: 'cancel' },
       { text: 'Discard changes', style: 'destructive', onPress: discardAndClose },
@@ -418,14 +410,6 @@ export default function CampaignMapEditorModal({
 
   const removeLocation = () => {
     if (!selectedLocation) return;
-    if (Platform.OS === 'web' && typeof window !== 'undefined') {
-      if (window.confirm(`${translateText('Remove location?')}\n\n${translateText('This location marker will be removed from the map.')}`)) {
-        updateDraft({ locations: draft.locations.filter(location => location.id !== selectedLocation.id) });
-        setSelectedLocationId(null);
-        setPendingLocation(null);
-      }
-      return;
-    }
     Alert.alert('Remove location?', 'This location marker will be removed from the map.', [
       { text: 'CANCEL', style: 'cancel' },
       {

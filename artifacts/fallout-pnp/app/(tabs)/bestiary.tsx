@@ -1019,7 +1019,7 @@ export default function BestiaryScreen() {
     destructive = false,
   ) => {
     if (Platform.OS === 'web') {
-      if (localizedConfirm(title, message)) onConfirm();
+      void localizedConfirm(title, message).then(confirmed => { if (confirmed) onConfirm(); });
       return;
     }
     Alert.alert(title, message, [

@@ -345,7 +345,7 @@ test('campaign tag managers share one campaign-page entry and retain stable tag 
   assert.match(modPanelSource, /const retireCampaignRuleTag = \(tag: CampaignRuleTag\)/);
   assert.match(modPanelSource, /if \(!usage\.weapons && !usage\.armor && !usage\.weaponMods && !usage\.perkConditions\)/);
   assert.match(modPanelSource, /Weapons: \$\{usage\.weapons\}\\nArmor: \$\{usage\.armor\}\\nMods: \$\{usage\.weaponMods\}\\nPerk conditions: \$\{usage\.perkConditions\}/);
-  assert.match(modPanelSource, /window\.confirm\(`\$\{translateText\('Retire campaign equipment tag\?'\)/);
+  assert.match(modPanelSource, /pipBoyDialog\.confirm\(translateText\('Retire campaign equipment tag\?'\)/);
   assert.match(modPanelSource, /\{ text: 'CANCEL', style: 'cancel' \}/);
   assert.match(modPanelSource, /: retireCampaignRuleTag\(tag\)/);
   assert.match(modPanelSource, /tag\.retired \? 'RESTORE' : 'RETIRE'/);

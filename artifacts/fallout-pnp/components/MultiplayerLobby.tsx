@@ -1,3 +1,4 @@
+import { pipBoyDialog } from '@/data/pipBoyDialogService';
 import React, { useEffect, useMemo, useRef, useState } from 'react';
 import { Image, Modal, Platform, ScrollView, Switch, View } from 'react-native';
 import { KeyboardAvoidingView } from 'react-native-keyboard-controller';
@@ -162,10 +163,10 @@ export default function MultiplayerLobby() {
         await navigator.clipboard.writeText(text);
         setNotice('Copied to clipboard.');
       } else {
-        window.prompt('Copy this session invite', text);
+        await pipBoyDialog.prompt('Copy this session invite', undefined, text, { confirmLabel: 'DONE' });
       }
     } catch {
-      window.prompt('Copy this session invite', text);
+      await pipBoyDialog.prompt('Copy this session invite', undefined, text, { confirmLabel: 'DONE' });
     }
   };
 

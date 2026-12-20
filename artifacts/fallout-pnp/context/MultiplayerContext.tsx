@@ -1,3 +1,4 @@
+import { pipBoyDialog } from '@/data/pipBoyDialogService';
 import React, { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState } from 'react';
 import { buildReplica, isReplicaData, type PlayerStatePatch } from '@/data/replicaState';
 import { chunkReplicaData, isReplicaTransferChunk, MAX_REPLICA_TRANSFER_CHARS, ReplicaTransferAssembler, replicaJsonUtf8Size } from '@/data/replicaTransfer';
@@ -2069,7 +2070,7 @@ export function MultiplayerProvider({ children }: { children: React.ReactNode })
       const now = Date.now();
       if (now - lastAlert < 1500) return;
       lastAlert = now;
-      if (typeof window !== 'undefined' && typeof window.alert === 'function') window.alert(message);
+      if (typeof window !== 'undefined' && typeof window.alert === 'function') void pipBoyDialog.alert('', message);
     });
     return () => {
       setPlayerPermissionDeniedHandler(null);

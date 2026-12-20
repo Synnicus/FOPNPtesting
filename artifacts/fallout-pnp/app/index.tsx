@@ -1,3 +1,4 @@
+import { pipBoyDialog } from '@/data/pipBoyDialogService';
 import { Asset } from 'expo-asset';
 import React, { useCallback, useRef, useState } from 'react';
 import { Image, Modal, Platform, ScrollView, View, useWindowDimensions } from 'react-native';
@@ -371,7 +372,7 @@ export default function MainMenuScreen() {
       router.push('/(tabs)');
       completeAction('campaign-ready');
     } else {
-      if (Platform.OS === 'web') window.alert(result.message);
+      if (Platform.OS === 'web') void pipBoyDialog.alert('', result.message);
       else LocalizedAlert.alert('Could not start a new campaign', result.message);
     }
   };

@@ -1,3 +1,4 @@
+import { pipBoyDialog } from '@/data/pipBoyDialogService';
 import PlayerNameplate from '@/components/PlayerNameplate';
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import {
@@ -4257,7 +4258,7 @@ export default function CharactersScreen() {
       setEditingChar(null);
       setPlayerCreatingCharacter(false);
     } catch (cause) {
-      if (typeof window !== 'undefined') window.alert(cause instanceof Error ? cause.message : 'Could not send your sheet edits.');
+      if (typeof window !== 'undefined') void pipBoyDialog.alert('', cause instanceof Error ? cause.message : 'Could not send your sheet edits.');
     }
   };
 

@@ -20,7 +20,7 @@ export function confirmLargeJsonFile(
   const message = `This file is approximately ${sizeMiB} MiB. Larger files can take longer to ${actionDescription}. Continue?`;
 
   if (Platform.OS === 'web') {
-    return Promise.resolve(localizedConfirm(title, message));
+    return localizedConfirm(title, message);
   }
 
   return new Promise(resolve => {
