@@ -34,7 +34,7 @@ const colors = {
   dark: {
     text: '#f0e8d8',
     tint: '#c8941a',
-    background: '#0a0908',
+    background: '#170E02',
     foreground: '#f0e8d8',
     card: '#141210',
     cardForeground: '#f0e8d8',
@@ -88,7 +88,7 @@ const colors = {
     dark: {
       text: '#d8e8c2',
       tint: '#a8d475',
-      background: '#07100a',
+      background: '#041404',
       foreground: '#d8e8c2',
       card: '#0e1b11',
       cardForeground: '#d8e8c2',

@@ -11,18 +11,23 @@
     "splash": {
       "image": "./assets/images/icon.png",
       "resizeMode": "contain",
-      "backgroundColor": "#0a0908"
+      "backgroundColor": "#170E02"
     },
     "ios": {
       "supportsTablet": false,
-      "bundleIdentifier": "com.pnpcalculator.app"
+      "bundleIdentifier": "com.pnpcalculator.app",
+      "userInterfaceStyle": "dark",
+      "backgroundColor": "#170E02"
     },
     "android": {
-      "package": "com.pnpcalculator.app"
+      "package": "com.pnpcalculator.app",
+      "userInterfaceStyle": "dark",
+      "backgroundColor": "#170E02"
     },
     "web": {
       "favicon": "./assets/images/icon.png",
-      "output": "static"
+      "output": "static",
+      "backgroundColor": "#170E02"
     },
     "plugins": [
       "expo-router",
@@ -33,6 +38,7 @@
     "experiments": {
       "typedRoutes": true,
       "reactCompiler": true
-    }
+    },
+    "backgroundColor": "#170E02"
   }
 }

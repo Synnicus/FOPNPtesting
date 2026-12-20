@@ -14,6 +14,8 @@ import {
   useFonts,
 } from '@expo-google-fonts/inter';
 import { Stack } from 'expo-router';
+import { ThemeProvider, DarkTheme } from '@react-navigation/native';
+import { useColors } from '@/hooks/useColors';
 import * as SplashScreen from 'expo-splash-screen';
 import { AppProvider } from '@/context/AppContext';
 import { LocalizationProvider } from '@/context/LocalizationContext';
@@ -34,10 +36,26 @@ if (Platform.OS !== 'web') SplashScreen.preventAutoHideAsync();
 const queryClient = new QueryClient();
 
 function RootLayoutNav() {
+  const colors = useColors();
+  useEffect(() => {
+    if (Platform.OS !== 'web' || typeof document === 'undefined') return;
+    const bg = colors.background;
+    for (const el of [document.documentElement, document.body, document.getElementById('root')]) {
+      if (!el) continue;
+      el.style.backgroundColor = bg;
+      el.style.colorScheme = 'dark';
+    }
+    document.querySelector('meta[name="theme-color"]')?.setAttribute('content', bg);
+  }, [colors.background]);
+  const navTheme = {
+    ...DarkTheme,
+    colors: { ...DarkTheme.colors, background: colors.background, card: colors.card, border: colors.border, primary: colors.primary, text: colors.foreground },
+  };
   return (
-    <View style={{ flex: 1 }}>
+    <ThemeProvider value={navTheme}>
+    <View style={{ flex: 1, backgroundColor: colors.background }}>
       <CampaignSaveWarning />
-      <Stack screenOptions={{ headerBackTitle: 'Back' }}>
+      <Stack screenOptions={{ headerBackTitle: 'Back', contentStyle: { backgroundColor: colors.background } }}>
         <Stack.Screen name="index" options={{ headerShown: false }} />
         <Stack.Screen name="main-menu" options={{ headerShown: false }} />
         <Stack.Screen name="(tabs)" options={{ headerShown: false }} />
@@ -64,6 +82,7 @@ function RootLayoutNav() {
       </Stack>
       <AppTourOverlay />
     </View>
+    </ThemeProvider>
   );
 }
 
@@ -105,8 +124,8 @@ export default function RootLayout() {
   // created only in the browser instead of failing the initial render.
   if (!webMounted) {
     return (
-      <View style={{ flex: 1, alignItems: 'center', justifyContent: 'center', backgroundColor: '#111318' }}>
-        <Text style={{ color: '#c5c9d2', fontSize: 14 }}>Starting Fallout PnP…</Text>
+      <View style={{ flex: 1, alignItems: 'center', justifyContent: 'center', backgroundColor: '#170E02' }}>
+        <Text style={{ color: '#c8941a', fontSize: 14 }}>Starting Fallout PnP…</Text>
       </View>
     );
   }
@@ -121,7 +140,7 @@ export default function RootLayout() {
                 <LocalizationProvider>
                   <AppTourProvider>
                     <ErrorBoundary>
-                      <GestureHandlerRootView style={{ flex: 1 }}>
+                      <GestureHandlerRootView style={{ flex: 1, backgroundColor: '#170E02' }}>
                         <KeyboardProvider>
                           <PipBoyDialogProvider>
                             <RootLayoutNav />
