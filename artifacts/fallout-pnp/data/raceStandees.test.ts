@@ -58,6 +58,11 @@ test('every built-in and custom race has a compact portrait standee asset', asyn
     'feralGhoul.png',
     'ncrTrooper.png',
     'veteranRaider.png',
+    'raiderScavenger.png',
+    'raiderWarlord.png',
+    'tribalWarrior.png',
+    'brotherhoodPaladin.png',
+    'enclaveSoldier.png',
   ].sort();
   assert.deepEqual(files, expectedFiles);
 
@@ -80,6 +85,11 @@ test('3D fallback standees use transparent cutouts and preserve original 2D art'
     ['ghoul', 'feralGhoul', ['race-feral-ghoul']],
     ['human', 'ncrTrooper', ['race-ncr-trooper']],
     ['human', 'veteranRaider', ['race-veteran-raider']],
+    ['human', 'raiderScavenger', ['race-raider-scavenger']],
+    ['human', 'raiderWarlord', ['race-raider-warlord']],
+    ['human', 'tribalWarrior', ['race-tribal-warrior']],
+    ['human', 'brotherhoodPaladin', ['race-brotherhood-paladin']],
+    ['human', 'enclaveSoldier', ['race-enclave-soldier']],
     ['floater', 'floater', []],
     ['ghoul', 'ghoul', []],
     ['halfMutant', 'halfMutant', []],
@@ -128,6 +138,11 @@ test('every race has a square portrait crop for tokens and crew badges', async (
     'feralGhoulToken.png',
     'ncrTrooper.png',
     'veteranRaider.png',
+    'raiderScavenger.png',
+    'raiderWarlord.png',
+    'tribalWarrior.png',
+    'brotherhoodPaladin.png',
+    'enclaveSoldier.png',
   ].sort();
   assert.deepEqual(files, expectedFiles);
 
@@ -147,6 +162,11 @@ test('every race has a compact negative standee for character-card backgrounds',
     'feralGhoul.png',
     'ncrTrooper.png',
     'veteranRaider.png',
+    'raiderScavenger.png',
+    'raiderWarlord.png',
+    'tribalWarrior.png',
+    'brotherhoodPaladin.png',
+    'enclaveSoldier.png',
   ].sort();
   assert.deepEqual(files, expectedFiles);
 

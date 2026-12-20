@@ -116,6 +116,21 @@ const NCR_TROOPER_CARD_BACKGROUND = require('../assets/images/race-card-backgrou
 const VETERAN_RAIDER_STANDEE = require('../assets/images/race-standees/veteranRaider.png');
 const VETERAN_RAIDER_PORTRAIT = require('../assets/images/race-portraits/veteranRaider.png');
 const VETERAN_RAIDER_CARD_BACKGROUND = require('../assets/images/race-card-backgrounds/veteranRaider.png');
+const RAIDER_SCAVENGER_STANDEE = require('../assets/images/race-standees/raiderScavenger.png');
+const RAIDER_SCAVENGER_PORTRAIT = require('../assets/images/race-portraits/raiderScavenger.png');
+const RAIDER_SCAVENGER_CARD_BACKGROUND = require('../assets/images/race-card-backgrounds/raiderScavenger.png');
+const RAIDER_WARLORD_STANDEE = require('../assets/images/race-standees/raiderWarlord.png');
+const RAIDER_WARLORD_PORTRAIT = require('../assets/images/race-portraits/raiderWarlord.png');
+const RAIDER_WARLORD_CARD_BACKGROUND = require('../assets/images/race-card-backgrounds/raiderWarlord.png');
+const TRIBAL_WARRIOR_STANDEE = require('../assets/images/race-standees/tribalWarrior.png');
+const TRIBAL_WARRIOR_PORTRAIT = require('../assets/images/race-portraits/tribalWarrior.png');
+const TRIBAL_WARRIOR_CARD_BACKGROUND = require('../assets/images/race-card-backgrounds/tribalWarrior.png');
+const BROTHERHOOD_PALADIN_STANDEE = require('../assets/images/race-standees/brotherhoodPaladin.png');
+const BROTHERHOOD_PALADIN_PORTRAIT = require('../assets/images/race-portraits/brotherhoodPaladin.png');
+const BROTHERHOOD_PALADIN_CARD_BACKGROUND = require('../assets/images/race-card-backgrounds/brotherhoodPaladin.png');
+const ENCLAVE_SOLDIER_STANDEE = require('../assets/images/race-standees/enclaveSoldier.png');
+const ENCLAVE_SOLDIER_PORTRAIT = require('../assets/images/race-portraits/enclaveSoldier.png');
+const ENCLAVE_SOLDIER_CARD_BACKGROUND = require('../assets/images/race-card-backgrounds/enclaveSoldier.png');
 const DEATHCLAW_TOKEN_PORTRAIT = require('../assets/images/race-portraits/deathclawToken.png');
 const FERAL_GHOUL_TOKEN_PORTRAIT = require('../assets/images/race-portraits/feralGhoulToken.png');
 const THREE_D_WHITE_BACKGROUND_CUTOUTS = new Map<number, number>([
@@ -127,6 +142,11 @@ const THREE_D_WHITE_BACKGROUND_CUTOUTS = new Map<number, number>([
   [FERAL_GHOUL_STANDEE, require('../assets/images/race-standees-3d/feralGhoul.png')],
   [NCR_TROOPER_STANDEE, require('../assets/images/race-standees-3d/ncrTrooper.png')],
   [VETERAN_RAIDER_STANDEE, require('../assets/images/race-standees-3d/veteranRaider.png')],
+  [RAIDER_SCAVENGER_STANDEE, require('../assets/images/race-standees-3d/raiderScavenger.png')],
+  [RAIDER_WARLORD_STANDEE, require('../assets/images/race-standees-3d/raiderWarlord.png')],
+  [TRIBAL_WARRIOR_STANDEE, require('../assets/images/race-standees-3d/tribalWarrior.png')],
+  [BROTHERHOOD_PALADIN_STANDEE, require('../assets/images/race-standees-3d/brotherhoodPaladin.png')],
+  [ENCLAVE_SOLDIER_STANDEE, require('../assets/images/race-standees-3d/enclaveSoldier.png')],
   [DEFAULT_RACE_STANDEES.floater, require('../assets/images/race-standees-3d/floater.png')],
   [DEFAULT_RACE_STANDEES.ghoul, require('../assets/images/race-standees-3d/ghoul.png')],
   [DEFAULT_RACE_STANDEES.halfMutant, require('../assets/images/race-standees-3d/halfMutant.png')],
@@ -146,6 +166,11 @@ const TOP_FOCUSED_RACE_PORTRAITS = new Set<number>([
   FERAL_GHOUL_PORTRAIT,
   NCR_TROOPER_PORTRAIT,
   VETERAN_RAIDER_PORTRAIT,
+  RAIDER_SCAVENGER_PORTRAIT,
+  RAIDER_WARLORD_PORTRAIT,
+  TRIBAL_WARRIOR_PORTRAIT,
+  BROTHERHOOD_PALADIN_PORTRAIT,
+  ENCLAVE_SOLDIER_PORTRAIT,
 ]);
 
 function resolveRaceArtwork(
@@ -183,7 +208,7 @@ export function defaultRaceStandee(race: RaceType | undefined, raceTagIds: reado
     raceTagIds,
     DEFAULT_RACE_STANDEES_BY_TAG,
     DEFAULT_RACE_STANDEES,
-    { 'race-feral-ghoul': FERAL_GHOUL_STANDEE, 'race-ncr-trooper': NCR_TROOPER_STANDEE, 'race-veteran-raider': VETERAN_RAIDER_STANDEE },
+    { 'race-feral-ghoul': FERAL_GHOUL_STANDEE, 'race-ncr-trooper': NCR_TROOPER_STANDEE, 'race-veteran-raider': VETERAN_RAIDER_STANDEE, 'race-raider-scavenger': RAIDER_SCAVENGER_STANDEE, 'race-raider-warlord': RAIDER_WARLORD_STANDEE, 'race-tribal-warrior': TRIBAL_WARRIOR_STANDEE, 'race-brotherhood-paladin': BROTHERHOOD_PALADIN_STANDEE, 'race-enclave-soldier': ENCLAVE_SOLDIER_STANDEE },
   );
 }
 
@@ -202,6 +227,7 @@ export function defaultRaceStandeeScaleMultiplier(
   if (hasCustomArtwork) return 1;
   const standee = defaultRaceStandee(race, raceTagIds);
   if (standee === DEFAULT_RACE_STANDEES.superMutant) return 1.3;
+  if (standee === RAIDER_WARLORD_STANDEE || standee === BROTHERHOOD_PALADIN_STANDEE || standee === ENCLAVE_SOLDIER_STANDEE) return 1.2;
   return standee === DEFAULT_RACE_STANDEES.deathclaw || standee === DEFAULT_RACE_STANDEES.centaur ? 2 : 1;
 }
 
@@ -212,7 +238,7 @@ export function defaultRacePortrait(race: RaceType | undefined, raceTagIds: read
     raceTagIds,
     DEFAULT_RACE_PORTRAITS_BY_TAG,
     DEFAULT_RACE_PORTRAITS,
-    { 'race-feral-ghoul': FERAL_GHOUL_PORTRAIT, 'race-ncr-trooper': NCR_TROOPER_PORTRAIT, 'race-veteran-raider': VETERAN_RAIDER_PORTRAIT },
+    { 'race-feral-ghoul': FERAL_GHOUL_PORTRAIT, 'race-ncr-trooper': NCR_TROOPER_PORTRAIT, 'race-veteran-raider': VETERAN_RAIDER_PORTRAIT, 'race-raider-scavenger': RAIDER_SCAVENGER_PORTRAIT, 'race-raider-warlord': RAIDER_WARLORD_PORTRAIT, 'race-tribal-warrior': TRIBAL_WARRIOR_PORTRAIT, 'race-brotherhood-paladin': BROTHERHOOD_PALADIN_PORTRAIT, 'race-enclave-soldier': ENCLAVE_SOLDIER_PORTRAIT },
   );
 }
 
@@ -236,6 +262,6 @@ export function defaultRaceCardBackground(race: RaceType | undefined, raceTagIds
     raceTagIds,
     DEFAULT_RACE_CARD_BACKGROUNDS_BY_TAG,
     DEFAULT_RACE_CARD_BACKGROUNDS,
-    { 'race-feral-ghoul': FERAL_GHOUL_CARD_BACKGROUND, 'race-ncr-trooper': NCR_TROOPER_CARD_BACKGROUND, 'race-veteran-raider': VETERAN_RAIDER_CARD_BACKGROUND },
+    { 'race-feral-ghoul': FERAL_GHOUL_CARD_BACKGROUND, 'race-ncr-trooper': NCR_TROOPER_CARD_BACKGROUND, 'race-veteran-raider': VETERAN_RAIDER_CARD_BACKGROUND, 'race-raider-scavenger': RAIDER_SCAVENGER_CARD_BACKGROUND, 'race-raider-warlord': RAIDER_WARLORD_CARD_BACKGROUND, 'race-tribal-warrior': TRIBAL_WARRIOR_CARD_BACKGROUND, 'race-brotherhood-paladin': BROTHERHOOD_PALADIN_CARD_BACKGROUND, 'race-enclave-soldier': ENCLAVE_SOLDIER_CARD_BACKGROUND },
   );
 }

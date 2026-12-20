@@ -221,6 +221,11 @@ export const RESTORED_BESTIARY: BestiaryTemplate[] = RESTORED_BESTIARY_ENTRIES.m
     ...(FERAL_GHOUL_TEMPLATE_IDS.has(template.id) ? ['race-feral-ghoul'] : []),
     ...(template.id === 'ncr_trooper' ? ['race-ncr-trooper'] : []),
     ...(template.id === 'raider_veteran' ? ['race-veteran-raider'] : []),
+    ...(template.id === 'raider_scavenger' ? ['race-raider-scavenger'] : []),
+    ...(template.id === 'raider_warlord' ? ['race-raider-warlord'] : []),
+    ...(template.id === 'tribal_warrior' ? ['race-tribal-warrior'] : []),
+    ...(template.id === 'brotherhood_paladin' ? ['race-brotherhood-paladin'] : []),
+    ...(template.id === 'enclave_soldier' ? ['race-enclave-soldier'] : []),
   ];
 
   return {
