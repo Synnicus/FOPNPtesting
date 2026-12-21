@@ -1,13 +1,17 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import * as THREE from 'three';
+import type { Character } from '../context/types.ts';
 import {
   applySwiftLearnerXp, applyTaggedBonus, calcBaseSkills, calcCarryWeight, calcHealingRate,
   calcMaxAP, calcMeleeDamageBonus, calcSequence, calcSkillPointsPerLevel, calcStrRequirementPenalty,
   computePerkDerivedBonuses, educatedSkillPointsPerLevel, levelForXP, xpForLevel,
 } from './derived.ts';
 import { applySkillPointOperation, canChangeSkillTag, rebaseSkillValue } from './skillAdvancement.ts';
-import { AP_COSTS, AP_COST_LIST } from './apCosts.ts';
+import { AP_COSTS, AP_COST_LIST, equipWeaponApCost } from './apCosts.ts';
+import { advanceCampaignClock, scheduleActiveEffect, scheduleRadAway, startInjuryRestRecovery, syncRadiationTimeEvents } from './campaignTime.ts';
+import { calculateSkillPointsPerLevel, calculateTotalSkillPointPool } from './effectiveRules.ts';
+import { createDefaultPlayerCharacter } from './playerCharacterEdit.ts';
 import { AMMO_TYPES, getAttackAmmoCost, spendLoadedAmmo } from './ammo.ts';
 import { applyProtection, BUILT_IN_ARMOR, computeCombinedProtection } from './armor.ts';
 import { ARMOR_MAX_HITS, adjustedArmor, armorConditionModifier, clampArmorHits, repairArmorHits, setArmorHits } from './armorCondition.ts';
@@ -32,6 +36,24 @@ import { resolveVehicleCrewAssignments } from './vehicles.ts';
 import { vehicleCombatActionPointOwner } from './vehiclePilots.ts';
 import { CRITICAL_HIT_TABLE, resolveVehicleCriticalHit } from './criticals.ts';
 import { CONDITION_IDS, setCharacterAddiction, computeConditionModifiers } from './conditions.ts';
+import {
+  applyEncounterPreset,
+  createEncounterPreset,
+  createEncounterPresetExport,
+  parseEncounterPresetImport,
+  type EncounterPresetCampaignState,
+} from './encounterPresets.ts';
+import {
+  createBuildingDefinition,
+  createTacticalBoard,
+  isObstacleLibrary,
+  isTacticalBoard,
+  isTacticalMapCollection,
+  makeBoardToken,
+  obstacleLibraryReferencesValidInCampaign,
+  type ObstacleLibrary,
+  type TacticalMap,
+} from './tacticalBoard.ts';
 import { CONSUMABLE_TEMPLATES, resolveCustomConsumableUse, progressCustomEffect, describeConsumableMechanics, isConsumableMechanics } from './customConsumableEffects.ts';
 import { isCustomConsumableRecord } from './consumables.ts';
 import {
@@ -333,11 +355,295 @@ test('overlapping chem effects sum, inactive effects are ignored, and stages pro
   }
 });
 
-test('targeted body shots add at least 1 AP while un-aimed and vehicle targets do not', () => {
-  assert.equal(targetedShotApCost(4, 4, true), 5, 'specific location raises legacy equal-cost profiles');
+test('targeted shots only use a higher printed AP cost and never add an undocumented surcharge', () => {
+  assert.equal(targetedShotApCost(4, 4, true), 4, 'equal printed costs stay equal');
   assert.equal(targetedShotApCost(4, 6, true), 6, 'profiled aimed cost remains higher');
-  assert.equal(targetedShotApCost(4, null, true), 5, 'missing profile uses the +1 AP rule');
+  assert.equal(targetedShotApCost(4, 3, true), 3, 'an explicit weapon cost may be lower than the single-shot cost');
+  assert.equal(targetedShotApCost(4, null, true), 4, 'missing profile falls back to single-shot AP');
   assert.equal(targetedShotApCost(4, 5, false), 4, 'no selected hit location uses single-shot AP');
+});
+
+test('campaign clock resolves timed effects at 1h, 6h, 12h, and 24h increments', () => {
+  for (const hours of [1, 6, 12, 24] as const) {
+    const base = createDefaultPlayerCharacter(`clock-${hours}`);
+    const poisoned = {
+      ...base,
+      currentHp: 20,
+      effects: [{
+        id: `poison-${hours}`, name: 'Type B poison', kind: 'other' as const,
+        isActive: true, poisonType: 'B' as const, poisonCount: 1,
+      }],
+    };
+    const result = advanceCampaignClock(
+      { campaignElapsedMinutes: 0, characters: [poisoned] },
+      hours * 60,
+      { d100: () => 100, d10: () => 1 },
+    );
+    assert.equal(result.campaignElapsedMinutes, hours * 60);
+    assert.equal(result.characters[0].currentHp, Math.max(0, 20 - 2 * Math.min(hours, 18)));
+    assert.equal(result.logLines.length, Math.min(hours, 18));
+  }
+});
+
+test('RadAway resolves two 25-RAD doses at 24h and 48h, and Rad-X expires on its rolled timer', () => {
+  let character = createDefaultPlayerCharacter('radaway-test');
+  character.accumulatedRadiation = 100;
+  character = scheduleRadAway(character, {
+    id: 'radaway-dose', kind: 'chem', chemId: 'radaway', name: 'RadAway', isActive: true,
+  }, 0);
+  const at24 = advanceCampaignClock({ campaignElapsedMinutes: 0, characters: [character] }, 24 * 60);
+  assert.equal(at24.characters[0].accumulatedRadiation, 75);
+  const at48 = advanceCampaignClock({ campaignElapsedMinutes: 24 * 60, characters: at24.characters }, 24 * 60);
+  assert.equal(at48.characters[0].accumulatedRadiation, 50);
+  assert.equal(at48.characters[0].effects?.some(effect => effect.chemId === 'radaway'), false);
+
+  const radX = scheduleActiveEffect({
+    id: 'radx-test', kind: 'chem', chemId: 'radX', name: 'Rad-X', isActive: true, radResistMod: 50,
+  }, 0, { d10: () => 1 });
+  assert.equal(radX.expiresAtCampaignMinute, 60);
+  const expired = advanceCampaignClock(
+    { campaignElapsedMinutes: 0, characters: [{ ...createDefaultPlayerCharacter('radx-char'), effects: [radX] }] },
+    60,
+  );
+  assert.equal(expired.characters[0].effects?.length, 0);
+});
+
+test('radiation stages start at 50 RAD and 1,000 RAD causes unconsciousness after five minutes', () => {
+  const base = createDefaultPlayerCharacter('radiation-clock');
+  const onset = syncRadiationTimeEvents({ ...base, accumulatedRadiation: 50 }, 0);
+  const nextDay = advanceCampaignClock({ campaignElapsedMinutes: 0, characters: [onset] }, 24 * 60);
+  assert.match(nextDay.logLines.join(' '), /50-RAD radiation sickness stage/);
+  const acute = syncRadiationTimeEvents({ ...base, accumulatedRadiation: 1000 }, 0);
+  const afterFiveMinutes = advanceCampaignClock({ campaignElapsedMinutes: 0, characters: [acute] }, 5);
+  assert.equal(afterFiveMinutes.characters[0].isKnockedOut, true);
+  assert.match(afterFiveMinutes.logLines.join(' '), /five minutes after reaching 1,000 RAD/);
+  const critical = syncRadiationTimeEvents({ ...base, accumulatedRadiation: 800 }, 0);
+  const beforeFatal = advanceCampaignClock({ campaignElapsedMinutes: 0, characters: [critical] }, 71 * 60);
+  assert.ok(beforeFatal.characters[0].currentHp > 0);
+  const fatal = advanceCampaignClock({ campaignElapsedMinutes: 71 * 60, characters: beforeFatal.characters }, 60);
+  assert.equal(fatal.characters[0].currentHp, 0);
+  assert.match(fatal.logLines.join(' '), /dies after 72 hours at 800 or more RAD/);
+});
+
+test('withdrawal advances by 24-hour stages and treated injuries heal after 48 hours of rest', () => {
+  const base = createDefaultPlayerCharacter('withdrawal-clock');
+  let character: Character = {
+    ...base,
+    addictions: [{
+      chemId: 'jet', stage: 'dependent' as const, withdrawalStartedAtCampaignMinute: 0,
+    }],
+    injuries: [startInjuryRestRecovery({
+      id: 'treated-eye', location: 'eyes', severity: 'crippled', description: 'treated eye injury',
+      toHitPenalty: 40, skillPenalty: {}, movementPenalty: 0, isActive: true,
+    })],
+    isResting: true,
+  };
+  let elapsed = 0;
+  for (const hours of [1, 6, 12, 5] as const) {
+    const advanced = advanceCampaignClock(
+      { campaignElapsedMinutes: elapsed, characters: [character] },
+      hours * 60,
+      { d100: () => 100, d10: () => 1 },
+    );
+    elapsed += hours * 60;
+    character = advanced.characters[0];
+  }
+  assert.equal(character.addictions?.[0].stage, 'minorWithdrawal');
+  for (const hours of [6, 12, 6] as const) {
+    const advanced = advanceCampaignClock(
+      { campaignElapsedMinutes: elapsed, characters: [character] },
+      hours * 60,
+      { d100: () => 100, d10: () => 1 },
+    );
+    elapsed += hours * 60;
+    character = advanced.characters[0];
+  }
+  assert.equal(character.addictions?.[0].stage, 'majorWithdrawal');
+  assert.equal(character.injuries?.[0].isActive, false);
+  for (const hours of [6, 12, 6] as const) {
+    const advanced = advanceCampaignClock(
+      { campaignElapsedMinutes: elapsed, characters: [character] },
+      hours * 60,
+      { d100: () => 1, d10: () => 1 },
+    );
+    elapsed += hours * 60;
+    character = advanced.characters[0];
+  }
+  assert.equal(character.addictions?.[0].stage, 'addictionRecovery');
+  const cured = advanceCampaignClock(
+    { campaignElapsedMinutes: elapsed, characters: [character] },
+    5 * 60,
+    { d100: () => 1, d10: () => 1 },
+  );
+  assert.equal(cured.characters[0].addictions?.length, 0);
+  assert.equal(cured.characters[0].special.endurance, 4);
+});
+
+test('Educated changes future level rewards, and Quick Pockets halves the weapon switch AP cost', () => {
+  const perks = [{ perkId: 'educated', rank: 2, rankTakenAtLevels: [3, 6] }];
+  assert.equal(calculateSkillPointsPerLevel(5, [], perks), 19);
+  assert.equal(calculateTotalSkillPointPool(5, [], 6, perks), 15 * 6 + 2 * 3);
+  assert.equal(AP_COSTS.EQUIP_WEAPON, 4);
+  assert.equal(equipWeaponApCost({ perks: [] }), 4);
+  assert.equal(equipWeaponApCost({ perks: [{ perkId: 'quick_pockets', rank: 1 }] }), 2);
+});
+
+test('encounter preset JSON round-trips terrain textures, buildings, vehicles, NPCs, and initiative', () => {
+  const texture = 'data:image/png;base64,iVBORw0KGgo=';
+  const board = createTacticalBoard();
+  board.grid = 'square';
+  board.gridLineWidth = 2;
+  board.backgroundDataUri = texture;
+  board.backgroundScale = 1.4;
+  board.backgroundTextureColumns = 12;
+  board.backgroundTextureRows = 10;
+  const house = {
+    id: 'portable-house',
+    name: 'Portable House',
+    width: 2,
+    length: 2,
+    displayMode: 'building' as const,
+    modelDataUri: 'data:model/gltf-binary;base64,AA==',
+    modelFormat: 'glb' as const,
+    collisionEnabled: true,
+    building: {
+      ...createBuildingDefinition(),
+      roofStyle: 'gable' as const,
+      walls: {
+        north: { textureDataUri: texture, repeatX: 3, repeatY: 2, repeatAtEnds: true },
+        east: { repeatX: 1, repeatY: 1, repeatAtEnds: false },
+        south: { repeatX: 1, repeatY: 1, repeatAtEnds: false },
+        west: { repeatX: 1, repeatY: 1, repeatAtEnds: false },
+      },
+      roofTextureDataUri: texture,
+    },
+  };
+  board.obstacles = [{
+    id: 'placed-house',
+    q: 1, r: 2,
+    name: 'Portable House',
+    libraryItemId: house.id,
+    displayMode: 'building',
+    width: 2,
+    length: 2,
+    facing: 90,
+    collisionEnabled: true,
+    blocksMovement: true,
+    blocksSight: true,
+  }];
+  const npc = {
+    ...createDefaultPlayerCharacter('preset-raider'),
+    name: 'Raid Leader',
+    type: 'npc' as const,
+    equippedWeaponId: '10mm_pistol',
+    fo3Appearance: { raceKey: 'human', modelGender: 'male' as const, presetFormId: 1234 },
+    boardAppearance: { imageDataUri: texture, modelDataUri: 'data:model/gltf-binary;base64,AA==', modelFormat: 'glb' as const },
+  };
+  const vehicle = {
+    ...createDefaultPlayerCharacter('preset-vehicle'),
+    name: 'Highwayman',
+    type: 'npc' as const,
+    vehicle: BUILT_IN_VEHICLES[0],
+  };
+  board.tokens = [
+    { ...makeBoardToken(npc.id, { q: 3, r: 4 }), imageDataUri: texture, modelDataUri: 'data:model/gltf-binary;base64,AA==', modelFormat: 'glb' as const },
+    makeBoardToken(vehicle.id, { q: 5, r: 6 }, true, { width: 2, length: 5 }),
+  ];
+  const map: TacticalMap = { id: 'map-1', name: 'Raid at the Highway', board, crewLinks: {} };
+  const obstacleLibrary: ObstacleLibrary = { items: [house], removedPresetIds: [] };
+  assert.equal(isTacticalBoard(board), true, 'board and token assets are valid');
+  assert.equal(isTacticalMapCollection([map]), true, 'named map is valid');
+  assert.equal(isObstacleLibrary(obstacleLibrary), true, 'building library is valid');
+  assert.equal(obstacleLibraryReferencesValidInCampaign(board, [map], obstacleLibrary), true);
+  const initiativeEntries = [{
+    id: 'initiative-raider',
+    characterId: npc.id,
+    name: npc.name,
+    initiative: 14,
+    sequence: 10,
+    currentAP: 7,
+    maxAP: 7,
+    currentHp: npc.currentHp,
+    maxHp: npc.maxHp,
+    armorClass: npc.armorClass,
+    tempAC: 0,
+    position: 'standing' as const,
+    hasActed: false,
+    isActive: true,
+  }];
+  const catalogs = {
+    customWeapons: [],
+    customArmor: [],
+    customAmmo: [],
+    customWeaponMods: [],
+    customPerks: [],
+    customRaces: [],
+    customVehicles: [],
+    customConsumables: [],
+    customTools: [],
+    campaignStatuses: [],
+    campaignRuleTags: [],
+    campaignChemTags: [],
+    campaignRaceTags: [],
+    customCombatVoiceProfiles: [],
+    customCombatWeaponSoundProfiles: [],
+  };
+  const preset = createEncounterPreset({
+    id: 'encounter-1',
+    name: 'Raid at the Highway',
+    savedAt: 123,
+    activeMap: map,
+    obstacleLibrary,
+    characters: [npc, vehicle],
+    initiativeEntries,
+    currentRound: 3,
+    combatActive: true,
+    activeEntryId: initiativeEntries[0].id,
+    combatLogEntries: [],
+    catalogs,
+  });
+  const exported = createEncounterPresetExport(preset);
+  const imported = parseEncounterPresetImport(exported.json);
+  assert.equal(imported.ok, true);
+  if (!imported.ok) return;
+  const roundTripped = imported.preset;
+  assert.equal(roundTripped.map.board.backgroundDataUri, texture);
+  assert.equal(roundTripped.map.board.backgroundScale, 1.4);
+  assert.equal(roundTripped.map.board.backgroundTextureColumns, 12);
+  assert.equal(roundTripped.map.board.backgroundTextureRows, 10);
+  assert.equal(roundTripped.map.board.grid, 'square');
+  assert.equal(roundTripped.map.board.obstacles[0].collisionEnabled, true);
+  assert.equal(roundTripped.obstacleLibrary.items[0].building?.walls.north.textureDataUri, texture);
+  assert.equal(roundTripped.obstacleLibrary.items[0].modelDataUri, house.modelDataUri);
+  assert.equal(roundTripped.map.board.tokens.length, 2);
+  assert.equal(roundTripped.characters.find(character => character.id === npc.id)?.fo3Appearance?.presetFormId, 1234);
+  assert.equal(roundTripped.characters.find(character => character.id === npc.id)?.boardAppearance?.modelDataUri, npc.boardAppearance.modelDataUri);
+  assert.equal(roundTripped.characters.find(character => character.id === vehicle.id)?.vehicle?.id, BUILT_IN_VEHICLES[0].id);
+  assert.equal(roundTripped.initiativeEntries[0].id, initiativeEntries[0].id);
+  assert.equal(roundTripped.currentRound, 3);
+  assert.equal(roundTripped.combatActive, true);
+
+  const currentBoard = createTacticalBoard();
+  const currentMap: TacticalMap = { id: 'active-map', name: 'Current Battlefield', board: currentBoard, crewLinks: {} };
+  const campaignState: EncounterPresetCampaignState = {
+    tacticalBoard: currentBoard,
+    tacticalMaps: [currentMap],
+    activeTacticalMapId: currentMap.id,
+    obstacleLibrary: { items: [], removedPresetIds: [] },
+    characters: [],
+    initiativeEntries: [],
+    currentRound: 1,
+    combatActive: false,
+    activeEntryId: null,
+    combatLogEntries: [],
+    ...catalogs,
+  };
+  const loaded = applyEncounterPreset(campaignState, roundTripped, 'replace', () => 'generated-id');
+  assert.equal(loaded.tacticalBoard.backgroundDataUri, texture);
+  assert.equal(loaded.tacticalBoard.obstacles.length, 1);
+  assert.equal(loaded.tacticalBoard.tokens.length, 2);
+  assert.equal(loaded.initiativeEntries[0].characterId, npc.id);
+  assert.equal(loaded.characters.find(character => character.id === npc.id)?.fo3Appearance?.presetFormId, 1234);
 });
 
 test('chem addiction rolls apply the traits and perks and record dependency without withdrawal penalties', () => {

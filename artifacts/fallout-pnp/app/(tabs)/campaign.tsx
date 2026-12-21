@@ -21,6 +21,8 @@ import { useMobileWebLandscape } from '@/hooks/useMobileWebLandscape';
 import { MultiplayerStatusPill } from '@/components/MultiplayerLobby';
 import { confirmLargeJsonFile } from '@/components/confirmLargeJsonFile';
 import { useApp } from '@/context/AppContext';
+import { useOptionalMultiplayer } from '@/context/MultiplayerContext';
+import { formatCampaignDuration } from '@/data/campaignTime';
 import CampaignLibraryModal from '@/components/CampaignLibraryModal';
 import CampaignOptionsModal from '@/components/CampaignOptionsModal';
 import CampaignToolsPanel from '@/components/CampaignToolsPanel';
@@ -283,6 +285,8 @@ export default function CampaignScreen() {
   const mobileWebLandscape = useMobileWebLandscape();
   const {
     campaignName,
+    campaignElapsedMinutes,
+    advanceCampaignTime,
     characters,
     customWeapons,
     customArmor,
@@ -309,6 +313,8 @@ export default function CampaignScreen() {
     exportCampaign,
     importCampaign,
   } = useApp();
+  const multiplayer = useOptionalMultiplayer();
+  const isPlayerClient = multiplayer?.role === 'player';
   const { completeAction } = useAppTour();
   const [importJson, setImportJson] = useState('');
   const [status, setStatus] = useState<{ type: 'success' | 'warning' | 'error'; message: string } | null>(null);
@@ -1148,6 +1154,36 @@ export default function CampaignScreen() {
         <Text style={{ fontSize: 12, fontFamily: 'Inter_400Regular', color: colors.mutedForeground, letterSpacing: 1, marginBottom: mobileWebLandscape ? 10 : 20 }}>
           Manage campaign assets, save/load campaigns, and use campaign tools.
         </Text>
+
+        <View testID="campaign-clock" style={{ marginBottom: 16, padding: 14, gap: 10, borderRadius: colors.radius, borderWidth: 1, borderColor: colors.primary + '77', backgroundColor: colors.card }}>
+          <View style={{ flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', flexWrap: 'wrap', gap: 8 }}>
+            <View style={{ flexDirection: 'row', alignItems: 'center', gap: 8 }}>
+              <Feather name="clock" size={16} color={colors.primary} />
+              <Text style={{ fontSize: 11, fontFamily: 'Inter_700Bold', color: colors.primary, letterSpacing: 1.2 }}>CAMPAIGN CLOCK</Text>
+            </View>
+            <Text testID="campaign-clock-elapsed" style={{ fontSize: 17, fontFamily: 'Inter_700Bold', color: colors.foreground }}>
+              {formatCampaignDuration(campaignElapsedMinutes)}
+            </Text>
+          </View>
+          <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: 7 }}>
+            {([1, 6, 12, 24] as const).map(hours => (
+              <TouchableOpacity
+                key={hours}
+                testID={`campaign-advance-time-${hours}`}
+                accessibilityRole="button"
+                accessibilityLabel={`Advance campaign time by ${hours} hour${hours === 1 ? '' : 's'}`}
+                disabled={isPlayerClient}
+                onPress={() => advanceCampaignTime(hours)}
+                style={{ flexGrow: 1, alignItems: 'center', justifyContent: 'center', paddingHorizontal: 10, paddingVertical: 9, borderRadius: 6, borderWidth: 1, borderColor: isPlayerClient ? colors.border : colors.primary + '77', backgroundColor: isPlayerClient ? colors.secondary : colors.background, opacity: isPlayerClient ? 0.55 : 1 }}
+              >
+                <Text style={{ fontSize: 10, fontFamily: 'Inter_700Bold', color: isPlayerClient ? colors.mutedForeground : colors.primary }}>+{hours} HOUR{hours === 1 ? '' : 'S'}</Text>
+              </TouchableOpacity>
+            ))}
+          </View>
+          <Text style={{ fontSize: 10, fontFamily: 'Inter_400Regular', color: colors.mutedForeground }}>
+            {isPlayerClient ? 'Synced from the GM host.' : 'Advance time to resolve recovery, withdrawal, radiation, poison, and chem timers.'}
+          </Text>
+        </View>
 
         {/* Status */}
         {status && (

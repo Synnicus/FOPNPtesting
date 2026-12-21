@@ -29,6 +29,14 @@ test('replica bootstraps include campaign libraries, rules, maps, and radio stat
   assert.equal(replica.activeRadioStationId, 'station');
 });
 
+test('campaign clock is included in host replica snapshots', () => {
+  const replica = buildReplica({
+    characters: [], initiativeEntries: [], currentRound: 1, combatActive: false,
+    campaignElapsedMinutes: 1_440,
+  });
+  assert.equal(replica.campaignElapsedMinutes, 1_440);
+});
+
 test('replica broadcasts GM radio power and station metadata but keeps audio payloads on demand', () => {
   const replica = buildReplica({
     characters: [], initiativeEntries: [], currentRound: 1, combatActive: false,

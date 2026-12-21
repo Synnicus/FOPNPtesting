@@ -3331,7 +3331,11 @@ test('AppProvider campaign storage lifecycle', async (t) => {
         assert.equal(character().currentHp, 3);
         assert.equal(character().currentAP, 6);
         assert.equal(character().effects?.filter(effect => effect.id === 'inventory-chem-effect').length, 1);
-        assert.deepEqual(character().addictions, [{ chemId: 'jet', lastKnownChemName: 'Jet', stage: 'dependent' }]);
+        assert.equal(character().addictions?.[0]?.stage, 'dependent');
+        assert.equal(character().addictions?.[0]?.withdrawalStartedAtCampaignMinute, 0,
+          'using the last tracked dose starts the withdrawal clock');
+        assert.equal(character().addictions?.[0]?.recoverySuccesses, 0);
+        assert.ok((currentCampaign().combatLogEntries ?? []).some(entry => /used the last Jet dose/.test(entry.text)));
         await act(async () => {
           assert.equal(currentCampaign().useInventoryItem(character().id, 'tool', 'doctors_bag', 1), true);
           assert.equal(currentCampaign().useInventoryItem(character().id, 'tool', 'doctors_bag', 1), true);

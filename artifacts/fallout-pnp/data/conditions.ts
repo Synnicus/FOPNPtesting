@@ -98,12 +98,18 @@ export function setCharacterAddiction(
   return [
     ...(addictions ?? []).filter(addiction => addiction.chemId !== normalizedId),
     {
-      ...(existing && stage !== 'dependent' ? {
-        withdrawalStartedAtCampaignMinute: existing.withdrawalStartedAtCampaignMinute,
-        recoverySuccesses: existing.recoverySuccesses,
-        recoveryFailures: existing.recoveryFailures,
-        nextRecoveryCheckAtCampaignMinute: existing.nextRecoveryCheckAtCampaignMinute,
-      } : {}),
+      ...(existing && stage !== 'dependent' && existing.withdrawalStartedAtCampaignMinute !== undefined
+        ? { withdrawalStartedAtCampaignMinute: existing.withdrawalStartedAtCampaignMinute }
+        : {}),
+      ...(existing && stage !== 'dependent' && existing.recoverySuccesses !== undefined
+        ? { recoverySuccesses: existing.recoverySuccesses }
+        : {}),
+      ...(existing && stage !== 'dependent' && existing.recoveryFailures !== undefined
+        ? { recoveryFailures: existing.recoveryFailures }
+        : {}),
+      ...(existing && stage !== 'dependent' && existing.nextRecoveryCheckAtCampaignMinute !== undefined
+        ? { nextRecoveryCheckAtCampaignMinute: existing.nextRecoveryCheckAtCampaignMinute }
+        : {}),
       chemId: normalizedId,
       stage,
       ...((withdrawalMods ?? existing?.withdrawalMods) ? { withdrawalMods: { ...(withdrawalMods ?? existing?.withdrawalMods) } } : {}),

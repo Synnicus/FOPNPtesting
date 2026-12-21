@@ -2,9 +2,17 @@ import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { URL } from 'node:url';
 import test from 'node:test';
+import { bestiaryColumnCount } from './bestiary.ts';
 
 const source = readFileSync(new URL('../app/(tabs)/bestiary.tsx', import.meta.url), 'utf8');
 const optionsSource = readFileSync(new URL('../components/CampaignOptionsModal.tsx', import.meta.url), 'utf8');
+
+test('Bestiary uses one column on mobile and portrait screens, and two on wide landscape', () => {
+  assert.equal(bestiaryColumnCount(402, 874), 1);
+  assert.equal(bestiaryColumnCount(1200, 1600), 1);
+  assert.equal(bestiaryColumnCount(1200, 800), 2);
+  assert.match(source, /numColumns=\{columns\}/);
+});
 
 test('custom NPC editor retains AC-only protection and restores it on edit', () => {
   assert.match(source, /const naturalAC = naturalProtection\.armorClass \?\? 0/);

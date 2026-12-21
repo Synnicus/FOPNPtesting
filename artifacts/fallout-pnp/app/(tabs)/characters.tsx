@@ -95,6 +95,17 @@ import {
 import { ALCOHOL_CONSUMABLES, getAlcoholConsumable, getChem, getChemProfileChoices, resolveChemAddictionCheck } from '@/data/chems';
 import { progressCustomEffect } from '@/data/customConsumableEffects';
 import { makeChemEffect, makeCustomChemEffect, progressChemEffect, chemHasNextStage, computePerkStatBonuses } from '@/data/effects';
+import { applySwiftLearnerXp } from '@/data/derived';
+import {
+  formatCampaignDuration,
+  getCharacterCampaignTimers,
+  removeOnePoisonDose,
+  scheduleActiveEffect,
+  schedulePoisonEffect,
+  scheduleRadAway,
+  startInjuryRestRecovery,
+  startWithdrawalForAddiction,
+} from '@/data/campaignTime';
 import { poisonEffectName } from '@/data/poisonEffects';
 import { applyImmediateTraitSpecial, calculateHealingRate, calculateSkillPointsPerLevel as calculateRuleSkillPointsPerLevel, calculateTotalSkillPointPool, calculateTagSkillRules, calculatePerkCadence } from '@/data/effectiveRules';
 import { getWeaponHands, WEAPON_CATEGORY_ORDER, WEAPON_CATEGORY_LABELS } from '@/data/weapons';
@@ -428,7 +439,7 @@ function CharacterFormModal({ character, onSave, onClose, visible, playerEditMod
     mutantGhoulRadiationRules, ghoulRadiationHealingOption,
     customRaces, campaignRaceTags, saveCustomRaces, saveCampaignRaceTags, campaignStatuses,
     customCombatVoiceProfiles, saveCustomCombatVoiceProfiles,
-    addCombatLogEntry,
+    addCombatLogEntry, campaignElapsedMinutes,
   } = useApp();
   const customPerks = playerEditMode
     ? multiplayer.assignedCharacter?.customPerks ?? campaignCustomPerks
@@ -501,6 +512,7 @@ function CharacterFormModal({ character, onSave, onClose, visible, playerEditMod
   }, [restrictedPlayer]);
   const [radiationInput, setRadiationInput] = useState('');
   const [pendingRadiation, setPendingRadiation] = useState<number | null>(null);
+  const [xpAwardInput, setXpAwardInput] = useState('');
 
   // Injury form
   const [addingInjury, setAddingInjury] = useState(false);
@@ -839,6 +851,18 @@ function CharacterFormModal({ character, onSave, onClose, visible, playerEditMod
       return recomputeDerived({ ...prev, xp, level: newLevel, unspentSkillPoints });
     });
   }, [recomputeDerived]);
+  const awardXP = () => {
+    const baseAward = Math.max(0, Number.parseInt(xpAwardInput, 10) || 0);
+    if (!baseAward) return;
+    const awarded = applySwiftLearnerXp(baseAward, char.perks);
+    applyXP(char.xp + awarded);
+    addCombatLogEntry(
+      `${char.name} earns ${awarded} XP${awarded !== baseAward ? ` (${baseAward} base + ${awarded - baseAward} Swift Learner)` : ''}.`,
+      'action',
+      char.id,
+    );
+    setXpAwardInput('');
+  };
 
   // Natural protection editor helper
   const setNaturalProtectionField = useCallback((field: keyof NaturalProtection, value: number) => {
@@ -1180,13 +1204,44 @@ function CharacterFormModal({ character, onSave, onClose, visible, playerEditMod
     const addictionCheck = addictionPreview && addictionPreview.baseChance > 0 && !addictionPreview.immune
       ? resolveChemAddictionCheck(chem!, char.traits, char.perks, Math.floor(Math.random() * 100) + 1)
       : addictionPreview;
-    setChar(prev => ({
-      ...prev,
-      effects: [...(prev.effects ?? []), effect],
-      ...(chem && addictionCheck?.addicted
-        ? { addictions: setCharacterAddiction(prev.addictions, chem.id, 'dependent', chem.name) }
-        : {}),
-    }));
+    setChar(prev => {
+      if (effect.chemId === 'antidote') {
+        return removeOnePoisonDose(prev);
+      }
+      if (effect.chemId === 'radaway') {
+        const scheduled = scheduleRadAway(prev, effect, campaignElapsedMinutes);
+        return {
+          ...scheduled,
+          ...(chem && addictionCheck?.addicted
+            ? { addictions: setCharacterAddiction(scheduled.addictions, chem.id, 'dependent', chem.name) }
+            : {}),
+        };
+      }
+      const prepared = effect.poisonType
+        ? schedulePoisonEffect(effect, campaignElapsedMinutes, prev)
+        : scheduleActiveEffect(effect, campaignElapsedMinutes);
+      const hp = resolveHpChange(prev, prepared.hpMod ?? 0, campaignStatuses);
+      const effects = [...(prev.effects ?? []), {
+        ...prepared,
+        ...(prepared.chemId === 'ultraStimpack'
+          ? { aftershockHealingAmount: Math.max(0, hp - prev.currentHp) }
+          : {}),
+      }];
+      return {
+        ...prev,
+        effects,
+        currentHp: hp,
+        ...(prepared.poisonType === 'C' ? {
+          isKnockedOut: true,
+          knockOutRoundsLeft: 0,
+          position: 'prone' as const,
+          campaignTimeKnockedOutUntilMinute: campaignElapsedMinutes + 12 * 60,
+        } : {}),
+        ...(chem && addictionCheck?.addicted
+          ? { addictions: setCharacterAddiction(prev.addictions, chem.id, 'dependent', chem.name) }
+          : {}),
+      };
+    });
     if (chem) {
       const result = alreadyDependent
         ? 'already dependent; no new roll'
@@ -1196,7 +1251,7 @@ function CharacterFormModal({ character, onSave, onClose, visible, playerEditMod
       addCombatLogEntry(`${char.name} takes ${chem.name}. Addiction check: ${result}${addictionCheck?.notes.length ? ` (${addictionCheck.notes.join('; ')})` : ''}.`, 'action', char.id);
     }
     Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Light);
-  }, [customConsumables, char, addCombatLogEntry]);
+  }, [customConsumables, char, addCombatLogEntry, campaignElapsedMinutes, campaignStatuses]);
 
   const addAlcoholEffect = useCallback(() => {
     setChar(prev => {
@@ -1496,6 +1551,28 @@ function CharacterFormModal({ character, onSave, onClose, visible, playerEditMod
             </TouchableOpacity>
           )}
           {info && <Text style={{ fontSize: 11, fontFamily: 'Inter_400Regular', color: colors.foreground, lineHeight: 15 }}>{info.effectText}</Text>}
+          {inj.isActive && inj.recoveryRestMinutesRemaining !== undefined && (
+            <Text testID={`character-injury-timer-${inj.id}`} style={{ fontSize: 10, fontFamily: 'Inter_700Bold', color: colors.primary }}>
+              48H REST RECOVERY · {formatCampaignDuration(inj.recoveryRestMinutesRemaining)} remaining
+            </Text>
+          )}
+          {inj.isActive && inj.recoveryRestMinutesRemaining === undefined && !playerEditMode && multiplayer.role !== 'player' && (
+            <TouchableOpacity
+              testID={`character-injury-start-recovery-${inj.id}`}
+              accessibilityRole="button"
+              accessibilityLabel={`Mark ${inj.description} treated and begin 48-hour rest recovery`}
+              onPress={() => setChar(current => ({
+                ...current,
+                isResting: true,
+                injuries: current.injuries.map(item => item.id === inj.id
+                  ? startInjuryRestRecovery(item)
+                  : item),
+              }))}
+              style={{ alignSelf: 'flex-start', paddingHorizontal: 8, paddingVertical: 6, borderRadius: 6, borderWidth: 1, borderColor: colors.primary + '66', backgroundColor: colors.background }}
+            >
+              <Text style={{ fontSize: 9, fontFamily: 'Inter_700Bold', color: colors.primary }}>DOCTOR TREATED · START 48H REST</Text>
+            </TouchableOpacity>
+          )}
         </View>
         <TouchableOpacity accessibilityLabel="Remove injury" onPress={() => setChar(current => ({ ...current, injuries: current.injuries.filter(item => item.id !== inj.id) }))} style={{ padding: 4 }}>
           <Feather name="x" size={16} color={colors.mutedForeground} />
@@ -1505,6 +1582,8 @@ function CharacterFormModal({ character, onSave, onClose, visible, playerEditMod
   };
 
   const hasUnsavedChanges = hasUnsavedCharacterChanges(initialDraftRef.current, char);
+  const canManageCampaignTime = !playerEditMode && multiplayer.role !== 'player';
+  const activeCampaignTimers = getCharacterCampaignTimers(char, campaignElapsedMinutes);
   const requestClose = () => {
     Keyboard.dismiss();
     if (hasUnsavedChanges) setShowUnsavedChangesPrompt(true);
@@ -1860,6 +1939,30 @@ function CharacterFormModal({ character, onSave, onClose, visible, playerEditMod
                     placeholder="0" placeholderTextColor={colors.mutedForeground}
                   />
                   <Text style={{ fontSize: 10, fontFamily: 'Inter_400Regular', color: colors.mutedForeground, marginTop: 2, textAlign: 'center' }}>Next Lv {char.level + 1}: {xpForLevel(char.level + 1)}</Text>
+                  {!playerEditMode && multiplayer.role !== 'player' && (
+                    <View style={{ flexDirection: 'row', gap: 5, marginTop: 6 }}>
+                      <TextInput
+                        testID="character-xp-award-input"
+                        accessibilityLabel="Base XP award"
+                        style={{ flex: 1, minWidth: 0, backgroundColor: colors.secondary, borderWidth: 1, borderColor: colors.border, borderRadius: colors.radius, paddingHorizontal: 8, paddingVertical: 6, color: colors.foreground, fontFamily: 'Inter_600SemiBold', fontSize: 11 }}
+                        keyboardType="number-pad"
+                        value={xpAwardInput}
+                        onChangeText={value => setXpAwardInput(value.replace(/[^0-9]/g, ''))}
+                        placeholder="Award XP"
+                        placeholderTextColor={colors.mutedForeground}
+                      />
+                      <TouchableOpacity
+                        testID="character-xp-award-button"
+                        accessibilityRole="button"
+                        accessibilityLabel="Award XP with Swift Learner"
+                        disabled={!Number.parseInt(xpAwardInput, 10)}
+                        onPress={awardXP}
+                        style={{ justifyContent: 'center', paddingHorizontal: 9, borderRadius: colors.radius, backgroundColor: colors.primary, opacity: Number.parseInt(xpAwardInput, 10) ? 1 : 0.5 }}
+                      >
+                        <Text style={{ fontSize: 9, fontFamily: 'Inter_700Bold', color: colors.primaryForeground }}>AWARD</Text>
+                      </TouchableOpacity>
+                    </View>
+                  )}
                 </View>
               </View>
 
@@ -1888,10 +1991,10 @@ function CharacterFormModal({ character, onSave, onClose, visible, playerEditMod
                 <Text style={{ fontSize: 11, fontFamily: 'Inter_700Bold', color: colors.mutedForeground, letterSpacing: 1 }}>RADIATION</Text>
                 <View style={{ flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center' }}>
                   <Text testID="character-radiation-meter" style={{ fontSize: 18, fontFamily: 'Inter_700Bold', color: colors.primary }}>{char.accumulatedRadiation ?? 0} / {MAX_RADIATION}</Text>
-                  <Text style={{ fontSize: 12, fontFamily: 'Inter_700Bold', color: !armorSheet.radiationSicknessImmune && (char.accumulatedRadiation ?? 0) >= 200 ? colors.destructive : colors.mutedForeground }}>{radiationSicknessLabel(char.accumulatedRadiation ?? 0, armorSheet.radiationSicknessImmune)}</Text>
+                  <Text style={{ fontSize: 12, fontFamily: 'Inter_700Bold', color: !armorSheet.radiationSicknessImmune && (char.accumulatedRadiation ?? 0) >= 50 ? colors.destructive : colors.mutedForeground }}>{radiationSicknessLabel(char.accumulatedRadiation ?? 0, armorSheet.radiationSicknessImmune)}</Text>
                 </View>
                 <View style={{ height: 7, borderRadius: 4, overflow: 'hidden', backgroundColor: colors.secondary, borderWidth: 1, borderColor: colors.border }}>
-                  <View style={{ height: '100%', width: `${Math.min(100, (char.accumulatedRadiation ?? 0) / 10)}%`, backgroundColor: (char.accumulatedRadiation ?? 0) >= 600 ? colors.destructive : colors.primary }} />
+                  <View style={{ height: '100%', width: `${Math.min(100, (char.accumulatedRadiation ?? 0) / 10)}%`, backgroundColor: (char.accumulatedRadiation ?? 0) >= 400 ? colors.destructive : colors.primary }} />
                 </View>
                 <GhoulRadiationHealingProgress
                   character={char}
@@ -2112,7 +2215,7 @@ function CharacterFormModal({ character, onSave, onClose, visible, playerEditMod
                 <View style={{ flexDirection: 'row', gap: 8, alignItems: 'stretch' }}>
                   <View style={{ paddingHorizontal: 10, paddingVertical: 6, backgroundColor: colors.secondary, borderRadius: 6, borderWidth: 1, borderColor: colors.border, justifyContent: 'center' }}>
                     <Text style={{ fontSize: 10, fontFamily: 'Inter_700Bold', color: colors.mutedForeground }}>SP/LVL</Text>
-                    <Text style={{ fontSize: 13, fontFamily: 'Inter_700Bold', color: colors.primary }}>{calculateRuleSkillPointsPerLevel(permanentSpecial.intelligence, char.traits)}</Text>
+                    <Text style={{ fontSize: 13, fontFamily: 'Inter_700Bold', color: colors.primary }}>{calculateRuleSkillPointsPerLevel(permanentSpecial.intelligence, char.traits, char.perks)}</Text>
                   </View>
                   {/* GM: add/remove skill points manually */}
                   {!playerEditMode && <View style={{ flex: 1, flexDirection: 'row', alignItems: 'center', gap: 6, paddingHorizontal: 8, paddingVertical: 6, backgroundColor: colors.secondary, borderRadius: 6, borderWidth: 1, borderColor: colors.border, opacity: restrictedPlayer ? 0.5 : 1 }}>
@@ -2916,7 +3019,31 @@ function CharacterFormModal({ character, onSave, onClose, visible, playerEditMod
               {/* ── ACTIVE EFFECTS ── */}
               <View style={{ flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', flexWrap: 'wrap', gap: 6, marginTop: 10, borderTopWidth: 1, borderTopColor: colors.border, paddingTop: 16 }}>
                 <Text style={{ fontSize: 11, fontFamily: 'Inter_700Bold', color: colors.mutedForeground, letterSpacing: 2 }}>ACTIVE EFFECTS</Text>
+                <TouchableOpacity
+                  testID="character-resting-toggle"
+                  accessibilityRole="switch"
+                  accessibilityLabel={char.isResting ? 'Stop resting' : 'Start resting'}
+                  accessibilityState={{ checked: !!char.isResting }}
+                  disabled={!canManageCampaignTime}
+                  onPress={() => setChar(current => ({ ...current, isResting: !current.isResting }))}
+                  style={{ paddingHorizontal: 9, paddingVertical: 6, borderRadius: 6, borderWidth: 1, borderColor: char.isResting ? colors.success : colors.border, backgroundColor: char.isResting ? colors.success + '18' : colors.secondary, opacity: canManageCampaignTime ? 1 : 0.5 }}
+                >
+                  <Text style={{ fontSize: 9, fontFamily: 'Inter_700Bold', color: char.isResting ? colors.success : colors.mutedForeground }}>
+                    {char.isResting ? 'RESTING' : 'SET RESTING'}
+                  </Text>
+                </TouchableOpacity>
               </View>
+              {activeCampaignTimers.length > 0 && (
+                <View testID="character-campaign-timers" style={{ padding: 10, gap: 5, borderRadius: colors.radius, borderWidth: 1, borderColor: colors.primary + '44', backgroundColor: colors.primary + '0C' }}>
+                  <Text style={{ fontSize: 9, fontFamily: 'Inter_700Bold', color: colors.primary, letterSpacing: 1 }}>CAMPAIGN TIMERS · {formatCampaignDuration(campaignElapsedMinutes)} ELAPSED</Text>
+                  {activeCampaignTimers.slice(0, 12).map(timer => (
+                    <View key={timer.id} style={{ flexDirection: 'row', justifyContent: 'space-between', gap: 8 }}>
+                      <Text style={{ flex: 1, fontSize: 10, fontFamily: 'Inter_400Regular', color: colors.foreground }}>{timer.label}</Text>
+                      <Text style={{ fontSize: 10, fontFamily: 'Inter_700Bold', color: colors.primary }}>{formatCampaignDuration(timer.remaining)} remaining</Text>
+                    </View>
+                  ))}
+                </View>
+              )}
 
               {char.injuries.filter(inj => inj.isActive).map(renderInjuryCard)}
 
@@ -3039,6 +3166,19 @@ function CharacterFormModal({ character, onSave, onClose, visible, playerEditMod
                       <Feather name="plus" size={12} color={colors.destructive} />
                       <Text style={{ fontSize: 9, fontFamily: 'Inter_700Bold', color: colors.destructive }}>ADD CAUSE</Text>
                     </TouchableOpacity>
+                    {addiction.stage === 'dependent' && addiction.withdrawalStartedAtCampaignMinute === undefined && canManageCampaignTime && (
+                      <TouchableOpacity
+                        testID={`character-start-withdrawal-${addiction.chemId}`}
+                        accessibilityRole="button"
+                        accessibilityLabel={`Start ${chemName} withdrawal because the supply ended`}
+                        onPress={() => setChar(current => startWithdrawalForAddiction(
+                          current, addiction.chemId, campaignElapsedMinutes,
+                        ))}
+                        style={{ alignSelf: 'flex-start', paddingHorizontal: 8, paddingVertical: 6, borderRadius: 6, borderWidth: 1, borderColor: colors.warning + '77', backgroundColor: colors.background }}
+                      >
+                        <Text style={{ fontSize: 9, fontFamily: 'Inter_700Bold', color: colors.warning }}>SUPPLY ENDED · START WITHDRAWAL CLOCK</Text>
+                      </TouchableOpacity>
+                    )}
                   </View>
                 );
               })}
@@ -3700,8 +3840,9 @@ type CharacterCardAction = 'heal' | 'storage' | 'copy' | 'moveUp' | 'moveDown';
 type PendingCharacterAction = { action: CharacterCardAction; characterId: string };
 
 // ─── Character Card ────────────────────────────────────────────────────────────
-function CharacterCard({ character, hardcoreRadiationRules, mutantGhoulRadiationRules, ghoulRadiationHealingOption, onEdit, onSkillRoll, onDelete, onClone, onBio, onToggleStorage, onResetHp, onMoveUp, onMoveDown, canMoveUp, canMoveDown, allWeapons, allArmor, onRepairPremadeGear, repairablePremadeWeaponIds }: {
+function CharacterCard({ character, campaignElapsedMinutes, hardcoreRadiationRules, mutantGhoulRadiationRules, ghoulRadiationHealingOption, onEdit, onSkillRoll, onDelete, onClone, onBio, onToggleStorage, onResetHp, onMoveUp, onMoveDown, canMoveUp, canMoveDown, allWeapons, allArmor, onRepairPremadeGear, repairablePremadeWeaponIds }: {
   character: Character; onEdit: () => void; onDelete: () => void; onClone: () => void;
+  campaignElapsedMinutes: number;
   onSkillRoll: () => void;
   hardcoreRadiationRules: boolean;
   mutantGhoulRadiationRules: boolean;
@@ -3725,6 +3866,7 @@ function CharacterCard({ character, hardcoreRadiationRules, mutantGhoulRadiation
   const activeInjuries = (character.injuries ?? []).filter(i => i.isActive);
   const injuryEffects = computeInjuryEffects(character);
   const activeEffects = (character.effects ?? []).filter(e => e.isActive);
+  const nextCampaignTimer = getCharacterCampaignTimers(character, campaignElapsedMinutes)[0];
   const race = getCharacterRaceDefinition(character) ?? RACES[0];
   const tagRules = calculateTagSkillRules(character.traits, undefined, character.perks);
   const armorSheet = resolveArmorAwareSheet({
@@ -3811,9 +3953,14 @@ function CharacterCard({ character, hardcoreRadiationRules, mutantGhoulRadiation
             Carry {armorSheet.carryWeight + computePerkDerivedBonuses(character.perks, character.level).carryWeight} lb
             {(character.traits ?? []).includes('night_person') ? ` · Night Person ${(character.nightPersonPeriod ?? 'day').toUpperCase()}` : ''}
           </Text>
-          <Text style={{ fontSize: 12, fontFamily: 'Inter_700Bold', color: !armorSheet.radiationSicknessImmune && (character.accumulatedRadiation ?? 0) >= 200 ? colors.destructive : colors.mutedForeground }}>
+          <Text style={{ fontSize: 12, fontFamily: 'Inter_700Bold', color: !armorSheet.radiationSicknessImmune && (character.accumulatedRadiation ?? 0) >= 50 ? colors.destructive : colors.mutedForeground }}>
             RAD {character.accumulatedRadiation ?? 0}/{MAX_RADIATION} · {radiationSicknessLabel(character.accumulatedRadiation ?? 0, armorSheet.radiationSicknessImmune)}
           </Text>
+          {nextCampaignTimer && (
+            <Text testID={`character-card-next-timer-${character.id}`} style={{ fontSize: 10, fontFamily: 'Inter_700Bold', color: colors.primary }}>
+              NEXT · {nextCampaignTimer.label} · {formatCampaignDuration(nextCampaignTimer.remaining)} remaining
+            </Text>
+          )}
           <GhoulRadiationHealingProgress
             character={character}
             mutantGhoulRadiationRules={mutantGhoulRadiationRules}
@@ -3950,6 +4097,7 @@ export default function CharactersScreen() {
   const mobileWebLandscape = useMobileWebLandscape();
   const {
     characters, addCharacter, updateCharacter, deleteCharacter, cloneCharacter, moveCharacter, healCharacter,
+    campaignElapsedMinutes,
     allWeapons, allArmor, ammoWeightProfiles, customTools, useCustomToolForAutomaticSuccess, customPerks, hardcoreRadiationRules, mutantGhoulRadiationRules, ghoulRadiationHealingOption,
     restorePremadeWeaponCondition, customRaces,
   } = useApp();
@@ -4425,6 +4573,7 @@ export default function CharactersScreen() {
       <CharacterCard
         key={item.id}
         character={item}
+        campaignElapsedMinutes={campaignElapsedMinutes}
         allWeapons={allWeapons}
         allArmor={allArmor}
         onSkillRoll={() => setSkillCheckSession({ characterId: item.id })}

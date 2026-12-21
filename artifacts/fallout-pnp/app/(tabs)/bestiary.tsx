@@ -15,7 +15,7 @@ import { AppTourTarget } from '@/components/AppTourTarget';
 import { AppTourGuideLayer } from '@/components/AppTourOverlay';
 import { ScrollableTabStrip } from '@/components/ScrollableTabStrip';
 import { BestiaryTemplate, BestiaryCategory, CampaignRaceTag, CharacterSkills, SPECIALStats, DEFAULT_SKILLS, NaturalProtection, EMPTY_NATURAL_PROTECTION, Armor, DamageType, DAMAGE_TYPE_NAMES, CombatVoiceProfileId, CatalogPortraitSelection } from '@/context/types';
-import { applyBestiaryCatalogPortraits, BUILT_IN_BESTIARY, BESTIARY_CATEGORIES, filterBestiaryTemplates, resolveBestiaryTemplates, spawnBestiaryTemplate } from '@/data/bestiary';
+import { applyBestiaryCatalogPortraits, bestiaryColumnCount, BUILT_IN_BESTIARY, BESTIARY_CATEGORIES, filterBestiaryTemplates, resolveBestiaryTemplates, spawnBestiaryTemplate } from '@/data/bestiary';
 import { getBestiaryCombatSoundProfileId } from '@/data/combatSoundProfiles';
 import { getCombatVoiceProfile } from '@/data/combatSoundProfiles';
 import { CombatVoiceProfileModal } from '@/components/CombatVoiceProfileModal';
@@ -919,7 +919,9 @@ function BestiaryCard({ template, onPress, onEdit, onDelete, allWeapons }: {
 export default function BestiaryScreen() {
   const colors = useColors();
   const insets = useSafeAreaInsets();
+  const { width: viewportWidth, height: viewportHeight } = useWindowDimensions();
   const mobileWebLandscape = useMobileWebLandscape();
+  const columns = bestiaryColumnCount(viewportWidth, viewportHeight);
   const {
     addCharacter, customBestiaryTemplates, builtInBestiaryOverrides,
     removedBuiltInBestiaryTemplateIds, bestiaryPortraits, bestiaryPortraitSettings, setBestiaryPortrait,
@@ -1262,11 +1264,12 @@ export default function BestiaryScreen() {
         </View>
       ) : (
         <MouseDraggableFlatList
+          key={columns === 1 ? 'bestiary-single-column' : 'bestiary-two-columns'}
           data={filteredTemplates}
           keyExtractor={t => t.id}
-          numColumns={2}
+          numColumns={columns}
           contentContainerStyle={{ padding: 8, paddingBottom: insets.bottom + 80 }}
-          columnWrapperStyle={{ gap: 8 }}
+          columnWrapperStyle={columns === 2 ? { gap: 8 } : undefined}
           ItemSeparatorComponent={() => <View style={{ height: 8 }} />}
           renderItem={({ item }) => (
             <View style={{ flex: 1 }}>

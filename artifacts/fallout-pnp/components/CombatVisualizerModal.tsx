@@ -66,6 +66,7 @@ import { useMobileWebLandscape } from '@/hooks/useMobileWebLandscape';
 import { useFloatingCalculatorEligible } from '@/hooks/useFloatingCalculatorEligible';
 import FloatingCalculatorWindow from './tactical/FloatingCalculatorWindow';
 import { MultiplayerStatusPill } from '@/components/MultiplayerLobby';
+import EncounterPresetControls from './EncounterPresetControls';
 import { createBoardRangedMotionAnimationsFromEvents } from '@/data/combatShotVisuals';
 import type {
   BoardCombatMotionFrame,
@@ -1932,6 +1933,7 @@ function LocalCombatVisualizerModal(p: CombatVisualizerModalProps) {
               ) : null}
               {mapSaveNotice ? <Note>{mapSaveNotice}</Note> : null}
               <Note>{tr('Map changes also save automatically with this campaign.')}</Note>
+              <EncounterPresetControls compact />
               <SettingsPanel
                 board={board}
                 update={fn => {

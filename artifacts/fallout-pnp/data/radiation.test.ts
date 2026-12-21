@@ -19,27 +19,28 @@ test('radiation normalizes legacy and invalid values without affecting another s
   assert.equal(hp, 27);
 });
 
-test('radiation sickness labels change at the documented 200-rad boundaries', () => {
-  assert.equal(radiationSicknessLabel(199), 'No Radiation Sickness');
-  assert.equal(radiationSicknessLabel(200), 'Minor Radiation Sickness');
+test('radiation sickness labels follow the Fallout PnP thresholds', () => {
+  assert.equal(radiationSicknessLabel(49), 'No Radiation Sickness');
+  assert.equal(radiationSicknessLabel(50), 'Early Radiation Sickness');
+  assert.equal(radiationSicknessLabel(100), 'Radiation Sickness');
   assert.equal(radiationSicknessLabel(400), 'Advanced Radiation Sickness');
-  assert.equal(radiationSicknessLabel(600), 'Critical Radiation Sickness');
-  assert.equal(radiationSicknessLabel(800), 'Deadly Radiation Sickness');
-  assert.equal(radiationSicknessLabel(1000), 'Fatal Radiation Sickness');
+  assert.equal(radiationSicknessLabel(600), 'Severe Radiation Sickness');
+  assert.equal(radiationSicknessLabel(800), 'Critical Radiation Sickness');
+  assert.equal(radiationSicknessLabel(1000), 'Acute Radiation Poisoning');
 });
 
 test('radiation sickness is a single derived effect that upgrades, downgrades, and clears with the meter', () => {
-  assert.equal(radiationSicknessEffect(199), null);
-  assert.deepEqual(radiationSicknessEffect(200), {
+  assert.equal(radiationSicknessEffect(49), null);
+  assert.deepEqual(radiationSicknessEffect(199), {
     id: 'radiation-sickness',
-    name: 'Minor Radiation Sickness',
-    threshold: 200,
-    description: 'Automatically active at 200 radiation. Lower radiation below 200 to downgrade or clear this effect.',
+    name: 'Radiation Sickness',
+    threshold: 100,
+    description: 'Automatically active at 199 radiation. Lower radiation below 100 to downgrade or clear this effect.',
   });
   assert.equal(radiationSicknessEffect(425)?.name, 'Advanced Radiation Sickness');
-  assert.equal(radiationSicknessEffect(800)?.name, 'Deadly Radiation Sickness');
-  assert.equal(radiationSicknessEffect(1000)?.name, 'Fatal Radiation Sickness');
-  assert.equal(radiationSicknessEffect(adjustRadiation(200, -1)), null);
+  assert.equal(radiationSicknessEffect(800)?.name, 'Critical Radiation Sickness');
+  assert.equal(radiationSicknessEffect(1000)?.name, 'Acute Radiation Poisoning');
+  assert.equal(radiationSicknessEffect(adjustRadiation(100, -51)), null);
 });
 
 test('manual resistance uses effective percentage and rounds the applied amount', () => {

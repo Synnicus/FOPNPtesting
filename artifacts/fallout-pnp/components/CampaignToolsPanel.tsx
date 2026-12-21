@@ -28,6 +28,7 @@ import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { translateText } from '@/data/localization';
 import CampaignMapEditorModal from '@/components/CampaignMapEditorModal';
 import CampaignMapPngExporter from '@/components/CampaignMapPngExporter';
+import EncounterPresetControls from './EncounterPresetControls';
 import GoogleMapImportModal from '@/components/GoogleMapImportModal';
 import GoogleMapViewerModal from '@/components/GoogleMapViewerModal';
 import { importFromMid } from '@/data/googleMyMapsClient';
@@ -863,6 +864,7 @@ export default function CampaignToolsPanel({
           </Text>
         </View>
       ) : null}
+      <EncounterPresetControls />
     </View>
   );
 

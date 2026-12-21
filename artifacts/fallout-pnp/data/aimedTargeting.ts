@@ -48,7 +48,7 @@ export function targetedShotApCost(
 ): number {
   if (!hasSpecificBodyTarget) return singleCost;
   if (weaponTargetedCost === null || weaponTargetedCost === undefined) return singleCost;
-  return Math.max(singleCost, weaponTargetedCost);
+  return Math.max(0, weaponTargetedCost);
 }
 
 /** Resolve weapon occupancy as shown on the target's left and right arms. */

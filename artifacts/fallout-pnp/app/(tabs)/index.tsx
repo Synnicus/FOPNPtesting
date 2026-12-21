@@ -65,7 +65,7 @@ import {
 } from '@/data/condition';
 import { PERKS, getPerkById } from '@/data/perks';
 import { createCharacterFromPremade, PREMADE_CHARACTERS } from '@/data/premades';
-import { AP_COSTS } from '@/data/apCosts';
+import { AP_COSTS, equipWeaponApCost } from '@/data/apCosts';
 import { isMeleeWeapon, isRangedWeapon, getWeaponHands, getWeaponAttackModes, getWeaponAreaAttack, compactWeaponCombatLabel, WEAPON_CATEGORY_LABELS, WEAPON_CATEGORY_ORDER } from '@/data/weapons';
 import { computeModEffects } from '@/data/mods';
 import { computeAttackCustomPerkEffects, computeCustomPerkEffects, computeCustomWeaponModEffects, weaponMatchesTags } from '@/data/customRules';
@@ -1862,6 +1862,7 @@ export default function CombatScreen() {
   const mountedWeaponVehicle = attacker?.vehicle ? attacker : selectedGunnerVehicle;
   const selectedGunnerSeat = !!selectedGunnerVehicle;
   const attackActor = vehicleCombatActionPointOwner(attacker, vehicleGunner);
+  const equipmentSwitchCost = equipWeaponApCost(attackActor ?? attacker);
   const pilotSheet = vehiclePilot ? resolveCombatSheet(
     vehiclePilot, allArmor, true, hardcoreRadiationRules, mutantGhoulRadiationRules, ghoulRadiationHealingOption, customTools,
   ) : null;
@@ -4173,8 +4174,8 @@ export default function CombatScreen() {
       return;
     }
     const shouldCharge = apCostOverride !== undefined;
-    const effectiveAmmoChangeCost = apCostOverride ?? AP_COSTS.EQUIP_WEAPON;
     const apActor = attackActor ?? attacker;
+    const effectiveAmmoChangeCost = apCostOverride ?? equipWeaponApCost(apActor);
     if (shouldCharge && !spendAP(apActor.id, effectiveAmmoChangeCost)) {
       if (Platform.OS === 'web') void pipBoyDialog.alert('', `Not enough AP (need ${effectiveAmmoChangeCost}) to change ammunition.`);
       else Alert.alert(
@@ -4211,10 +4212,11 @@ export default function CombatScreen() {
   // unambiguous switches and by the hand-choice modal for dual-wield swaps.
   const equipWithHand = useCallback((weaponId: string, free: boolean, hand: 'left' | 'right' | 'both') => {
     if (!attacker) return;
+    const switchCost = equipWeaponApCost(attacker);
     if (!free) {
-      if (!spendAP(attacker.id, AP_COSTS.EQUIP_WEAPON)) {
-        if (Platform.OS === 'web') void pipBoyDialog.alert('', `Not enough AP (need ${AP_COSTS.EQUIP_WEAPON}) to switch weapons.`);
-        else Alert.alert('Not Enough AP', `Switching weapons needs ${AP_COSTS.EQUIP_WEAPON} AP; ${attacker.name} has ${attacker.currentAP}.`);
+      if (!spendAP(attacker.id, switchCost)) {
+        if (Platform.OS === 'web') void pipBoyDialog.alert('', `Not enough AP (need ${switchCost}) to switch weapons.`);
+        else Alert.alert('Not Enough AP', `Switching weapons needs ${switchCost} AP; ${attacker.name} has ${attacker.currentAP}.`);
         return;
       }
     }
@@ -4224,7 +4226,7 @@ export default function CombatScreen() {
     app.addCombatLogEntry(
       appendApSpentToCombatLog(
         `${attacker.name} equips ${weaponName} ${handLabel}.`,
-        free ? 0 : AP_COSTS.EQUIP_WEAPON,
+        free ? 0 : switchCost,
       ),
       'action',
       attacker.id,
@@ -4239,6 +4241,7 @@ export default function CombatScreen() {
   // hands hold different 1H weapons, the user chooses which one to replace.
   const handleEquipWeapon = useCallback((weaponId: string, free: boolean) => {
     if (!attacker) return;
+    const switchCost = equipWeaponApCost(attacker);
     const newW = allWeapons.find(w => w.id === weaponId);
     if (!newW) return;
     if (getWeaponHands(newW) === 2) { equipWithHand(weaponId, free, 'both'); return; }
@@ -4248,14 +4251,14 @@ export default function CombatScreen() {
   // Already holding this weapon → pay the switch cost but do not reassign
   // either hand (prevents a 1H weapon occupying both hand slots).
     if (weaponId === L || weaponId === R) {
-      if (!free && !spendAP(attacker.id, AP_COSTS.EQUIP_WEAPON)) {
-        if (Platform.OS === 'web') void pipBoyDialog.alert('', `Not enough AP (need ${AP_COSTS.EQUIP_WEAPON}) to switch weapons.`);
-        else Alert.alert('Not Enough AP', `Switching weapons needs ${AP_COSTS.EQUIP_WEAPON} AP; ${attacker.name} has ${attacker.currentAP}.`);
+      if (!free && !spendAP(attacker.id, switchCost)) {
+        if (Platform.OS === 'web') void pipBoyDialog.alert('', `Not enough AP (need ${switchCost}) to switch weapons.`);
+        else Alert.alert('Not Enough AP', `Switching weapons needs ${switchCost} AP; ${attacker.name} has ${attacker.currentAP}.`);
         return;
       }
       setActiveWeapon(attacker.id, weaponId);
       app.addCombatLogEntry(
-        appendApSpentToCombatLog(`${attacker.name} switches to ${newW.name}.`, free ? 0 : AP_COSTS.EQUIP_WEAPON),
+        appendApSpentToCombatLog(`${attacker.name} switches to ${newW.name}.`, free ? 0 : switchCost),
         'action',
         attacker.id,
       );
@@ -4995,7 +4998,7 @@ export default function CombatScreen() {
       <View style={{ flexDirection: 'row', gap: 8, flexWrap: 'wrap' }}>
         {([
           { key: 'take_chems', label: 'TAKE CONSUMABLE', cost: CHEM_AP_COST, onPress: () => setShowChemPicker(true) },
-          { key: 'equip', label: 'WEAPON/AMMO', cost: AP_COSTS.EQUIP_WEAPON, onPress: () => openWeaponPicker(false) },
+          { key: 'equip', label: 'WEAPON/AMMO', cost: equipmentSwitchCost, onPress: () => openWeaponPicker(false) },
           { key: 'grab_use_item', label: 'GRAB / USE ITEM', cost: AP_COSTS.USE_ITEM, onPress: () => automaticInventoryTrackingEnabled
             ? setShowInventoryItemPicker(true)
             : handleGenericApAction(AP_COSTS.USE_ITEM, 'Grab / Use Item') },
@@ -6397,7 +6400,7 @@ export default function CombatScreen() {
                   <View style={{ flexDirection: 'row', gap: 8, flexWrap: 'wrap' }}>
                     {([
                       { key: 'take_chems', label: 'TAKE CONSUMABLE', cost: CHEM_AP_COST, onPress: () => setShowChemPicker(true) },
-                      { key: 'equip', label: 'WEAPON/AMMO', cost: AP_COSTS.EQUIP_WEAPON, onPress: () => openWeaponPicker(false) },
+                      { key: 'equip', label: 'WEAPON/AMMO', cost: equipmentSwitchCost, onPress: () => openWeaponPicker(false) },
                       { key: 'grab_use_item', label: 'GRAB / USE ITEM', cost: AP_COSTS.USE_ITEM, onPress: () => automaticInventoryTrackingEnabled
                         ? setShowInventoryItemPicker(true)
                         : handleGenericApAction(AP_COSTS.USE_ITEM, 'Grab / Use Item') },
@@ -7661,7 +7664,7 @@ export default function CombatScreen() {
         title={weaponPickerFree ? 'SET WEAPON (FREE)' : 'SWITCH WEAPON / AMMO'}
         subtitle={weaponPickerFree
           ? 'GM override — no AP spent'
-          : `Cost ${AP_COSTS.EQUIP_WEAPON} AP — choose one weapon or ammo change`}
+          : `Cost ${equipmentSwitchCost} AP — choose one weapon or ammo change`}
         centerText
         tabs={[
           { key: 'weapon', label: tr('WEAPONS') },
@@ -7695,12 +7698,13 @@ export default function CombatScreen() {
         }))}
         onSelect={id => {
           if (weaponPickerTab === 'ammo') {
-            handleSetAmmo(id, weaponPickerFree ? undefined : AP_COSTS.EQUIP_WEAPON);
+            handleSetAmmo(id, weaponPickerFree ? undefined : equipmentSwitchCost);
             return;
           }
           if (selectedGunnerSeat && vehicleWeapons.some(mounted => mounted.id === id)) {
-            if (!weaponPickerFree && (!attackActor || !spendAP(attackActor.id, AP_COSTS.EQUIP_WEAPON))) {
-              notify('Not Enough AP', `Switching weapons needs ${AP_COSTS.EQUIP_WEAPON} AP.`);
+            const switchCost = equipWeaponApCost(attackActor ?? attacker);
+            if (!weaponPickerFree && (!attackActor || !spendAP(attackActor.id, switchCost))) {
+              notify('Not Enough AP', `Switching weapons needs ${switchCost} AP.`);
               return;
             }
             selectAttackWeapon(id);
@@ -7716,7 +7720,7 @@ export default function CombatScreen() {
         visible={!!pendingHandChoice}
         title="REPLACE WHICH WEAPON?"
         subtitle={pendingHandChoice
-          ? `Equipping ${allWeapons.find(w => w.id === pendingHandChoice.weaponId)?.name ?? 'weapon'}${pendingHandChoice.free ? ' (free)' : ` — ${AP_COSTS.EQUIP_WEAPON} AP`}`
+          ? `Equipping ${allWeapons.find(w => w.id === pendingHandChoice.weaponId)?.name ?? 'weapon'}${pendingHandChoice.free ? ' (free)' : ` — ${equipWeaponApCost(attacker)} AP`}`
           : undefined}
         options={[
           { key: 'left', label: `Left hand — ${leftWeapon?.name ?? 'empty'}`, sublabel: 'Replace the left-hand weapon' },

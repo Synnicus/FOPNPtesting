@@ -39,6 +39,7 @@ import {
 import { isRadioStationRecord } from './radioStations.ts';
 import type { RadioStation } from './radioStations.ts';
 import type { CampaignMap, CampaignTable } from '../context/types.ts';
+import { isEncounterPreset, type EncounterPreset } from './encounterPresets.ts';
 import { validCampaignMap, validCampaignTable } from './campaignTools.ts';
 import {
   isValidAreaProfileRangeOverrides,
@@ -122,6 +123,7 @@ export interface CampaignStateSnapshot {
   lootTables?: CampaignTable[];
   encounterTables?: CampaignTable[];
   campaignMaps?: CampaignMap[];
+  encounterPresets?: EncounterPreset[];
   /** Per-campaign GM-defined blast ranges for area profiles missing manual distances. */
   areaProfileRangeOverrides?: AreaProfileRangeOverrides;
   /** Campaign-local photos for catalog entries; values are validated data URIs. */
@@ -873,6 +875,10 @@ function isCampaignState(value: unknown): value is CampaignStateSnapshot {
       || (Array.isArray(value.encounterTables) && value.encounterTables.every(validCampaignTable)))
     && (value.campaignMaps === undefined
       || (Array.isArray(value.campaignMaps) && value.campaignMaps.every(validCampaignMap)))
+    && (value.encounterPresets === undefined
+      || (Array.isArray(value.encounterPresets)
+        && value.encounterPresets.every(isEncounterPreset)
+        && hasUniqueIds(value.encounterPresets)))
     && (value.visualTheme === undefined || value.visualTheme === 'western' || value.visualTheme === 'eastern')
     && (value.systemSoundsEnabled === undefined || typeof value.systemSoundsEnabled === 'boolean')
     && (value.combatSoundsEnabled === undefined || typeof value.combatSoundsEnabled === 'boolean')
@@ -1310,6 +1316,9 @@ function isCompletePortableCampaignState(value: unknown): value is CampaignState
     || (value.lootTables !== undefined && !Array.isArray(value.lootTables))
     || (value.encounterTables !== undefined && !Array.isArray(value.encounterTables))
     || (value.campaignMaps !== undefined && !Array.isArray(value.campaignMaps))
+    || (value.encounterPresets !== undefined
+      && (!Array.isArray(value.encounterPresets)
+        || !value.encounterPresets.every(isEncounterPreset)))
     || (value.radioStations !== undefined && !Array.isArray(value.radioStations))
     || (value.combatLogEntries !== undefined
       && (!Array.isArray(value.combatLogEntries) || !value.combatLogEntries.every(isCombatLogEntryRecord)))
@@ -1346,6 +1355,7 @@ function isCompletePortableCampaignState(value: unknown): value is CampaignState
     || !((value.lootTables ?? []) as unknown[]).every(validCampaignTable)
     || !((value.encounterTables ?? []) as unknown[]).every(validCampaignTable)
     || !((value.campaignMaps ?? []) as unknown[]).every(validCampaignMap)
+    || !((value.encounterPresets ?? []) as unknown[]).every(isEncounterPreset)
     || !((value.radioStations ?? []) as unknown[]).every(isRadioStationRecord)
     || !value.customBestiaryTemplates.every(isBestiaryTemplateRecord)
     || !((value.builtInBestiaryOverrides ?? []) as unknown[]).every(isBestiaryTemplateRecord)
@@ -1383,6 +1393,7 @@ function isCompletePortableCampaignState(value: unknown): value is CampaignState
     && hasUniqueIds((value.lootTables ?? []) as CampaignTable[])
     && hasUniqueIds((value.encounterTables ?? []) as CampaignTable[])
     && hasUniqueIds((value.campaignMaps ?? []) as CampaignMap[])
+    && hasUniqueIds((value.encounterPresets ?? []) as EncounterPreset[])
     && hasUniqueIds((value.radioStations ?? []) as RadioStation[])
     && hasUniqueIds(value.customBestiaryTemplates)
     && hasUniqueIds((value.builtInBestiaryOverrides ?? []) as BestiaryTemplate[])

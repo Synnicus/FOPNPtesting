@@ -86,6 +86,7 @@ const stubModules: Record<string, string> = {
   'test:campaign-map-localization': `export const translateText = value => value;`,
   'test:campaign-map-editor': `export default () => null;`,
   'test:campaign-map-exporter': `export default () => null;`,
+  'test:campaign-map-encounter-presets': `export default () => null;`,
   'test:campaign-map-google-import': `export default () => null;`,
   'test:campaign-map-google-viewer': `export default () => null;`,
   'test:campaign-map-google-client': `export async function importFromMid() { throw new Error('unused'); }`,
@@ -107,6 +108,9 @@ async function loadPanel() {
         if (specifier === 'expo-file-system') return { url: 'test:campaign-map-file-system', shortCircuit: true };
         if (specifier === 'expo-sharing') return { url: 'test:campaign-map-sharing', shortCircuit: true };
         if (specifier === '@expo/vector-icons') return { url: 'test:campaign-map-icons', shortCircuit: true };
+        if (specifier === './EncounterPresetControls') {
+          return { url: 'test:campaign-map-encounter-presets', shortCircuit: true };
+        }
 
         const aliases: Record<string, string> = {
           '@/components/LocalizedText': 'test:campaign-map-localized',

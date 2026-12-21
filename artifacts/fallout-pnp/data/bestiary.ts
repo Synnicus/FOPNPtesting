@@ -15,6 +15,11 @@ import { getBuiltInRaceTagId } from './races.ts';
 import { RESTORED_BESTIARY } from './legacyBestiary.ts';
 export { RESTORED_BESTIARY };
 
+/** Narrow or portrait screens get a single column so portrait cards keep their readable framing. */
+export function bestiaryColumnCount(width: number, height: number): 1 | 2 {
+  return width < 900 || height > width ? 1 : 2;
+}
+
 const defaultSkills = (): CharacterSkills => ({
   smallGuns: 0, bigGuns: 0, energyWeapons: 0, meleeWeapons: 0, unarmed: 0, throwing: 0,
   firstAid: 0, doctor: 0, sneak: 0, lockpick: 0, steal: 0, traps: 0,

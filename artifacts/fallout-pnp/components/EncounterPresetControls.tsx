@@ -1,0 +1,285 @@
+import React, { useMemo, useState } from 'react';
+import { Directory, File as ExpoFile, Paths } from 'expo-file-system';
+import * as DocumentPicker from 'expo-document-picker';
+import * as Sharing from 'expo-sharing';
+import { Feather } from '@expo/vector-icons';
+import { Platform, Share, View } from 'react-native';
+import {
+  LocalizedText as Text,
+  LocalizedTouchableOpacity as TouchableOpacity,
+} from '@/components/LocalizedText';
+import { useApp } from '@/context/AppContext';
+import { useOptionalMultiplayer } from '@/context/MultiplayerContext';
+import { usePipBoyDialog } from '@/context/PipBoyDialogContext';
+import { useColors } from '@/hooks/useColors';
+import {
+  createEncounterPresetExport,
+  parseEncounterPresetImport,
+  type EncounterPreset,
+  type EncounterPresetLoadMode,
+} from '@/data/encounterPresets';
+
+function uniqueId() {
+  return `${Date.now()}-${Math.random().toString(36).slice(2, 9)}`;
+}
+
+async function choosePresetMode(
+  dialog: ReturnType<typeof usePipBoyDialog>,
+  name: string,
+): Promise<EncounterPresetLoadMode | null> {
+  let mode: EncounterPresetLoadMode | null = null;
+  await dialog.choice(
+    'Load encounter preset?',
+    `Load ${name} onto the active battlefield. Merge adds its combatants and obstacles while keeping the current map surface; replace swaps the active battlefield setup.`,
+    [
+      { text: 'CANCEL', style: 'cancel' },
+      { text: 'MERGE', onPress: () => { mode = 'merge'; } },
+      { text: 'REPLACE', style: 'destructive', onPress: () => { mode = 'replace'; } },
+    ],
+  );
+  return mode;
+}
+
+async function readSelectedJson(): Promise<string | null> {
+  const picked = await DocumentPicker.getDocumentAsync({
+    type: 'application/json',
+    copyToCacheDirectory: true,
+    multiple: false,
+  });
+  if (picked.canceled || !picked.assets?.[0]) return null;
+  const asset = picked.assets[0];
+  if (Platform.OS === 'web') {
+    const file = (asset as typeof asset & { file?: globalThis.File }).file;
+    return file ? file.text() : null;
+  }
+  return new ExpoFile(asset.uri).text();
+}
+
+export default function EncounterPresetControls({ compact = false }: { compact?: boolean }) {
+  const colors = useColors();
+  const app = useApp();
+  const multiplayer = useOptionalMultiplayer();
+  const dialog = usePipBoyDialog();
+  const [busy, setBusy] = useState(false);
+  const isReadOnly = !!multiplayer && multiplayer.role !== 'host';
+  const activeMap = app.tacticalMaps.find(map => map.id === app.activeTacticalMapId);
+  const presets = useMemo(
+    () => [...app.encounterPresets].sort((a, b) => b.savedAt - a.savedAt),
+    [app.encounterPresets],
+  );
+  const actionStyle = {
+    minHeight: 36,
+    paddingHorizontal: compact ? 8 : 12,
+    borderWidth: 1,
+    borderColor: colors.primary + '88',
+    borderRadius: 7,
+    backgroundColor: colors.secondary,
+    flexDirection: 'row' as const,
+    alignItems: 'center' as const,
+    justifyContent: 'center' as const,
+    gap: 6,
+    opacity: busy || isReadOnly ? 0.5 : 1,
+  };
+
+  const saveCurrent = async () => {
+    if (busy || isReadOnly) return;
+    const name = await dialog.prompt('Save Encounter Preset', 'Name this complete battlefield setup.', activeMap?.name ?? 'Encounter');
+    if (name === null) return;
+    try {
+      app.saveEncounterPreset(name);
+      await dialog.alert('Encounter preset saved', `${name.trim()} is now available in the campaign Maps list.`);
+    } catch (error) {
+      await dialog.alert('Could not save encounter', error instanceof Error ? error.message : 'The encounter preset could not be saved.');
+    }
+  };
+
+  const exportPreset = async (preset: EncounterPreset) => {
+    try {
+      const fileData = createEncounterPresetExport(preset);
+      if (Platform.OS === 'web' && typeof document !== 'undefined') {
+        const objectUrl = URL.createObjectURL(new Blob([fileData.json], { type: 'application/json' }));
+        const anchor = document.createElement('a');
+        anchor.href = objectUrl;
+        anchor.download = fileData.filename;
+        anchor.click();
+        setTimeout(() => URL.revokeObjectURL(objectUrl), 1000);
+        return;
+      }
+      const directory = new Directory(Paths.cache, 'encounter-preset-exports');
+      directory.create({ idempotent: true, intermediates: true });
+      const file = new ExpoFile(directory, fileData.filename);
+      file.write(fileData.json);
+      if (await Sharing.isAvailableAsync()) {
+        await Sharing.shareAsync(file.uri, { mimeType: 'application/json', UTI: 'public.json' });
+      } else {
+        await Share.share({ title: fileData.filename, message: fileData.json });
+      }
+    } catch (error) {
+      await dialog.alert('Export failed', error instanceof Error ? error.message : 'The encounter JSON could not be exported.');
+    }
+  };
+
+  const loadPreset = async (preset: EncounterPreset) => {
+    if (isReadOnly) return;
+    const mode = await choosePresetMode(dialog, preset.name);
+    if (!mode) return;
+    try {
+      app.loadEncounterPreset(preset, mode);
+      await dialog.alert('Encounter loaded', `${preset.name} was ${mode === 'replace' ? 'loaded as the active battlefield' : 'merged with the active battlefield'}.`);
+    } catch (error) {
+      await dialog.alert('Could not load encounter', error instanceof Error ? error.message : 'The encounter could not be loaded.');
+    }
+  };
+
+  const importPreset = async () => {
+    if (busy || isReadOnly) return;
+    setBusy(true);
+    try {
+      const json = await readSelectedJson();
+      if (json === null) return;
+      const parsed = parseEncounterPresetImport(json);
+      if (!parsed.ok) {
+        const messages = {
+          'file-too-large': 'The selected JSON exceeds the encounter preset size limit.',
+          'invalid-json': 'The selected file is not valid JSON.',
+          'unsupported-format': 'The selected file is not a Fallout PnP encounter preset.',
+          'unsupported-version': 'This encounter preset version is not supported.',
+          'invalid-preset': 'The encounter preset is missing valid board, character, or initiative data.',
+        } as const;
+        await dialog.alert('Invalid encounter preset', messages[parsed.reason]);
+        return;
+      }
+      const mode = await choosePresetMode(dialog, parsed.preset.name);
+      if (!mode) return;
+      app.loadEncounterPreset(parsed.preset, mode);
+      app.storeEncounterPreset({ ...parsed.preset, id: uniqueId(), savedAt: Date.now() });
+      await dialog.alert('Encounter imported', `${parsed.preset.name} was loaded and saved to the campaign Maps list.`);
+    } catch (error) {
+      await dialog.alert('Import failed', error instanceof Error ? error.message : 'The encounter JSON could not be imported.');
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  const removePreset = async (preset: EncounterPreset) => {
+    if (isReadOnly) return;
+    if (await dialog.confirm('Delete encounter preset?', `Remove ${preset.name} from this campaign?`, { destructive: true, confirmLabel: 'DELETE' })) {
+      app.removeEncounterPreset(preset.id);
+    }
+  };
+
+  return (
+    <View testID="encounter-preset-controls" style={{ gap: 8 }}>
+      <View style={{
+        padding: compact ? 8 : 12,
+        gap: 7,
+        borderWidth: 1,
+        borderColor: colors.border,
+        borderRadius: 9,
+        backgroundColor: colors.card,
+      }}>
+        <Text style={{ color: colors.primary, fontFamily: 'Inter_700Bold', fontSize: 11, letterSpacing: 1 }}>
+          ENCOUNTER PRESETS
+        </Text>
+        <Text style={{ color: colors.mutedForeground, fontSize: 10, lineHeight: 15 }}>
+          Save a portable battlefield with its terrain, grid, obstacles, vehicles, characters, equipment, and initiative.
+        </Text>
+        <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: 6 }}>
+          <TouchableOpacity
+            testID="encounter-preset-save-current"
+            accessibilityRole="button"
+            accessibilityLabel="Save current encounter preset"
+            disabled={busy || isReadOnly}
+            onPress={() => void saveCurrent()}
+            style={actionStyle}
+          >
+            <Feather name="save" size={13} color={colors.primary} />
+            <Text style={{ color: colors.primary, fontFamily: 'Inter_700Bold', fontSize: 9 }}>SAVE CURRENT</Text>
+          </TouchableOpacity>
+          <TouchableOpacity
+            testID="encounter-preset-import-json"
+            accessibilityRole="button"
+            accessibilityLabel="Import encounter JSON"
+            disabled={busy || isReadOnly}
+            onPress={() => void importPreset()}
+            style={actionStyle}
+          >
+            <Feather name="upload" size={13} color={colors.primary} />
+            <Text style={{ color: colors.primary, fontFamily: 'Inter_700Bold', fontSize: 9 }}>
+              {busy ? 'IMPORTING…' : 'IMPORT JSON'}
+            </Text>
+          </TouchableOpacity>
+        </View>
+        {isReadOnly ? (
+          <Text style={{ color: colors.mutedForeground, fontSize: 9 }}>
+            Only the GM host can change the campaign’s encounter presets.
+          </Text>
+        ) : null}
+      </View>
+      {presets.map(preset => (
+        <View
+          key={preset.id}
+          testID={`encounter-preset-${preset.id}`}
+          style={{
+            padding: compact ? 8 : 10,
+            gap: 7,
+            borderWidth: 1,
+            borderColor: colors.border,
+            borderRadius: 8,
+            backgroundColor: colors.card,
+          }}
+        >
+          <View style={{ flexDirection: 'row', alignItems: 'center', gap: 8 }}>
+            <Feather name="map" size={15} color={colors.primary} />
+            <View style={{ flex: 1 }}>
+              <Text numberOfLines={1} style={{ color: colors.foreground, fontFamily: 'Inter_700Bold', fontSize: 11 }}>
+                {preset.name}
+              </Text>
+              <Text style={{ color: colors.mutedForeground, fontSize: 9 }}>
+                {preset.map.board.tokens.length} tokens · {preset.map.board.obstacles.length} obstacles · {preset.initiativeEntries.length} initiative entries
+              </Text>
+            </View>
+          </View>
+          <View style={{ flexDirection: 'row', gap: 5 }}>
+            <TouchableOpacity
+              testID={`encounter-preset-load-${preset.id}`}
+              accessibilityRole="button"
+              accessibilityLabel={`Load encounter preset ${preset.name}`}
+              disabled={isReadOnly}
+              onPress={() => void loadPreset(preset)}
+              style={[actionStyle, { flex: 1 }]}
+            >
+              <Feather name="play" size={12} color={colors.primary} />
+              <Text style={{ color: colors.primary, fontFamily: 'Inter_700Bold', fontSize: 9 }}>LOAD</Text>
+            </TouchableOpacity>
+            <TouchableOpacity
+              testID={`encounter-preset-export-${preset.id}`}
+              accessibilityRole="button"
+              accessibilityLabel={`Export encounter preset ${preset.name}`}
+              onPress={() => void exportPreset(preset)}
+              style={[actionStyle, { flex: 1 }]}
+            >
+              <Feather name="download" size={12} color={colors.primary} />
+              <Text style={{ color: colors.primary, fontFamily: 'Inter_700Bold', fontSize: 9 }}>EXPORT JSON</Text>
+            </TouchableOpacity>
+            <TouchableOpacity
+              testID={`encounter-preset-delete-${preset.id}`}
+              accessibilityRole="button"
+              accessibilityLabel={`Delete encounter preset ${preset.name}`}
+              disabled={isReadOnly}
+              onPress={() => void removePreset(preset)}
+              style={actionStyle}
+            >
+              <Feather name="trash-2" size={12} color={colors.destructive} />
+            </TouchableOpacity>
+          </View>
+        </View>
+      ))}
+      {!presets.length ? (
+        <Text style={{ color: colors.mutedForeground, fontSize: 10, paddingHorizontal: 2 }}>
+          No encounter presets saved in this campaign yet.
+        </Text>
+      ) : null}
+    </View>
+  );
+}

@@ -33,7 +33,16 @@ import {
   scheduleActiveEffect,
   schedulePoisonEffect,
   scheduleRadAway,
+  startWithdrawalForAddiction,
+  syncRadiationTimeEvents,
 } from '@/data/campaignTime';
+import {
+  applyEncounterPreset,
+  createEncounterPreset,
+  isEncounterPreset,
+  type EncounterPreset,
+  type EncounterPresetLoadMode,
+} from '@/data/encounterPresets';
 import { clampConditionBoxes, CONDITION_BOXES_MAX, markConditionSemanticsV2, migrateConditionSemantics, restorePremadeWeaponCondition } from '@/data/condition';
 import { computeModEffects } from '@/data/mods';
 import { computeCustomWeaponModEffects, countCampaignRuleTagUsage, countCampaignStatusUsage, recoverMissingCustomGearTagLabels, retainReferencedCampaignStatuses } from '@/data/customRules';
@@ -505,6 +514,7 @@ interface AppState extends CampaignOptions {
   lootTables: CampaignTable[];
   encounterTables: CampaignTable[];
   campaignMaps: CampaignMap[];
+  encounterPresets: EncounterPreset[];
   initiativeEntries: InitiativeEntry[];
   combatLogEntries: CombatLogEntry[];
   currentRound: number;
@@ -902,7 +912,11 @@ function normalizeArmorEffectsData(parsed: AppState): AppState {
         || addictions.some((addiction, index) =>
           addiction.chemId !== normalized.addictions?.[index]?.chemId
           || addiction.stage !== normalized.addictions?.[index]?.stage
-          || addiction.lastKnownChemName !== normalized.addictions?.[index]?.lastKnownChemName)) {
+          || addiction.lastKnownChemName !== normalized.addictions?.[index]?.lastKnownChemName
+          || addiction.withdrawalStartedAtCampaignMinute !== normalized.addictions?.[index]?.withdrawalStartedAtCampaignMinute
+          || addiction.recoverySuccesses !== normalized.addictions?.[index]?.recoverySuccesses
+          || addiction.recoveryFailures !== normalized.addictions?.[index]?.recoveryFailures
+          || addiction.nextRecoveryCheckAtCampaignMinute !== normalized.addictions?.[index]?.nextRecoveryCheckAtCampaignMinute)) {
         normalized = { ...normalized, addictions };
       }
     }
@@ -1083,10 +1097,15 @@ function normalizePersistedState(parsed: AppState): AppState {
       ? provisionNpcAmmo(characterWithAmmoState, allWeapons, allAmmo)
       : characterWithAmmoState;
   });
+  const campaignElapsedMinutes = Number.isFinite(normalized.campaignElapsedMinutes)
+    ? Math.max(0, Math.floor(normalized.campaignElapsedMinutes))
+    : 0;
+  const charactersWithCampaignTimers = normalizedCharacters.map(character =>
+    syncRadiationTimeEvents(character, campaignElapsedMinutes));
   const restoredBoards = restoreCampaignBoardAppearances({
     tacticalBoard,
     tacticalMaps,
-    characters: normalizedCharacters,
+    characters: charactersWithCampaignTimers,
   });
   const restoredState: AppState = {
     ...currentState,
@@ -1098,9 +1117,7 @@ function normalizePersistedState(parsed: AppState): AppState {
     campaignName: typeof normalized.campaignName === 'string' && normalized.campaignName.trim()
       ? normalized.campaignName.trim().slice(0, 80)
       : 'My Campaign',
-    campaignElapsedMinutes: Number.isFinite(normalized.campaignElapsedMinutes)
-      ? Math.max(0, Math.floor(normalized.campaignElapsedMinutes))
-      : 0,
+    campaignElapsedMinutes,
     ...normalizeCampaignOptions(normalized),
     combatLogEntries: normalizeCombatLogEntries(normalized.combatLogEntries),
     radioStations: normalizeRadioStations(normalized.radioStations),
@@ -1159,12 +1176,13 @@ function normalizePersistedState(parsed: AppState): AppState {
     lootTables: (parsed.lootTables ?? []).map(normalizeCampaignTable).filter((table): table is CampaignTable => table !== null),
     encounterTables: (parsed.encounterTables ?? []).map(normalizeCampaignTable).filter((table): table is CampaignTable => table !== null),
     campaignMaps: (parsed.campaignMaps ?? []).map(normalizeCampaignMap).filter((map): map is CampaignMap => map !== null),
+    encounterPresets: (normalized.encounterPresets ?? []).filter(isEncounterPreset),
     pendingVehicleTreadCrashes: normalizePendingVehicleTreadCrashes(
       parsed.pendingVehicleTreadCrashes,
       normalizedCharacters,
     ),
     pendingVehicleCollision: null,
-    characters: normalizedCharacters.map(character => character.vehicle
+    characters: charactersWithCampaignTimers.map(character => character.vehicle
       ? { ...character, vehicleCrew: activeMap.crewLinks[character.id] }
       : character),
   };
@@ -1369,6 +1387,10 @@ interface AppContextValue extends AppState {
     encounterTables: CampaignTable[];
     campaignMaps: CampaignMap[];
   }) => void;
+  saveEncounterPreset: (name: string) => EncounterPreset;
+  storeEncounterPreset: (preset: EncounterPreset) => EncounterPreset;
+  removeEncounterPreset: (presetId: string) => void;
+  loadEncounterPreset: (preset: EncounterPreset, mode: EncounterPresetLoadMode) => void;
   saveCustomRules: (rules: {
     customWeaponMods: CustomWeaponMod[];
     customPerks: CustomPerkDefinition[];
@@ -1433,6 +1455,7 @@ const defaultState: AppState = markConditionSemanticsV2({
   lootTables: [],
   encounterTables: [],
   campaignMaps: [],
+  encounterPresets: [],
   areaProfileRangeOverrides: {},
   initiativeEntries: [],
   combatLogEntries: [],
@@ -2077,9 +2100,9 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
       const allWeapons = [...BUILT_IN_WEAPONS, ...s.customWeapons];
       const allAmmo = [...AMMO_TYPES, ...s.customAmmo];
       const normalized = normalizeCharacterAmmoStates(migratedCharacter, allWeapons, allAmmo, s.customWeaponMods);
-      const addedCharacter = s.automaticInventoryTrackingEnabled
+      const addedCharacter = syncRadiationTimeEvents(s.automaticInventoryTrackingEnabled
         ? provisionNpcAmmo(normalized, allWeapons, allAmmo)
-        : normalized;
+        : normalized, s.campaignElapsedMinutes);
       const driverEntry = addedCharacter.vehicleCrew?.pilotCharacterId
         ? s.initiativeEntries.find(entry => entry.characterId === addedCharacter.vehicleCrew?.pilotCharacterId && entry.turnKind !== 'vehicle')
         : undefined;
@@ -2125,7 +2148,7 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
         ? provisionNpcAmmo(normalized, [...BUILT_IN_WEAPONS, ...s.customWeapons], [...AMMO_TYPES, ...s.customAmmo])
         : normalized;
       const previousCharacter = s.characters.find(c => c.id === migratedCharacter.id);
-      const characterAfterRaceChange = previousCharacter
+      const characterAfterRaceChange = syncRadiationTimeEvents(previousCharacter
         ? {
             ...applyGhoulRaceChange(characterWithNpcAmmo, previousCharacter.race, characterWithNpcAmmo.race),
             ...(previousCharacter.vehicle && characterWithNpcAmmo.vehicle
@@ -2133,7 +2156,7 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
               ? { vehicleTurnSpentRound: previousCharacter.vehicleTurnSpentRound }
               : {}),
           }
-        : characterWithNpcAmmo;
+        : characterWithNpcAmmo, s.campaignElapsedMinutes);
       const updatedCharacters = s.characters.map(c => c.id === migratedCharacter.id ? characterAfterRaceChange : c);
       let updatedInitiativeEntries = syncVehicleInitiativeEntries(
         s.initiativeEntries.map(entry =>
@@ -3564,26 +3587,45 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
         ? prepareCharacterEffectForCampaignClock(character, effect, s.campaignElapsedMinutes)
         : { character, effect: undefined };
       const hpDelta = (effect?.chemId === 'antidote' ? 0 : effect?.hpMod ?? 0) + (instant?.hp ?? 0);
-      const nextEffects = prepared.character.effects;
+      const currentHp = (effect || instant) ? resolveHpChange(character, hpDelta) : character.currentHp;
+      const actualHealing = Math.max(0, currentHp - character.currentHp);
+      const nextEffects = prepared.character.effects?.map(item =>
+        item.id === prepared.effect?.id && effect?.chemId === 'ultraStimpack'
+          ? { ...item, aftershockHealingAmount: actualHealing }
+          : item);
       const nextConditions = conditionId && !(character.conditions ?? []).includes(conditionId)
         ? [...(character.conditions ?? []), conditionId]
         : character.conditions;
+      const addictionSupplyEnded = Boolean(addiction
+        && s.automaticInventoryTrackingEnabled
+        && inventoryItems !== null
+        && getInventoryItemQuantity(inventoryItems, category, itemId) === 0);
+      const updatedAddictions = addiction
+        ? setCharacterAddiction(
+          character.addictions,
+          addiction.chemId,
+          'dependent',
+          addiction.chemName,
+          addiction.withdrawalMods,
+        )
+        : undefined;
+      const addictionsAfterUse = addiction && updatedAddictions
+        ? (addictionSupplyEnded
+          ? startWithdrawalForAddiction(
+            { ...character, addictions: updatedAddictions },
+            addiction.chemId,
+            s.campaignElapsedMinutes,
+          ).addictions
+          : updatedAddictions)
+        : undefined;
       const withUseApplied = {
         ...prepared.character,
-        currentHp: (effect || instant) ? resolveHpChange(character, hpDelta) : character.currentHp,
+        currentHp,
         currentAP: spentAP,
         inventoryItems: inventoryItems ?? character.inventoryItems,
         ...(effect ? { effects: nextEffects } : {}),
         ...(conditionId ? { conditions: nextConditions } : {}),
-        ...(addiction ? {
-          addictions: setCharacterAddiction(
-            character.addictions,
-            addiction.chemId,
-            'dependent',
-            addiction.chemName,
-            addiction.withdrawalMods,
-          ),
-        } : {}),
+        ...(addictionsAfterUse ? { addictions: addictionsAfterUse } : {}),
       };
       const apMod = (effect?.chemId === 'antidote' ? 0 : effect?.apMod ?? 0) + (instant?.ap ?? 0);
       const currentAP = apMod !== 0
@@ -3619,6 +3661,14 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
         ...s,
         characters: s.characters.map(c => c.id === characterId ? updatedCharacter : c),
         initiativeEntries: updatedInitiativeEntries,
+        ...(addictionSupplyEnded ? {
+          combatLogEntries: [...(s.combatLogEntries ?? []), {
+            id: genId(),
+            createdAt: Date.now(),
+            text: `${character.name} has used the last ${addiction!.chemName} dose; withdrawal timing begins now.`,
+            kind: 'action' as const,
+          }],
+        } : {}),
       };
     });
     return success;
@@ -4630,6 +4680,63 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
       campaignMaps: tools.campaignMaps.map(normalizeCampaignMap).filter((map): map is CampaignMap => map !== null),
     }));
   }, []);
+  const saveEncounterPreset = useCallback((name: string): EncounterPreset => {
+    const current = latestState.current;
+    const activeMap = current.tacticalMaps.find(map => map.id === current.activeTacticalMapId);
+    if (!activeMap) throw new Error('The active tactical map is unavailable.');
+    const preset = createEncounterPreset({
+      id: genId(),
+      name,
+      savedAt: Date.now(),
+      activeMap,
+      obstacleLibrary: current.obstacleLibrary,
+      characters: current.characters,
+      initiativeEntries: current.initiativeEntries,
+      currentRound: current.currentRound,
+      combatActive: current.combatActive,
+      activeEntryId: current.activeEntryId,
+      combatLogEntries: current.combatLogEntries,
+      catalogs: {
+        customWeapons: current.customWeapons,
+        customArmor: current.customArmor,
+        customAmmo: current.customAmmo,
+        customWeaponMods: current.customWeaponMods,
+        customPerks: current.customPerks,
+        customRaces: current.customRaces,
+        customVehicles: current.customVehicles,
+        customConsumables: current.customConsumables,
+        customTools: current.customTools,
+        campaignStatuses: current.campaignStatuses,
+        campaignRuleTags: current.campaignRuleTags,
+        campaignChemTags: current.campaignChemTags,
+        campaignRaceTags: current.campaignRaceTags,
+        customCombatVoiceProfiles: current.customCombatVoiceProfiles,
+        customCombatWeaponSoundProfiles: current.customCombatWeaponSoundProfiles,
+      },
+    });
+    setState(state => ({ ...state, encounterPresets: [...state.encounterPresets, preset] }));
+    return preset;
+  }, [setState]);
+  const storeEncounterPreset = useCallback((preset: EncounterPreset): EncounterPreset => {
+    if (!isEncounterPreset(preset)) throw new Error('The encounter preset is invalid.');
+    const duplicateId = latestState.current.encounterPresets.some(item => item.id === preset.id);
+    const stored = duplicateId ? { ...preset, id: genId() } : preset;
+    setState(state => ({ ...state, encounterPresets: [...state.encounterPresets, stored] }));
+    return stored;
+  }, [setState]);
+  const removeEncounterPreset = useCallback((presetId: string) => {
+    setState(state => ({
+      ...state,
+      encounterPresets: state.encounterPresets.filter(preset => preset.id !== presetId),
+    }));
+  }, [setState]);
+  const loadEncounterPreset = useCallback((preset: EncounterPreset, mode: EncounterPresetLoadMode) => {
+    setState(state => ({
+      ...state,
+      ...applyEncounterPreset(state, preset, mode, genId),
+      tacticalError: null,
+    }));
+  }, [setState]);
   const saveCustomRules = useCallback((rules: {
     customWeaponMods: CustomWeaponMod[];
     customPerks: CustomPerkDefinition[];
@@ -4866,12 +4973,12 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
       const allArmor = [...BUILT_IN_ARMOR, ...s.customArmor];
       const characters = s.characters.map(character => {
         if (character.id !== characterId) return character;
-        const withRadiation = {
+        const withRadiation = syncRadiationTimeEvents({
           ...character,
           ...applyCharacterRadiationGain(
             character, delta, s.mutantGhoulRadiationRules, s.ghoulRadiationHealingOption,
           ),
-        };
+        }, s.campaignElapsedMinutes);
         if (!s.hardcoreRadiationRules) return withRadiation;
         const maxAP = charMaxAP(
           withRadiation, allArmor, true, s.mutantGhoulRadiationRules, s.ghoulRadiationHealingOption,
@@ -5175,6 +5282,7 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
        saveBuiltInBestiaryOverride, removeBuiltInBestiaryTemplate, restoreBuiltInBestiaryDefaults,
       setBestiaryPortrait, setVehicleCatalogPortrait,
       exportCampaign, importCampaign, saveCampaignTools, saveCustomRules, saveCustomCombatVoiceProfiles, saveCustomCombatWeaponSoundProfiles, saveCustomRaces, saveCampaignRaceTags, saveCampaignStatuses, saveCampaignChemTags,
+      saveEncounterPreset, storeEncounterPreset, removeEncounterPreset, loadEncounterPreset,
       updateTacticalBoard, updateObstacleLibrary, createTacticalMap, renameTacticalMap, duplicateTacticalMap,
       deleteTacticalMap, selectTacticalMap, moveTacticalToken,
       recordTacticalAttack,

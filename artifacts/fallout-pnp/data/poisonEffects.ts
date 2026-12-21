@@ -107,7 +107,7 @@ export function makePoisonedEffect(poison: PoisonSpec, weaponName: string): Acti
     notes: [
       `Source: ${weaponName}`,
       poison.effectText,
-      'Campaign time applies this poison’s timed effects and hourly checks.',
+      'This status does not modify later combat. Campaign time applies this poison’s timed effects and hourly checks.',
     ],
     isActive: true,
   };

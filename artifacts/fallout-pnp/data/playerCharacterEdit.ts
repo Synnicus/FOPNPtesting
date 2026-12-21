@@ -500,7 +500,7 @@ export function applyPlayerCharacterEdit(
 ): PlayerEditResult {
   let next: Character = { ...current };
   const changes: string[] = [];
-  const pool = (c: Character) => calculateTotalSkillPointPool(permanentIntelligence(c), c.traits, c.level);
+  const pool = (c: Character) => calculateTotalSkillPointPool(permanentIntelligence(c), c.traits, c.level, c.perks);
   const availableWeapons = new Set([
     ...env.allWeapons.map(item => item.id),
     ...(current.inventoryWeaponIds ?? []),

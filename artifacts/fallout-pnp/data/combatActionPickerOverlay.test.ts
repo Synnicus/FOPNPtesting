@@ -69,7 +69,7 @@ test('chem and equipment pickers remain openable at zero AP without spending AP 
   assert.equal((source.match(/GM ACTIONS/g) ?? []).length, 2);
   assert.equal((source.match(/fontStyle: 'italic', textAlign: 'center'/g) ?? []).length, 2);
   assert.match(source, /useInventoryItem\([\s\S]*?CHEM_AP_COST[\s\S]*?\);/);
-  assert.match(source, /spendAP\(attacker\.id, AP_COSTS\.EQUIP_WEAPON\)/);
+  assert.match(source, /equipWeaponApCost\(attacker\)/);
 });
 
 test('visualizer and calculator remove duplicate paid ammo controls', () => {
@@ -111,13 +111,13 @@ test('Equip/Switch offers one AP-costed weapon or ammo choice in both action men
   const weaponPicker = source.slice(weaponPickerStart, handChoiceStart);
   assert.ok(weaponPickerStart >= 0 && handChoiceStart > weaponPickerStart);
   assert.match(weaponPicker, /title=\{weaponPickerFree \? 'SET WEAPON \(FREE\)' : 'SWITCH WEAPON \/ AMMO'\}/);
-  assert.match(weaponPicker, /Cost \$\{AP_COSTS\.EQUIP_WEAPON\} AP — choose one weapon or ammo change/);
+  assert.match(weaponPicker, /Cost \$\{equipmentSwitchCost\} AP — choose one weapon or ammo change/);
   assert.match(weaponPicker, /centerText/);
   assert.match(weaponPicker, /tabs=\{\[\s*\{\s*key: 'weapon'/);
   assert.match(weaponPicker, /activeTab=\{weaponPickerTab\}/);
   assert.match(weaponPicker, /options=\{weaponPickerTab === 'weapon' \?/);
   assert.match(weaponPicker, /ammoPickerSelectableTypes\.map/);
-  assert.match(weaponPicker, /handleSetAmmo\(id, weaponPickerFree \? undefined : AP_COSTS\.EQUIP_WEAPON\)/);
+  assert.match(weaponPicker, /handleSetAmmo\(id, weaponPickerFree \? undefined : equipmentSwitchCost\)/);
   assert.match(source, /const openWeaponPicker = useCallback\(\(free: boolean\)/);
   assert.equal((source.match(/onPress: \(\) => openWeaponPicker\(false\)/g) ?? []).length, 2,
     'Both visualizer and calculator paid action menus open the combined picker');
@@ -133,12 +133,12 @@ test('Equip/Switch offers one AP-costed weapon or ammo choice in both action men
   const ammoHandlerEnd = source.indexOf('// Equip into a specific hand', ammoHandlerStart);
   const ammoHandler = source.slice(ammoHandlerStart, ammoHandlerEnd);
   assert.match(ammoHandler, /const shouldCharge = apCostOverride !== undefined/);
-  assert.match(ammoHandler, /const effectiveAmmoChangeCost = apCostOverride \?\? AP_COSTS\.EQUIP_WEAPON/);
+  assert.match(ammoHandler, /const effectiveAmmoChangeCost = apCostOverride \?\? equipWeaponApCost\(apActor\)/);
   assert.match(ammoHandler, /if \(apCostOverride !== undefined\) setShowWeaponPicker\(false\)/);
 
   const equipHandlerStart = source.indexOf('const handleEquipWeapon');
   const equipHandlerEnd = source.indexOf('// Weapons the attacker can switch to', equipHandlerStart);
-  assert.match(source.slice(equipHandlerStart, equipHandlerEnd), /if \(!free && !spendAP\(attacker\.id, AP_COSTS\.EQUIP_WEAPON\)\)/);
+  assert.match(source.slice(equipHandlerStart, equipHandlerEnd), /if \(!free && !spendAP\(attacker\.id, switchCost\)\)/);
 });
 
 test('free GM picker supports weapon and ammo changes in one open modal', () => {
@@ -146,7 +146,7 @@ test('free GM picker supports weapon and ammo changes in one open modal', () => 
   const pickerEnd = source.indexOf('visible={!!pendingHandChoice}', pickerStart);
   const weaponPicker = source.slice(pickerStart, pickerEnd);
   assert.match(weaponPicker, /tabs=\{\[\s*\{\s*key: 'weapon'/);
-  assert.match(weaponPicker, /if \(weaponPickerTab === 'ammo'\) \{\s*handleSetAmmo\(id, weaponPickerFree \? undefined : AP_COSTS\.EQUIP_WEAPON\)/);
+  assert.match(weaponPicker, /if \(weaponPickerTab === 'ammo'\) \{\s*handleSetAmmo\(id, weaponPickerFree \? undefined : equipmentSwitchCost\)/);
   assert.match(weaponPicker, /if \(!weaponPickerFree\) setShowWeaponPicker\(false\)/);
 
   const ammoHandlerStart = source.indexOf('const handleSetAmmo');

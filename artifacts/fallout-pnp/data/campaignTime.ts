@@ -335,10 +335,11 @@ function applyAddictionTimeline(
   for (let index = 0; index < addictions.length; index += 1) {
     let addiction = addictions[index];
     if (addiction.withdrawalStartedAtCampaignMinute === undefined) continue;
+    const withdrawalStartedAt = addiction.withdrawalStartedAtCampaignMinute;
     const chem = addiction.chemId.toLowerCase();
     const halfTime = (current.traits ?? []).includes('flower_child') && chem !== 'alcohol';
     const stageMinutes = (halfTime ? 12 : 24) * CAMPAIGN_MINUTES_PER_HOUR;
-    const elapsed = end - addiction.withdrawalStartedAtCampaignMinute;
+    const elapsed = end - withdrawalStartedAt;
     const nextStage = elapsed >= stageMinutes * 3
       ? 'addictionRecovery'
       : elapsed >= stageMinutes * 2
@@ -352,7 +353,7 @@ function applyAddictionTimeline(
     }
     if (nextStage === 'addictionRecovery') {
       let checkAt = addiction.nextRecoveryCheckAtCampaignMinute
-        ?? addiction.withdrawalStartedAtCampaignMinute + stageMinutes * 3 + CAMPAIGN_MINUTES_PER_HOUR;
+        ?? withdrawalStartedAt + stageMinutes * 3 + CAMPAIGN_MINUTES_PER_HOUR;
       let successes = addiction.recoverySuccesses ?? 0;
       let failures = addiction.recoveryFailures ?? 0;
       while (checkAt <= end && successes < 5 && failures < 5) {
@@ -424,7 +425,7 @@ function applyPoisonTimers(
           : dose.poisonType === 'B' ? 2
             : dose.poisonType === 'D' ? 4 : 6;
         while ((dose.nextTickAtCampaignMinute ?? Number.POSITIVE_INFINITY) <= end
-          && (dose.nextTickAtCampaignMinute ?? 0) < (dose.expiresAtCampaignMinute ?? Number.POSITIVE_INFINITY)) {
+          && (dose.nextTickAtCampaignMinute ?? 0) <= (dose.expiresAtCampaignMinute ?? Number.POSITIVE_INFINITY)) {
           const roll = rollD100(rolls);
           const resisted = roll <= enduranceTarget(current);
           const appliedDamage = resisted
@@ -487,11 +488,13 @@ function applyPoisonTimers(
     current = {
       ...current,
       campaignTimeKnockedOutUntilMinute: undefined,
-      isKnockedOut: false,
-      knockOutRoundsLeft: 0,
-      position: 'prone',
+      ...(current.currentHp > 0 ? {
+        isKnockedOut: false,
+        knockOutRoundsLeft: 0,
+        position: 'prone' as const,
+      } : {}),
     };
-    logs.push(`${current.name} wakes after the poison coma.`);
+    if (current.currentHp > 0) logs.push(`${current.name} wakes after the poison coma.`);
   }
   return { ...current, effects };
 }
@@ -678,6 +681,85 @@ export function formatCampaignDuration(minutes: number): string {
   if (days > 0) return `${days}d ${hours}h`;
   if (hours > 0) return `${hours}h ${mins}m`;
   return `${mins}m`;
+}
+
+export interface CharacterCampaignTimer {
+  id: string;
+  label: string;
+  remaining: number;
+}
+
+export function getCharacterCampaignTimers(character: Character, now: number): CharacterCampaignTimer[] {
+  const timers: CharacterCampaignTimer[] = [];
+  for (const effect of character.effects ?? []) {
+    if (effect.expiresAtCampaignMinute !== undefined && effect.expiresAtCampaignMinute >= now) {
+      timers.push({ id: `effect-${effect.id}`, label: effect.name, remaining: effect.expiresAtCampaignMinute - now });
+    }
+    for (const dose of effect.poisonDoses ?? []) {
+      if (dose.nextTickAtCampaignMinute !== undefined && dose.nextTickAtCampaignMinute >= now) {
+        timers.push({ id: `poison-${dose.id}`, label: `Type ${dose.poisonType} poison tick`, remaining: dose.nextTickAtCampaignMinute - now });
+      }
+      if (dose.comaAtCampaignMinute !== undefined && dose.comaAtCampaignMinute >= now) {
+        timers.push({ id: `poison-coma-${dose.id}`, label: 'Type F poison coma', remaining: dose.comaAtCampaignMinute - now });
+      }
+      if (dose.comaEndsAtCampaignMinute !== undefined && dose.comaEndsAtCampaignMinute >= now) {
+        timers.push({ id: `poison-coma-end-${dose.id}`, label: 'Type F coma ends', remaining: dose.comaEndsAtCampaignMinute - now });
+      }
+      if (dose.nextEnduranceCheckAtCampaignMinute !== undefined && dose.nextEnduranceCheckAtCampaignMinute >= now) {
+        timers.push({ id: `poison-endurance-${dose.id}`, label: 'Type F daily Endurance check', remaining: dose.nextEnduranceCheckAtCampaignMinute - now });
+      }
+      if (dose.expiresAtCampaignMinute !== undefined && dose.expiresAtCampaignMinute >= now) {
+        timers.push({ id: `poison-expiry-${dose.id}`, label: `Type ${dose.poisonType} poison ends`, remaining: dose.expiresAtCampaignMinute - now });
+      }
+    }
+  }
+  for (const event of character.campaignTimeEvents ?? []) {
+    if (event.triggered || event.dueAtCampaignMinute < now) continue;
+    timers.push({
+      id: `event-${event.id}`,
+      label: event.kind === 'radiation-onset'
+        ? `${event.threshold}-RAD sickness progression`
+        : event.kind === 'radiation-unconscious'
+          ? '1,000-RAD unconsciousness'
+          : event.kind === 'radiation-death'
+            ? '800-RAD fatal window'
+            : event.kind === 'radaway-dose'
+              ? `RadAway dose ${event.dose}/2`
+              : 'Injury recovery',
+      remaining: event.dueAtCampaignMinute - now,
+    });
+  }
+  for (const addiction of character.addictions ?? []) {
+    if (addiction.withdrawalStartedAtCampaignMinute === undefined) continue;
+    const stageMinutes = (character.traits ?? []).includes('flower_child') && addiction.chemId !== 'alcohol' ? 12 * 60 : 24 * 60;
+    if (addiction.stage === 'addictionRecovery') {
+      const checkAt = addiction.nextRecoveryCheckAtCampaignMinute
+        ?? addiction.withdrawalStartedAtCampaignMinute + stageMinutes * 3 + 60;
+      timers.push({
+        id: `addiction-check-${addiction.chemId}`,
+        label: `${addiction.lastKnownChemName ?? addiction.chemId} Endurance check`,
+        remaining: Math.max(0, checkAt - now),
+      });
+    } else {
+      const nextStageAt = addiction.withdrawalStartedAtCampaignMinute
+        + stageMinutes * (addiction.stage === 'dependent' ? 1 : addiction.stage === 'minorWithdrawal' ? 2 : 3);
+      timers.push({
+        id: `addiction-${addiction.chemId}`,
+        label: `${addiction.lastKnownChemName ?? addiction.chemId} withdrawal`,
+        remaining: Math.max(0, nextStageAt - now),
+      });
+    }
+  }
+  for (const injury of character.injuries ?? []) {
+    if (injury.isActive && injury.recoveryRestMinutesRemaining !== undefined) {
+      timers.push({
+        id: `injury-${injury.id}`,
+        label: `${injury.location} recovery (resting time)`,
+        remaining: injury.recoveryRestMinutesRemaining,
+      });
+    }
+  }
+  return timers.sort((left, right) => left.remaining - right.remaining);
 }
 
 export function scheduleRadAway(
