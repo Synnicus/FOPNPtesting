@@ -20,7 +20,7 @@ export const REPLICA_KEYS = [
   'lootTables', 'encounterTables', 'campaignMaps', 'areaProfileRangeOverrides', 'hardcoreRadiationRules',
   'aimingSpendsAP', 'floatingCombatTextEnabled', 'visualTheme', 'missingExplosiveBlastZoneHouseRule',
   'automaticInventoryTrackingEnabled', 'ammoWeightEnabled', 'mutantGhoulRadiationRules',
-  'ghoulRadiationHealingOption', 'vehicleCrashExitMode',
+  'ghoulRadiationHealingOption', 'vehicleCrashExitMode', 'fo3LocalAssetsEnabled',
 ] as const;
 
 const MAX_LOG_ENTRIES = 200;

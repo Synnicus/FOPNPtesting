@@ -11,6 +11,7 @@ import {
 } from '@/components/LocalizedText';
 import { useColors } from '@/hooks/useColors';
 import { useApp } from '@/context/AppContext';
+import Fo3LobbyCard from '@/components/Fo3LobbyCard';
 import { useMultiplayer } from '@/context/MultiplayerContext';
 import { SpeakingIndicator } from '@/components/PlayerNameplate';
 import { normalizePassphrase } from '@/data/discordSession';
@@ -228,6 +229,8 @@ export default function MultiplayerLobby() {
                 ) : <Text style={{ color: c.mutedForeground, fontSize: 10 }}>Starting Discord Activity connection…</Text>}
               </Section>
             )}
+
+            <Fo3LobbyCard />
 
             {!m.role && m.discordActivity && m.discordReady && (
               <Section title="DISCORD SESSION">
