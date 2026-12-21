@@ -972,6 +972,8 @@ export interface CharacterInventoryItem {
 /** Character-owned board artwork and miniature model settings, reused whenever placed. */
 export interface CharacterBoardAppearance {
   imageDataUri?: string;
+  /** Keep the custom 2D standee when local FO3/FNV 3D figures are enabled. */
+  styleOverride?: boolean;
   /** Selects the 2D board icon source; the 3D standee still uses uploaded board artwork. */
   boardArtworkSource?: 'boardArtwork' | 'characterPortrait';
   /** Generated vehicle-image extrusion settings; visual only. */

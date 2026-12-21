@@ -4,6 +4,8 @@ export interface RadioStationSong {
   id: string;
   /** Bundled filename for built-in songs or App Storage filename for custom songs. */
   file: string | null;
+  /** Optional direct stream URL or a user-supplied audio data URI, shared only while playing. */
+  audioSource?: string;
   title: string;
   artist: string | null;
 }
@@ -53,7 +55,10 @@ export function isRadioStationSong(value: unknown): value is RadioStationSong {
     && validFile
     && typeof song.title === 'string'
     && song.title.length <= 200
-    && (song.artist === null || (typeof song.artist === 'string' && song.artist.length <= 200));
+    && (song.artist === null || (typeof song.artist === 'string' && song.artist.length <= 200))
+    && (song.audioSource === undefined || typeof song.audioSource === 'string'
+      && song.audioSource.length <= 48_000_000
+      && (/^https?:\/\/[^\s]+$/i.test(song.audioSource) || /^data:audio\/[a-z0-9.+-]+;base64,/i.test(song.audioSource)));
 }
 
 export function isRadioStationRecord(value: unknown): value is RadioStation {

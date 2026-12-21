@@ -18,6 +18,7 @@ import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
 import { KeyboardAwareScrollViewCompat } from '@/components/KeyboardAwareScrollViewCompat';
 import { useApp } from '@/context/AppContext';
+import { useMultiplayer } from '@/context/MultiplayerContext';
 import { useLocalization } from '@/context/LocalizationContext';
 import { useColors } from '@/hooks/useColors';
 import { useMobileWebLandscape } from '@/hooks/useMobileWebLandscape';
@@ -336,6 +337,7 @@ function ThemeSwitch({
   activeColor,
   inactiveColor,
   thumbColor,
+  disabled = false,
 }: {
   value: boolean;
   onValueChange: (value: boolean) => void;
@@ -345,6 +347,7 @@ function ThemeSwitch({
   activeColor: string;
   inactiveColor: string;
   thumbColor: string;
+  disabled?: boolean;
 }) {
   return (
     <Pressable
@@ -354,6 +357,7 @@ function ThemeSwitch({
       accessibilityState={{ checked: value }}
       testID={testID}
       onPress={() => onValueChange(!value)}
+      disabled={disabled}
       hitSlop={8}
       style={{
         width: 48,
@@ -386,12 +390,14 @@ function PreferenceSwitchRow({
   value,
   onValueChange,
   testID,
+  disabled = false,
 }: {
   label: string;
   description: string;
   value: boolean;
   onValueChange: (value: boolean) => void;
   testID: string;
+  disabled?: boolean;
 }) {
   const palette = useColors();
   return (
@@ -422,6 +428,7 @@ function PreferenceSwitchRow({
         activeColor={palette.primary}
         inactiveColor={palette.border}
         thumbColor={palette.card}
+        disabled={disabled}
       />
     </View>
   );
@@ -746,6 +753,9 @@ export default function CampaignOptionsModal({
   hideLanguageOptions?: boolean;
 }) {
   const palette = useColors();
+  const multiplayer = useMultiplayer();
+  const radio = useVaultRadioStatus();
+  const followsGmRadio = multiplayer.role === 'player';
   const insets = useSafeAreaInsets();
   const mobileWebLandscape = useMobileWebLandscape();
   const testSoundPlayer = useAudioPlayer(null);
@@ -840,7 +850,7 @@ export default function CampaignOptionsModal({
     canSkip,
     skipPrevious,
     skipNext,
-  } = useVaultRadioStatus();
+  } = radio;
   const [showRadioStations, setShowRadioStations] = useState(false);
   const [showGameplayOptions, setShowGameplayOptions] = useState(false);
   const [showLanguageOptions, setShowLanguageOptions] = useState(false);
@@ -1335,18 +1345,21 @@ export default function CampaignOptionsModal({
               </>
             )}
             <PreferenceSwitchRow
-              label="Enable Radio"
-              description="Pauses in the background and resumes on return. Calls or other interruptions resume only if the device restores audio focus."
+              label={followsGmRadio ? 'Synced with GM Radio' : 'Enable Radio'}
+              description={followsGmRadio
+                ? 'Following the GM station, track, and playback state. Volume and mute stay local to this device.'
+                : 'Pauses in the background and resumes on return. Calls or other interruptions resume only if the device restores audio focus.'}
               value={musicEnabled}
               onValueChange={setMusicEnabled}
               testID="radio-toggle"
+              disabled={followsGmRadio}
             />
             {musicEnabled && (
               <>
                 <VaultRadioNowPlaying
                   track={currentTrack}
                   hasPlaybackError={hasPlaybackError}
-                  canSkip={canSkip}
+                  canSkip={canSkip && !followsGmRadio}
                   onPrevious={skipPrevious}
                   onNext={skipNext}
                 />
@@ -1357,12 +1370,20 @@ export default function CampaignOptionsModal({
                   onValueChange={setMusicVolume}
                   testID="radio-volume"
                 />
+                <PreferenceSwitchRow
+                  label="Mute Radio on This Device"
+                  description="Mute this device without changing the GM's radio."
+                  value={radio.localMuted}
+                  onValueChange={radio.setLocalMuted}
+                  testID="radio-local-mute"
+                />
               </>
             )}
             <TouchableOpacity
               accessibilityRole="button"
               accessibilityLabel="Change Radio Station"
               testID="radio-station-change"
+              disabled={followsGmRadio}
               onPress={() => setShowRadioStations(true)}
               style={{
                 minHeight: 46,
@@ -1375,6 +1396,7 @@ export default function CampaignOptionsModal({
                 borderColor: palette.border,
                 borderRadius: palette.radius,
                 backgroundColor: palette.secondary,
+                opacity: followsGmRadio ? 0.5 : 1,
               }}
             >
               <Feather name="radio" size={15} color={palette.primary} />

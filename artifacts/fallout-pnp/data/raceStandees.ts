@@ -1,5 +1,5 @@
-import type { RaceType } from '../context/types';
-import { getBuiltInRaceTagId } from './races.ts';
+import type { PortraitFitMode, PortraitOffset, RaceType } from '../context/types';
+import { getBuiltInRaceTagId, getRacePortraitCardKind } from './races.ts';
 
 /** Bundled portrait standees used only when a character has no custom artwork. */
 export const DEFAULT_RACE_STANDEES: Record<RaceType, number> = {
@@ -200,6 +200,45 @@ const TOP_FOCUSED_RACE_PORTRAITS = new Set<number>([
   BROTHERHOOD_PALADIN_PORTRAIT,
   ENCLAVE_SOLDIER_PORTRAIT,
 ]);
+export interface RaceCardPortraitFraming {
+  kind: 'humanoid' | 'creature';
+  fit: PortraitFitMode;
+  offset: PortraitOffset;
+  width: number;
+  height: number;
+}
+
+/**
+ * Card framing is distinct from the square crop used by tokens and HUD portraits.
+ * Creatures use contain so their recognizable body stays visible; humanoids use
+ * a portrait window with the head anchored high.
+ */
+export function defaultRaceCardPortraitFraming(
+  race: RaceType | undefined,
+  raceTagIds: readonly string[] = [],
+  viewportWidth = 0,
+  overrides: { fit?: PortraitFitMode; offset?: PortraitOffset } = {},
+): RaceCardPortraitFraming {
+  const kind = getRacePortraitCardKind(race, raceTagIds);
+  const desktop = viewportWidth >= 900;
+  const defaultFit: PortraitFitMode = kind === 'creature' ? 'contain' : 'cover';
+  const defaultOffset: PortraitOffset = kind === 'creature'
+    ? { x: 0.5, y: 0.5 }
+    : { x: 0.5, y: desktop ? 0.04 : 0.02 };
+  const hasSavedOverride = overrides.fit !== undefined || overrides.offset !== undefined;
+
+  return {
+    kind,
+    fit: overrides.fit ?? (hasSavedOverride ? 'cover' : defaultFit),
+    offset: overrides.offset ?? (hasSavedOverride ? { x: 0.5, y: 0.5 } : defaultOffset),
+    width: kind === 'creature'
+      ? (desktop ? 104 : 60)
+      : (desktop ? 96 : 68),
+    height: kind === 'creature'
+      ? (desktop ? 96 : 64)
+      : (desktop ? 104 : 72),
+  };
+}
 
 function resolveRaceArtwork(
   race: RaceType | undefined,

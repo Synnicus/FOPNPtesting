@@ -14,6 +14,7 @@ import { Platform } from 'react-native';
 import { router } from 'expo-router';
 import { useApp } from '@/context/AppContext';
 import { useVaultRadioStatus } from '@/context/VaultRadioContext';
+import { isVaultRadioBroadcastState, type VaultRadioBroadcastState } from '@/data/vaultRadio';
 import {
   buildAssignedCharacterSheet,
   buildSessionSnapshot,
@@ -63,7 +64,10 @@ import {
 import { selectRelayUrls } from '@/data/multiplayerRelays';
 import { makeChunkedState, type ChunkedRoom } from '@/context/chunkedState';
 import { attachBoardSync, type BoardSyncController } from '@/context/boardSyncTransport';
-import { hydrateBoardView, type SyncBoardView, type SyncEvent, type SyncObservation } from '@/data/multiplayerSync';
+import {
+  buildCharacterArtworkSnapshot, hydrateBoardView, isCharacterArtworkSnapshot, mergeCharacterArtworkSnapshot,
+  sameCharacterArtworkSnapshot, type CharacterArtworkSnapshot, type SyncBoardView, type SyncEvent, type SyncObservation,
+} from '@/data/multiplayerSync';
 import {
   UNRESTRICTED,
   playerControlsRestricted,
@@ -285,6 +289,8 @@ interface MultiplayerContextValue {
   publishLiveCombat: (state: Omit<LiveCombatState, 'seq' | 'sentAt'> | null) => void;
   /** Players: the GM's live board with downloaded images filled in; null until the first full sync. */
   syncedBoard: SyncBoardView | null;
+  /** All campaign character art after the GM's content-addressed assets finish downloading. */
+  characterArtwork: CharacterArtworkSnapshot;
   /** True once a player device holds the GM's full campaign and can run the real combat screens. */
   replicaReady: boolean;
   replicaStatus: { campaignCopy: boolean; board: boolean; error: string | null };
@@ -335,6 +341,7 @@ interface MultiplayerContextValue {
   /** Player-to-host, host-validated AP-consuming combat declaration. */
   submitCombatAction: (action: Omit<PlayerCombatActionIntent, 'id'>) => Promise<void>;
   uploadAppearanceImage: (characterId: string, data: string) => Promise<string>;
+  uploadAppearanceAsset: (characterId: string, data: string) => Promise<string>;
   submitAppearanceUpdate: (update: Omit<PlayerAppearanceUpdateIntent, 'id'>) => Promise<void>;
   searchFo3Catalog: (characterId: string, type: Fo3RecordType, query: string) => Promise<Fo3Record[]>;
   intentResult: PlayerIntentResult | null;
@@ -360,7 +367,11 @@ export function MultiplayerProvider({ children }: { children: React.ReactNode })
   const [snapshot, setSnapshot] = useState<SessionSnapshot | null>(null);
   const [syncedView, setSyncedView] = useState<SyncBoardView | null>(null);
   const [assetVersion, setAssetVersion] = useState(0);
+  const [characterArtwork, setCharacterArtwork] = useState<CharacterArtworkSnapshot>([]);
   const boardSyncRef = useRef<BoardSyncController | null>(null);
+  const radioSyncStateRef = useRef<import('@/context/chunkedState').ChunkedState<VaultRadioBroadcastState | null> | null>(null);
+  const characterArtworkStateRef = useRef<import('@/context/chunkedState').ChunkedState<CharacterArtworkSnapshot> | null>(null);
+  const lastCharacterArtworkRef = useRef<CharacterArtworkSnapshot>([]);
   const syncListenersRef = useRef(new Set<(events: SyncEvent[]) => void>());
   const [assignedCharacter, setAssignedCharacter] = useState<AssignedCharacterSheet | null>(null);
   const [intentResult, setIntentResult] = useState<PlayerIntentResult | null>(null);
@@ -648,6 +659,10 @@ export function MultiplayerProvider({ children }: { children: React.ReactNode })
     preserveReconnect = false,
     preserveCombatFx = false,
   }: { preserveReconnect?: boolean; preserveCombatFx?: boolean } = {}) => {
+    radio.setRemoteBroadcastState(null);
+    setCharacterArtwork([]);
+    characterArtworkStateRef.current = null;
+    lastCharacterArtworkRef.current = [];
     if (!preserveReconnect) {
       reconnectRoomRef.current = null;
       networkInterruptedRef.current = false;
@@ -679,6 +694,7 @@ export function MultiplayerProvider({ children }: { children: React.ReactNode })
     hostLiveCombatActorRef.current = null;
     setLiveCombat(null);
     snapshotStateRef.current = null;
+    radioSyncStateRef.current = null;
     playerPatchActionRef.current = null;
     aimActionRef.current = null;
     aimLastRef.current.clear();
@@ -760,7 +776,7 @@ export function MultiplayerProvider({ children }: { children: React.ReactNode })
     setAssignments({});
     setPlayerCampaignCopyStatuses({});
     setError(null);
-  }, []);
+  }, [radio.setRemoteBroadcastState]);
 
   const connectRoom = useCallback(async (
     roomName: string,
@@ -808,6 +824,28 @@ export function MultiplayerProvider({ children }: { children: React.ReactNode })
         { isHost: asHost, validate: next => next === null || isSessionSnapshot(next) },
       );
       unsubsRef.current.push(() => snapshotState.dispose());
+      const radioSyncState = makeChunkedState<VaultRadioBroadcastState | null>(
+        room as unknown as ChunkedRoom, 'vault-radio-state', null,
+        { isHost: asHost, validate: next => next === null || isVaultRadioBroadcastState(next) },
+      );
+      radioSyncStateRef.current = radioSyncState;
+      unsubsRef.current.push(() => radioSyncState.dispose());
+    const artworkSyncState = makeChunkedState<CharacterArtworkSnapshot>(
+      room as unknown as ChunkedRoom, 'character-artwork-state', [],
+      { isHost: asHost, validate: isCharacterArtworkSnapshot },
+    );
+    characterArtworkStateRef.current = artworkSyncState;
+    unsubsRef.current.push(() => artworkSyncState.dispose());
+    if (!asHost) {
+      unsubsRef.current.push(artworkSyncState.onChange((next, ctx) => {
+        if (ctx.roles.includes('admin')) setCharacterArtwork(next);
+      }, { replay: true }));
+    }
+      if (!asHost) {
+        unsubsRef.current.push(radioSyncState.onChange((next, ctx) => {
+          if (ctx.roles.includes('admin')) radio.setRemoteBroadcastState(next);
+        }, { replay: true }));
+      }
       const assignmentsState = room.makeState<Record<string, string>>('assignments', {}, {
         roles: 'admin',
         validate: next => !!next && typeof next === 'object' && !Array.isArray(next)
@@ -939,9 +977,12 @@ export function MultiplayerProvider({ children }: { children: React.ReactNode })
         },
         onPlayerAsset: (peerId, characterId, id, data) => {
           uploadedPlayerAssetsRef.current.set(`${peerId}|${characterId}|${id}`, data);
-          if (uploadedPlayerAssetsRef.current.size > 32) {
+          const cachedChars = () => [...uploadedPlayerAssetsRef.current.values()]
+            .reduce((total, asset) => total + asset.length, 0);
+          while (uploadedPlayerAssetsRef.current.size > 32 || cachedChars() > 64_000_000) {
             const oldest = uploadedPlayerAssetsRef.current.keys().next().value;
             if (oldest) uploadedPlayerAssetsRef.current.delete(oldest);
+            else break;
           }
         },
       });
@@ -1348,7 +1389,7 @@ export function MultiplayerProvider({ children }: { children: React.ReactNode })
         if (!result.ok) return { id: intent.id, ok: false, message: result.message.slice(0, 240) };
         if (result.changed) {
           currentApp.updateCharacter(result.character);
-          for (const assetId of [intent.portraitAssetId, intent.boardImageAssetId]) {
+          for (const assetId of [intent.portraitAssetId, intent.boardImageAssetId, intent.boardModelAssetId]) {
             if (assetId) uploadedPlayerAssetsRef.current.delete(`${peerId}|${intent.characterId}|${assetId}`);
           }
         }
@@ -1548,12 +1589,16 @@ export function MultiplayerProvider({ children }: { children: React.ReactNode })
           if (intent.boardImageAssetId === null) delete boardAppearance.imageDataUri;
           else boardAppearance.imageDataUri = uploaded(intent.boardImageAssetId);
         }
+        if (intent.styleOverride !== undefined) boardAppearance.styleOverride = intent.styleOverride;
         const nextCharacter = {
           ...current,
+          ...(intent.styleOverride !== undefined
+            ? { boardAppearance: { ...current.boardAppearance, styleOverride: intent.styleOverride } }
+            : {}),
           ...(intent.portraitAssetId !== undefined
             ? { portrait: intent.portraitAssetId === null ? undefined : uploaded(intent.portraitAssetId) }
             : {}),
-          ...(intent.boardImageAssetId !== undefined ? { boardAppearance } : {}),
+          ...(intent.boardImageAssetId !== undefined || intent.styleOverride !== undefined ? { boardAppearance } : {}),
           ...(intent.fo3Appearance !== undefined
             ? { fo3Appearance: normalizePlayerFo3Appearance(intent.fo3Appearance, current.race) }
             : {}),
@@ -2176,12 +2221,13 @@ export function MultiplayerProvider({ children }: { children: React.ReactNode })
     });
   }, [role]);
 
-  const uploadAppearanceImage = useCallback(async (characterId: string, data: string) => {
+  const uploadAppearanceAsset = useCallback(async (characterId: string, data: string) => {
     if (role !== 'player') throw new Error('Only a player client can upload character artwork.');
     const sync = boardSyncRef.current;
     if (!sync) throw new Error('Join a multiplayer session first.');
     return sync.uploadAsset(characterId, data);
   }, [role]);
+  const uploadAppearanceImage = uploadAppearanceAsset;
 
   const submitAppearanceUpdate = useCallback(async (update: Omit<PlayerAppearanceUpdateIntent, 'id'>) => {
     if (role !== 'player') throw new Error('Only a player client can submit appearance changes.');
@@ -2273,6 +2319,19 @@ export function MultiplayerProvider({ children }: { children: React.ReactNode })
   useEffect(() => {
     if (role !== 'host' || status !== 'hosting' || !app.loaded) return undefined;
     const timer = setTimeout(() => {
+      const state = characterArtworkStateRef.current;
+      const next = buildCharacterArtworkSnapshot(app.characters);
+      if (!sameCharacterArtworkSnapshot(lastCharacterArtworkRef.current, next)) {
+        lastCharacterArtworkRef.current = next;
+        if (state) void state.set(next);
+      }
+    }, 80);
+    return () => clearTimeout(timer);
+  }, [role, status, app.loaded, app.characters]);
+
+  useEffect(() => {
+    if (role !== 'host' || status !== 'hosting' || !app.loaded) return undefined;
+    const timer = setTimeout(() => {
       const previous = hostReplicaBaselineRef.current;
       if (!previous) {
         hostReplicaBaselineRef.current = currentReplica;
@@ -2320,6 +2379,45 @@ export function MultiplayerProvider({ children }: { children: React.ReactNode })
     role, status, app.loaded, app.campaignName, app.currentRound, app.combatActive, app.activeEntryId,
     app.initiativeEntries, app.characters, app.tacticalMaps, app.activeTacticalMapId, app.combatLogEntries,
     app.allWeapons, app.allArmor, publicRadioTrack,
+  ]);
+
+  useEffect(() => {
+    if (role !== 'host' || status !== 'hosting' || !app.loaded) return;
+    let active = true;
+    const publishRadioState = async () => {
+      const state = radioSyncStateRef.current;
+      const track = radio.currentTrack;
+      let audioDataUri: string | undefined;
+      if (track && !track.bundled) audioDataUri = await radio.getCurrentTrackDataUri();
+      if (!active || radioSyncStateRef.current !== state || !state) return;
+      const now = Date.now();
+      const broadcast: VaultRadioBroadcastState = {
+        sentAt: now,
+        isPlaying: radio.isRadioPlaying,
+        activeStationId: app.activeRadioStationId,
+        activeTrackId: track?.id ?? null,
+        track: track ? {
+          id: track.id,
+          file: track.file,
+          title: track.title,
+          artist: track.artist,
+          ...(track.bundled ? { bundled: true as const } : {}),
+          ...(track.audioSource?.startsWith('http') ? { audioSource: track.audioSource } : {}),
+        } : null,
+        trackStartedAtTimestamp: track && radio.isRadioPlaying
+          ? now - Math.max(0, radio.playbackOffset) * 1000
+          : null,
+        elapsedOffsetSeconds: Math.max(0, radio.playbackOffset),
+        ...(audioDataUri ? { audioDataUri } : {}),
+      };
+      await state.set(broadcast);
+    };
+    void publishRadioState();
+    const timer = setInterval(() => { void publishRadioState(); }, 1500);
+    return () => { active = false; clearInterval(timer); };
+  }, [
+    role, status, app.loaded, app.activeRadioStationId, radio.currentTrack,
+    radio.isRadioPlaying, radio.playbackOffset, radio.getCurrentTrackDataUri,
   ]);
 
   useEffect(() => {
@@ -2376,17 +2474,10 @@ export function MultiplayerProvider({ children }: { children: React.ReactNode })
   }, [playerReplicaActive]);
   useEffect(() => {
     if (!playerReplicaActive || !replicaData) return;
-    const art = new Map((syncedBoard?.characters ?? []).map(item => [item.id, item]));
-    const characters = (replicaData.characters as Character[]).map(character => {
-      const visual = art.get(character.id);
-      return visual ? {
-        ...character,
-        ...(visual.portrait ? { portrait: visual.portrait } : {}),
-        ...(visual.portraitFit ? { portraitFit: visual.portraitFit } : {}),
-        ...(visual.portraitOffset ? { portraitOffset: visual.portraitOffset } : {}),
-        ...(visual.boardAppearance ? { boardAppearance: visual.boardAppearance } : {}),
-      } : character;
-    });
+    const characters = mergeCharacterArtworkSnapshot(
+      replicaData.characters as Character[],
+      characterArtwork,
+    );
     publishReplica({
       type: 'data',
       data: { ...replicaData, characters },
@@ -2394,7 +2485,7 @@ export function MultiplayerProvider({ children }: { children: React.ReactNode })
         ? { mapId: syncedBoard.mapId, mapName: syncedBoard.mapName, board: syncedBoard.board, library: syncedBoard.library }
         : null,
     });
-  }, [playerReplicaActive, replicaData, syncedBoard]);
+  }, [playerReplicaActive, replicaData, syncedBoard, characterArtwork]);
 
   const subscribeSyncEvents = useCallback((listener: (events: SyncEvent[]) => void) => {
     syncListenersRef.current.add(listener);
@@ -2525,13 +2616,13 @@ export function MultiplayerProvider({ children }: { children: React.ReactNode })
     available, status, role, error, roomCode, shareUrl, peers, discordActivity, discordReady, discordChannelId, discordConfigMissing,
      discordParticipants, discordCurrentUserName, snapshot, liveCombat,
      liveCombatSessions: Object.values(liveCombatSessions).sort((a, b) => b.sentAt - a.sentAt),
-     publishLiveCombat, syncedBoard, replicaReady: role === 'player' && !!replicaData && !!syncedBoard, replicaStatus: { campaignCopy: !!replicaData, board: !!syncedBoard, error: replicaTransferError }, playerCampaignCopyStatuses, remoteAims, publishAim, syncProgress, subscribeSyncEvents, assignedCharacter, dmMessages: privateDMHistory, assignments, selfUserId, displayName, passphrase, lastSession,
+      publishLiveCombat, syncedBoard, characterArtwork, replicaReady: role === 'player' && !!replicaData && !!syncedBoard, replicaStatus: { campaignCopy: !!replicaData, board: !!syncedBoard, error: replicaTransferError }, playerCampaignCopyStatuses, remoteAims, publishAim, syncProgress, subscribeSyncEvents, assignedCharacter, dmMessages: privateDMHistory, assignments, selfUserId, displayName, passphrase, lastSession,
     restrictPlayers, playerControlsRestricted: playerControlsRestricted(role, restrictPlayers),
     autoAcceptPlayerSheetEdits, pendingCharacterEdits: pendingCharacterEdits.map(({ intent: _intent, ...item }) => item),
     setRestrictPlayers, setAutoAcceptPlayerSheetEdits, resolveCharacterEdit, submitPlayerCharacterEdit,
     playerForCharacter, voiceUnavailable, lobbyOpen, openLobby, closeLobby,
     hostSession, joinDiscordActivity, joinSession, leaveSession, setDisplayName, setDiscordIdentity, assignCharacter, requestCharacterAssignment, pushCampaignCopy, sendDMMessage,
-    submitTokenMove, submitCombatAction, uploadAppearanceImage, submitAppearanceUpdate, searchFo3Catalog, intentResult,
+     submitTokenMove, submitCombatAction, uploadAppearanceImage, uploadAppearanceAsset, submitAppearanceUpdate, searchFo3Catalog, intentResult,
     requestCombatVisualizer, consumeCombatVisualizerRequest,
     combatVisualizerRequested, combatFxEvents, emitCombatFxEvent, respondToDMMessage,
   };

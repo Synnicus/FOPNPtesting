@@ -10,6 +10,8 @@ const visualizer = readFileSync(resolve(testDirectory, '../components/CombatVisu
 const multiplayerVisualizer = readFileSync(resolve(testDirectory, '../components/MultiplayerCombatVisualizer.tsx'), 'utf8');
 const board3d = readFileSync(resolve(testDirectory, '../components/tactical/Board3DCanvas.tsx'), 'utf8');
 const board2d = readFileSync(resolve(testDirectory, '../components/tactical/BoardCanvas.tsx'), 'utf8');
+const fo3Creator = readFileSync(resolve(testDirectory, '../components/tactical/Fo3CharacterCreatorModal.tsx'), 'utf8');
+const styleOverrideSwitch = readFileSync(resolve(testDirectory, '../components/tactical/StyleOverrideSwitch.tsx'), 'utf8');
 const tokenPanel = readFileSync(resolve(testDirectory, '../components/tactical/TokenPanel.tsx'), 'utf8');
 const facingDial = readFileSync(resolve(testDirectory, '../components/tactical/FacingDial.tsx'), 'utf8');
 const tacticalUI = readFileSync(resolve(testDirectory, '../components/tactical/ui.tsx'), 'utf8');
@@ -567,7 +569,12 @@ test('character basics and combat tokens share full-screen advanced board appear
   assert.match(board2d, /t\.boardArtworkSource === 'characterPortrait'/);
   assert.match(board2d, /fullBoardArtworkInIcon[\s\S]*?preserveAspectRatio=\{fullBoardArtworkInIcon \|\| fallbackCharacterArtwork \? 'xMidYMid meet' : 'xMidYMid slice'\}/);
   assert.doesNotMatch(board3d, /token\.boardArtworkSource === 'characterPortrait'/);
-  assert.match(board3d, /const characterImage = !isVehicle[\s\S]*?token\.imageDataUri \?\? character\.portrait \?\? defaultRaceStandee3D/);
+  assert.match(board3d, /const boardSprite = character\.boardAppearance/);
+  assert.match(board3d, /const characterImage = !isVehicle[\s\S]*?token\.imageDataUri \?\? boardSprite \?\? defaultRaceStandee3D/);
+  assert.match(board3d, /shouldUseFo3CharacterModel\(character, isFo3RenderingActive\(\)\)/);
+  assert.match(fo3Creator, /<StyleOverrideSwitch/);
+  assert.match(artworkModal, /<StyleOverrideSwitch/);
+  assert.match(styleOverrideSwitch, /Style Override \(Keep 2D Custom Sprite in 3D FO3\/FNV Mode\)/);
   assert.doesNotMatch(board3d, /imageOffset[XY]/);
   assert.match(artworkModal, /testID="board-artwork-upload"/);
   assert.match(artworkModal, /testID="board-model-upload"/);

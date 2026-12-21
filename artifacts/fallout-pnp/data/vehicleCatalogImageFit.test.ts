@@ -15,5 +15,5 @@ test('vehicle catalog artwork preserves proportions and uses the character-card 
   assert.match(fallback, /rotate\(90\)/);
   assert.doesNotMatch(fallback, /preserveAspectRatio="none"|scale\([^)]*\s/);
   assert.match(equipment, /fit=\{vehicle\.portraitFit \?\? 'cover'\}/);
-  assert.match(characters, /fit=\{character\.portraitFit \?\? 'cover'\}/);
+  assert.match(characters, /framing=\{portraitFraming\}/);
 });

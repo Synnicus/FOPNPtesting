@@ -32,6 +32,7 @@ import { ColorControl } from './ModelColorPicker';
 import { pickBoardModel } from './modelAssetPicker';
 import { decodeModelDataUri, inspectGlbTexturesAsync } from './modelFormat';
 import FacingDial from './FacingDial';
+import StyleOverrideSwitch from './StyleOverrideSwitch';
 import { Btn, Label, Note, Row, Section, Stepper } from './ui';
 import { tr } from './i18n';
 import { pickBoardImage } from './boardAssets';
@@ -59,12 +60,14 @@ export default function BoardArtworkManagerModal({
   token,
   onClose,
   onSave,
+  onStyleOverrideChange,
 }: {
   board: TacticalBoard;
   character: Character;
   token: BoardToken;
   onClose: () => void;
   onSave: (patch: Partial<BoardToken>, artworkCleared?: boolean) => void;
+  onStyleOverrideChange?: (enabled: boolean) => void;
 }) {
   const colors = useColors();
   const insets = useSafeAreaInsets();
@@ -437,6 +440,12 @@ export default function BoardArtworkManagerModal({
               contentContainerStyle={{ padding: 12, gap: 10 }}
               keyboardShouldPersistTaps="handled"
             >
+              {!vehicle ? (
+                <StyleOverrideSwitch
+                  value={character.boardAppearance?.styleOverride === true}
+                  onValueChange={enabled => onStyleOverrideChange?.(enabled)}
+                />
+              ) : null}
               <Section title="ICON VISUAL SETTINGS">
                 <View
                   testID="board-artwork-preview-controls"

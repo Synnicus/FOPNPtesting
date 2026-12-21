@@ -37,6 +37,7 @@ import { isCustomConsumableRecord } from './consumables.ts';
 import {
   buildPartitionSkinAttributes, buildSkinAttributes, makeNifBoneInverse, nifTransformToMatrix4,
 } from './fo3/model.ts';
+import { shouldUseFo3CharacterModel } from './fo3/appearance.ts';
 
 const stats = (n: number) => ({
   strength: n, perception: n, endurance: n, charisma: n, intelligence: n, agility: n, luck: n,
@@ -697,4 +698,17 @@ test('custom addiction uses the configured percentage, traits, and applies withd
   assert.equal(again.addictionCheck?.alreadyDependent, true);
   const addictions = setCharacterAddiction(undefined, item.id, 'majorWithdrawal', item.name, hit.addiction!.withdrawalMods);
   assert.equal(computeConditionModifiers({ addictions, conditions: [] }).statMods.strength! <= -2, true);
+});
+
+test('styleOverride keeps custom 2D artwork ahead of FO3/FNV 3D replacement', () => {
+  const customSprite = 'data:image/png;base64,AAAA';
+  const overriddenCharacter = {
+    boardAppearance: { imageDataUri: customSprite, styleOverride: true },
+  };
+  const normalCharacter = {
+    boardAppearance: { imageDataUri: customSprite, styleOverride: false },
+  };
+  assert.equal(shouldUseFo3CharacterModel(overriddenCharacter, true), false);
+  assert.equal(shouldUseFo3CharacterModel(normalCharacter, true), true);
+  assert.equal(shouldUseFo3CharacterModel(overriddenCharacter, false), false);
 });

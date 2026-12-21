@@ -4,8 +4,9 @@ import {
 } from './wireChunks.ts';
 import test from 'node:test';
 import {
-  AssetAssembler, SYNC_CHUNK_CHARS, applyValidatedDelta, assetIdFor, buildSyncBoardView, chunkAsset,
+  AssetAssembler, SYNC_CHUNK_CHARS, applyValidatedDelta, assetIdFor, buildCharacterArtworkSnapshot, buildSyncBoardView, chunkAsset,
   collectAssetRefs, mergeLiveBoardCharacterState,
+  isCharacterArtworkSnapshot, mergeCharacterArtworkSnapshot,
   deriveSyncEvents, diffBoardView, hydrateBoardView, isAssetWant, isSyncBoardView, isSyncDelta, isSyncEvent,
   type SyncObservation,
 } from './multiplayerSync.ts';
@@ -34,7 +35,7 @@ const source = (b: TacticalBoard) => ({
   characters: [{ id: 'pc' }, { id: 'stored', inStorage: true }],
 });
 
-test('public view externalizes images, drops models and stored tokens', () => {
+test('public view externalizes images, drops obstacle models and stored tokens', () => {
   const { view, assets } = buildSyncBoardView(source(board()));
   assert.equal(JSON.stringify(view).includes('data:'), false);
   assert.deepEqual(view.board.tokens.map(token => token.characterId), ['pc']);
@@ -66,6 +67,70 @@ test('public views carry only renderable character fields and sanitize character
   assert.equal(assets.size, 2);
   const hydrated = hydrateBoardView(view, id => assets.get(id));
   assert.equal(hydrated.characters[0]?.portrait, IMAGE);
+});
+
+test('all character portraits, sprites, and custom models stream as hashed chunks and hydrate onto every peer', () => {
+  const customModel = 'data:model/gltf-binary;base64,QUJD';
+  const snapshot = buildCharacterArtworkSnapshot([
+    {
+      id: 'assigned-player', portrait: IMAGE, portraitFit: 'contain', portraitOffset: { x: 0.2, y: 0.7 },
+      boardAppearance: {
+        imageDataUri: OTHER, modelDataUri: customModel, modelFormat: 'glb', modelName: 'Player model',
+        styleOverride: true,
+      },
+    } as Character,
+    { id: 'off-board-character', portrait: OTHER } as Character,
+  ]);
+  assert.equal(isCharacterArtworkSnapshot(snapshot), true);
+  const { value: lean, assets } = externalizeDataUris(snapshot);
+  assert.equal(assets.size, 3, 'portrait, board sprite, and custom model are all content-addressed');
+  assert.ok(lean[0]?.portrait?.startsWith('asset://'));
+  assert.ok(lean[0]?.boardAppearance?.imageDataUri?.startsWith('asset://'));
+  assert.ok(lean[0]?.boardAppearance?.modelDataUri?.startsWith('asset://'));
+
+  const received = new Map<string, string>();
+  const assembler = new WireChunkAssembler();
+  for (const [id, uri] of assets) {
+    for (const chunk of splitIntoWireChunks(id, uri)) {
+      assert.ok(wireChunkBytes(chunk) <= 12_000);
+      const result = assembler.accept(chunk);
+      if (result.status === 'complete') {
+        assert.ok(assetMatchesId(result.id, result.data));
+        received.set(result.id, result.data);
+      }
+    }
+  }
+  const hydrated = internalizeAssets(lean, id => received.get(id));
+  assert.equal(isCharacterArtworkSnapshot(hydrated), true);
+  for (const peerCharacters of [
+    [{ id: 'assigned-player' }, { id: 'off-board-character' }],
+    [{ id: 'assigned-player' }, { id: 'off-board-character' }],
+    [{ id: 'assigned-player' }, { id: 'off-board-character' }],
+  ] as Character[][]) {
+    const merged = mergeCharacterArtworkSnapshot(peerCharacters as Character[], hydrated);
+    assert.equal(merged[0]?.portrait, IMAGE);
+    assert.equal(merged[0]?.boardAppearance?.imageDataUri, OTHER);
+    assert.equal(merged[0]?.boardAppearance?.modelDataUri, customModel);
+    assert.equal(merged[0]?.boardAppearance?.styleOverride, true);
+    assert.equal(merged[1]?.portrait, OTHER, 'off-board character artwork is included');
+  }
+});
+
+test('active board views externalize and hydrate character GLB/STL models', () => {
+  const model = 'data:model/gltf-binary;base64,QUJD';
+  const { view, assets } = buildSyncBoardView({
+    ...source(board()),
+    characters: [{
+      id: 'pc', name: 'Player', type: 'pc', race: 'human', currentHp: 12, maxHp: 20,
+      currentAP: 4, maxAP: 8, isKnockedOut: false, position: 'standing',
+      boardAppearance: { modelDataUri: model, modelFormat: 'glb', styleOverride: true },
+    } as Character],
+  });
+  const modelRef = view.characters[0]?.boardAppearance?.modelDataUri;
+  assert.equal(typeof modelRef, 'string');
+  assert.equal(modelRef?.startsWith('asset:'), true);
+  assert.ok(assets.has(modelRef!.slice('asset:'.length)));
+  assert.equal(hydrateBoardView(view, id => assets.get(id)).characters[0]?.boardAppearance?.modelDataUri, model);
 });
 
 test('live host board vitals refresh player characters without replacing private sheet data', () => {

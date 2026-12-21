@@ -93,11 +93,15 @@ test('player intents validate moves, AP declarations, appearance recipes, and im
   const imageId = assetIdFor('data:image/png;base64,AAAA');
   assert.equal(validatePlayerAppearanceUpdate({
     id: 'appearance-1', characterId: 'pc-1', portraitAssetId: imageId,
+    styleOverride: true,
     fo3Appearance: {
       raceKey: 'human', raceFormId: 24, modelGender: 'female', hairFormId: 42,
       hairColor: 0x3a2615, idle: 'meshes\\characters\\_male\\idle.kf',
     },
   }), true);
+  assert.equal(validatePlayerAppearanceUpdate({
+    id: 'appearance-override-invalid', characterId: 'pc-1', styleOverride: 'true',
+  }), false);
   assert.equal(validatePlayerAppearanceUpdate({
     id: 'appearance-2', characterId: 'pc-1', fo3Appearance: { extraModels: ['meshes\\..\\private.nif'] },
   }), false);

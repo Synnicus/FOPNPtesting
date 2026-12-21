@@ -4,7 +4,7 @@ import {
   type CharacterInventoryItem, type CharacterPerk, type CombatVoiceProfileId, type CustomCombatVoiceProfile, type CustomPerkDefinition,
   type CampaignStatusDefinition, type CharacterPerkTracker, type CustomRaceDefinition, type FactionReputation, type Fo3Appearance, type Injury, type KarmaLogEntry,
   type NaturalProtection, type PositionType, type RaceType, type SkillType, type SPECIALStats,
-  type Weapon, type WeaponAmmoState,
+  type Weapon, type WeaponAmmoState, type CharacterBoardAppearance,
 } from '../context/types.ts';
 import { calcBaseAC, calcBaseSkills, calcMaxAP, calcMaxHP, calcSequence, levelForXP, xpForLevel } from './derived.ts';
 import { calculatePerkCadence, calculateSkillPointsPerLevel, calculateTagSkillRules, calculateTotalSkillPointPool } from './effectiveRules.ts';
@@ -24,6 +24,7 @@ import { isFactionReputationList } from './factionReputation.ts';
 import { isKarmaLogEntry, normalizeKarmaFields } from './karma.ts';
 import { isInjuryLocation, isInjurySeverity } from './injuries.ts';
 import { COMBAT_VOICE_PROFILES } from './combatSoundProfiles.ts';
+import { isBoardModel, isCharacterBoardAppearance } from './tacticalBoard.ts';
 
 const ALL_SKILLS: SkillType[] = [...COMBAT_SKILLS, ...SUPPORT_SKILLS];
 
@@ -94,6 +95,8 @@ export interface PlayerCharacterEditIntent {
   portraitOffset?: { x: number; y: number };
   portraitAssetId?: string | null;
   boardImageAssetId?: string | null;
+  boardModelAssetId?: string | null;
+  boardAppearance?: Omit<Partial<CharacterBoardAppearance>, 'imageDataUri' | 'modelDataUri'>;
   fo3Appearance?: Fo3Appearance | null;
 }
 
@@ -112,7 +115,7 @@ const EDIT_KEYS = [
   'gasResistanceSecondary', 'gasResistanceInhaled', 'gasResistanceContact', 'electricityResistance',
   'poisonResistance', 'naturalProtection', 'skills', 'taggedSkills', 'traits', 'nightPersonPeriod',
   'perks', 'perkTrackers', 'equipment', 'inventory', 'status', 'karma', 'karmaLog', 'factionReputations',
-  'portraitFit', 'portraitOffset', 'portraitAssetId', 'boardImageAssetId', 'fo3Appearance',
+  'portraitFit', 'portraitOffset', 'portraitAssetId', 'boardImageAssetId', 'boardModelAssetId', 'boardAppearance', 'fo3Appearance',
 ];
 const EQUIPMENT_KEYS = [
   'equippedWeaponId', 'leftHandWeaponId', 'rightHandWeaponId', 'equippedBodyArmorId', 'equippedHelmetId', 'wearingGasMask',
@@ -332,7 +335,19 @@ export function validatePlayerCharacterEdit(value: unknown): value is PlayerChar
   }
   const validAsset = (id: unknown) => id === undefined || id === null
     || (typeof id === 'string' && assetLengthFromId(id) !== null);
-  if (!validAsset(intent.portraitAssetId) || !validAsset(intent.boardImageAssetId)) return false;
+  if (!validAsset(intent.portraitAssetId) || !validAsset(intent.boardImageAssetId) || !validAsset(intent.boardModelAssetId)) return false;
+  if (intent.boardAppearance !== undefined) {
+    const appearance = intent.boardAppearance as Record<string, unknown>;
+    const allowed = [
+      'styleOverride', 'boardArtworkSource', 'extrusionHeight', 'artworkModelColor', 'imageScale', 'iconZoom',
+      'imageOffsetX', 'imageOffsetY', 'standeeScaleX', 'standeeScaleY', 'standeeDirectional', 'standeeBillboard',
+      'standeeRotationY', 'artworkRotationY', 'modelFormat', 'modelName', 'modelScale', 'modelOffsetX',
+      'modelOffsetY', 'modelOffsetZ', 'modelRotationX', 'modelRotationY', 'modelRotationZ', 'modelColor', 'baseColor',
+    ];
+    if (!isRecord(appearance) || Object.keys(appearance).some(key => !allowed.includes(key))
+      || JSON.stringify(appearance).length > 8_000
+      || !isCharacterBoardAppearance(appearance)) return false;
+  }
   if (intent.fo3Appearance !== undefined && intent.fo3Appearance !== null) {
     if (!intent.fo3Appearance || typeof intent.fo3Appearance !== 'object' || Array.isArray(intent.fo3Appearance)) return false;
     if (JSON.stringify(intent.fo3Appearance).length > 12_000) return false;
@@ -358,7 +373,7 @@ const sameJson = (a: unknown, b: unknown) => JSON.stringify(a ?? null) === JSON.
  * are returned; `ignored` lists categories the player changed that the GM host never accepts.
  */
 export function diffPlayerCharacterEdit(original: Character, edited: Character): {
-  fields: Omit<PlayerCharacterEditIntent, 'id' | 'characterId' | 'create' | 'portraitAssetId' | 'boardImageAssetId' | 'fo3Appearance'>;
+  fields: Omit<PlayerCharacterEditIntent, 'id' | 'characterId' | 'create' | 'portraitAssetId' | 'boardImageAssetId' | 'boardModelAssetId' | 'boardAppearance' | 'fo3Appearance'>;
   ignored: string[];
 } {
   const fields: ReturnType<typeof diffPlayerCharacterEdit>['fields'] = {};
@@ -980,6 +995,27 @@ export function applyPlayerCharacterEdit(
       next.boardAppearance = board;
     }
     changes.push(label);
+  }
+  if (intent.boardAppearance !== undefined) {
+    next.boardAppearance = { ...next.boardAppearance, ...intent.boardAppearance };
+    changes.push('standee settings');
+  }
+  if (intent.boardModelAssetId !== undefined) {
+    const modelData = intent.boardModelAssetId ? env.uploadedAsset(intent.boardModelAssetId) : undefined;
+    if (intent.boardModelAssetId && !modelData) return reject('The 3D model upload is incomplete. Try uploading it again.');
+    if (modelData && !isBoardModel(modelData, next.boardAppearance?.modelFormat)) {
+      return reject('The uploaded 3D model is not a valid GLB or STL file.');
+    }
+    const board = { ...next.boardAppearance };
+    if (modelData) {
+      board.modelDataUri = modelData;
+    } else {
+      delete board.modelDataUri;
+      delete board.modelFormat;
+      delete board.modelName;
+    }
+    next.boardAppearance = board;
+    changes.push('3D model');
   }
   if (intent.fo3Appearance !== undefined) {
     next.fo3Appearance = env.normalizeFo3(intent.fo3Appearance, next.race);

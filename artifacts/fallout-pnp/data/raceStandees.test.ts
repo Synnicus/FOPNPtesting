@@ -4,7 +4,7 @@ import path from 'node:path';
 import test from 'node:test';
 import { URL, fileURLToPath } from 'node:url';
 import UPNG from 'upng-js';
-import { RACES } from './races.ts';
+import { getRacePortraitCardKind, RACES } from './races.ts';
 
 const standeeDirectory = fileURLToPath(new URL('../assets/images/race-standees/', import.meta.url));
 const standee3dDirectory = fileURLToPath(new URL('../assets/images/race-standees-3d/', import.meta.url));
@@ -35,6 +35,7 @@ const originalRequire = testGlobal.require;
 testGlobal.require = (assetPath: string) => assetPath;
 const {
   defaultRaceCardBackground,
+  defaultRaceCardPortraitFraming,
   defaultRacePortrait,
   defaultRacePortraitFocusY,
   defaultRaceStandee,
@@ -226,6 +227,43 @@ test('upright humanoid portraits anchor high while centered creatures keep cente
   assert.equal(defaultRacePortraitFocusY('radscorpion'), 0.5);
   assert.equal(defaultRacePortraitFocusY('deathclaw'), 0.5);
   assert.equal(defaultRacePortraitFocusY('customRace'), 0.5);
+});
+
+test('card portraits use viewport-aware humanoid and full-creature framing', () => {
+  const humanoidRaces = ['human', 'ghoul', 'superMutant', 'halfMutant', 'robot', 'customRace'] as const;
+  for (const race of humanoidRaces) {
+    const desktop = defaultRaceCardPortraitFraming(race, [], 1200);
+    const mobile = defaultRaceCardPortraitFraming(race, [], 402);
+    assert.equal(desktop.kind, 'humanoid', `${race} uses humanoid framing`);
+    assert.equal(desktop.fit, 'cover', `${race} fills its desktop portrait frame`);
+    assert.equal(mobile.fit, 'cover', `${race} fills its mobile portrait frame`);
+    assert.ok(desktop.offset.y < 0.1, `${race} keeps the head high on desktop`);
+    assert.ok(mobile.offset.y < 0.1, `${race} keeps the head high on mobile`);
+    assert.ok(mobile.height > mobile.width, `${race} gets a taller mobile portrait`);
+  }
+
+  const creatureTags = [
+    'race-brahmin', 'race-centaur', 'race-coyote', 'race-deathclaw', 'race-dog',
+    'race-floater', 'race-gecko', 'race-giant-ant', 'race-giant-cockroach',
+    'race-giant-rat', 'race-mantis', 'race-molerat', 'race-pigrat', 'race-rad-rat',
+    'race-radscorpion', 'race-spitting-plant', 'race-wolf', 'race-yaoguai',
+  ];
+  for (const tag of creatureTags) {
+    assert.equal(getRacePortraitCardKind('human', [tag]), 'creature', `${tag} overrides the base race`);
+    assert.equal(defaultRaceCardPortraitFraming('human', [tag], 1200).fit, 'contain', `${tag} remains fully visible on desktop`);
+    assert.equal(defaultRaceCardPortraitFraming('human', [tag], 402).fit, 'contain', `${tag} remains fully visible on mobile`);
+  }
+});
+
+test('saved portrait framing overrides remain unchanged on cards', () => {
+  const offset = { x: 0.18, y: 0.73 };
+  const custom = defaultRaceCardPortraitFraming('human', [], 402, { fit: 'contain', offset });
+  assert.equal(custom.fit, 'contain');
+  assert.deepEqual(custom.offset, offset);
+
+  const offsetOnly = defaultRaceCardPortraitFraming('deathclaw', [], 1200, { offset });
+  assert.equal(offsetOnly.fit, 'cover');
+  assert.deepEqual(offsetOnly.offset, offset);
 });
 
 test('2D deathclaw tokens use a padded portrait while other default portraits remain unchanged', () => {

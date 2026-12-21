@@ -104,6 +104,10 @@ export default function TokenPanel(props: {
           token={token}
           onClose={() => setAdvancedOpen(false)}
           onSave={appearance => updateCharacter({ ...ch, fo3Appearance: appearance })}
+          onStyleOverrideChange={styleOverride => updateCharacter({
+            ...ch,
+            boardAppearance: { ...ch.boardAppearance, styleOverride },
+          })}
         />
       ) : null}
       {advancedOpen && ch && !fo3Active ? (
@@ -112,6 +116,10 @@ export default function TokenPanel(props: {
           character={ch}
           token={token}
           onClose={() => setAdvancedOpen(false)}
+          onStyleOverrideChange={styleOverride => updateCharacter({
+            ...ch,
+            boardAppearance: { ...ch.boardAppearance, styleOverride },
+          })}
           onSave={patch => {
             props.patch(token.characterId, patch);
             setMsg('');

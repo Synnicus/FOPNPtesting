@@ -12,6 +12,52 @@ import { AIMED_TARGET_ARCHETYPES } from '../context/types.ts';
 
 export interface RaceDefinition extends RaceProfile {}
 
+export type RacePortraitCardKind = 'humanoid' | 'creature';
+
+const HUMANOID_PORTRAIT_RACES = new Set<RaceType>([
+  'human', 'ghoul', 'superMutant', 'halfMutant', 'robot', 'customRace',
+]);
+const HUMANOID_PORTRAIT_TAGS = new Set([
+  'race-feral-ghoul',
+  'race-ncr-trooper',
+  'race-veteran-raider',
+  'race-raider-scavenger',
+  'race-raider-warlord',
+  'race-tribal-warrior',
+  'race-brotherhood-paladin',
+  'race-enclave-soldier',
+]);
+const CREATURE_PORTRAIT_TAGS = new Set([
+  'race-brahmin',
+  'race-centaur',
+  'race-coyote',
+  'race-deathclaw',
+  'race-dog',
+  'race-floater',
+  'race-gecko',
+  'race-giant-ant',
+  'race-giant-cockroach',
+  'race-giant-rat',
+  'race-mantis',
+  'race-molerat',
+  'race-pigrat',
+  'race-rad-rat',
+  'race-radscorpion',
+  'race-spitting-plant',
+  'race-wolf',
+  'race-yaoguai',
+]);
+
+/** Classify bundled race art for card framing; explicit species tags take precedence. */
+export function getRacePortraitCardKind(
+  race: RaceType | undefined,
+  raceTagIds: readonly string[] = [],
+): RacePortraitCardKind {
+  if (raceTagIds.some(tag => CREATURE_PORTRAIT_TAGS.has(tag))) return 'creature';
+  if (raceTagIds.some(tag => HUMANOID_PORTRAIT_TAGS.has(tag))) return 'humanoid';
+  return HUMANOID_PORTRAIT_RACES.has(race ?? 'customRace') ? 'humanoid' : 'creature';
+}
+
 export const RACES: RaceDefinition[] = [
   // ─── PLAYABLE RACES ────────────────────────────────────────────────────────
   {

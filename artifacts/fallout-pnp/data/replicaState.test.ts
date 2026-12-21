@@ -29,6 +29,30 @@ test('replica bootstraps include campaign libraries, rules, maps, and radio stat
   assert.equal(replica.activeRadioStationId, 'station');
 });
 
+test('replica broadcasts GM radio power and station metadata but keeps audio payloads on demand', () => {
+  const replica = buildReplica({
+    characters: [], initiativeEntries: [], currentRound: 1, combatActive: false,
+    musicEnabled: true,
+    activeRadioStationId: 'custom-station',
+    radioStations: [{
+      id: 'custom-station',
+      name: 'Wasteland FM',
+      description: 'Local broadcast',
+      songs: [{
+        id: 'song-a',
+        file: null,
+        audioSource: 'data:audio/mpeg;base64,QUJD',
+        title: 'Local track',
+        artist: 'GM',
+      }],
+    }],
+  });
+  assert.equal(replica.musicEnabled, true);
+  assert.equal(replica.activeRadioStationId, 'custom-station');
+  assert.equal((replica.radioStations as Array<{ songs: Array<Record<string, unknown>> }>)[0].songs[0].title, 'Local track');
+  assert.equal('audioSource' in (replica.radioStations as Array<{ songs: Array<Record<string, unknown>> }>)[0].songs[0], false);
+});
+
 test('patch contains only changed characters', () => {
   const a = ch('a'); const b = ch('b');
   const base = slice([a, b]);

@@ -6,12 +6,64 @@ export type VaultRadioTrack = {
   artist: string | null;
   /** True when the recording is bundled in the app and needs no server. */
   bundled?: true;
+  /** Per-station direct source (URL or data URI); not included in campaign replicas. */
+  audioSource?: string;
 };
 
 export type VaultRadioTrackMetadata = {
   title: string;
   artist: string | null;
 };
+
+/** Transient host-authoritative playback state; never stored in campaign data. */
+export interface VaultRadioBroadcastState {
+  sentAt: number;
+  isPlaying: boolean;
+  activeStationId: string;
+  activeTrackId: string | null;
+  track: Pick<VaultRadioTrack, 'id' | 'file' | 'title' | 'artist' | 'bundled' | 'audioSource'> | null;
+  /** Host wall-clock start time lets players calculate a fresh seek position. */
+  trackStartedAtTimestamp: number | null;
+  /** Playback position measured by the host at sentAt, independent of device clock offset. */
+  elapsedOffsetSeconds: number;
+  /** Optional fetched custom audio as a data URI; chunked transport externalizes it. */
+  audioDataUri?: string;
+}
+
+export function isVaultRadioBroadcastState(value: unknown): value is VaultRadioBroadcastState {
+  if (!value || typeof value !== 'object' || Array.isArray(value)) return false;
+  const state = value as Record<string, unknown>;
+  if (!Number.isFinite(state.sentAt) || typeof state.isPlaying !== 'boolean'
+    || typeof state.activeStationId !== 'string' || state.activeStationId.length > 128
+    || (state.activeTrackId !== null && (typeof state.activeTrackId !== 'string' || state.activeTrackId.length > 128))
+    || (state.trackStartedAtTimestamp !== null && !Number.isFinite(state.trackStartedAtTimestamp))
+    || !Number.isFinite(state.elapsedOffsetSeconds) || (state.elapsedOffsetSeconds as number) < 0) return false;
+  if (state.audioDataUri !== undefined
+    && (typeof state.audioDataUri !== 'string'
+      || !/^data:audio\/[a-z0-9.+-]+;base64,/i.test(state.audioDataUri)
+      || state.audioDataUri.length > 48_000_000)) return false;
+  if (state.track === null) return state.activeTrackId === null;
+  if (!state.track || typeof state.track !== 'object' || Array.isArray(state.track)) return false;
+  const track = state.track as Record<string, unknown>;
+  return typeof track.id === 'string' && track.id.length > 0 && track.id.length <= 128
+    && typeof track.file === 'string' && track.file.length > 0 && track.file.length <= 255
+    && typeof track.title === 'string' && track.title.length <= 200
+    && (track.artist === null || typeof track.artist === 'string' && track.artist.length <= 200)
+    && (track.bundled === undefined || track.bundled === true)
+    && (track.audioSource === undefined || typeof track.audioSource === 'string'
+      && track.audioSource.length <= 48_000_000
+      && (/^https?:\/\/[^\s]+$/i.test(track.audioSource) || /^data:audio\/[a-z0-9.+-]+;base64,/i.test(track.audioSource)))
+    && state.activeTrackId === track.id;
+}
+
+export function getVaultRadioSeekOffset(
+  state: VaultRadioBroadcastState,
+  now = Date.now(),
+  receivedAt = state.sentAt,
+): number {
+  if (!state.isPlaying) return 0;
+  return Math.max(0, state.elapsedOffsetSeconds + Math.max(0, now - receivedAt) / 1000);
+}
 
 export const VAULT_RADIO_TRACKS: readonly VaultRadioTrack[] = [
   {

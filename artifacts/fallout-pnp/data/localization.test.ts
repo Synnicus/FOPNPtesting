@@ -809,7 +809,7 @@ test('custom-chem deletion warnings translate while preserving chem and campaign
 test('radio playback uses its own toggle and station changes remain a separate action', () => {
   assert.match(
     radioStationsRenderedSource,
-    /<PreferenceSwitchRow\s+label="Enable Radio"\s+description="Pauses in the background and resumes on return\. Calls or other interruptions resume only if the device restores audio focus\."/,
+    /<PreferenceSwitchRow\s+label=\{followsGmRadio \? 'Synced with GM Radio' : 'Enable Radio'\}\s+description=\{followsGmRadio/,
   );
   assert.match(radioStationsRenderedSource, /onValueChange=\{setMusicEnabled\}/);
   assert.match(radioStationsRenderedSource, /const isSelected = activeRadioStationId === station.id;/);

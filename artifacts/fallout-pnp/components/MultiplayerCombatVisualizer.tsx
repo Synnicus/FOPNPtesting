@@ -407,6 +407,12 @@ export default function MultiplayerCombatVisualizer({ visible, onClose }: Props)
           remoteSearch={searchHostCatalog}
           onClose={() => setCreatorOpen(false)}
           onSave={saveFo3Appearance}
+          onStyleOverrideChange={styleOverride => {
+            if (!ownCharacterId) return;
+            void m?.submitAppearanceUpdate({ characterId: ownCharacterId, styleOverride }).catch(error => {
+              if (typeof window !== 'undefined') void pipBoyDialog.alert('', error instanceof Error ? error.message : 'Could not update the sprite style.');
+            });
+          }}
         />
       ) : null}
     </Modal>

@@ -234,6 +234,7 @@ export interface PlayerAppearanceUpdateIntent {
   characterId: string;
   portraitAssetId?: string | null;
   boardImageAssetId?: string | null;
+  styleOverride?: boolean;
   fo3Appearance?: Fo3Appearance | null;
 }
 
@@ -338,9 +339,10 @@ export function validatePlayerAppearanceUpdate(value: unknown): value is PlayerA
     || (typeof id === 'string' && assetLengthFromId(id) !== null);
   return safeId(intent.id) && safeId(intent.characterId)
     && validAsset(intent.portraitAssetId) && validAsset(intent.boardImageAssetId)
+    && (intent.styleOverride === undefined || typeof intent.styleOverride === 'boolean')
     && (intent.fo3Appearance === undefined || validFo3Appearance(intent.fo3Appearance))
     && Object.keys(value).every(key => [
-      'id', 'characterId', 'portraitAssetId', 'boardImageAssetId', 'fo3Appearance',
+      'id', 'characterId', 'portraitAssetId', 'boardImageAssetId', 'styleOverride', 'fo3Appearance',
     ].includes(key));
 }
 

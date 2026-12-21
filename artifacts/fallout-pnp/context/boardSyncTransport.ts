@@ -5,7 +5,7 @@ import {
   isSyncBoardView, isSyncDelta, isSyncEventBatch,
   type AssetChunk, type SyncBoardView, type SyncDelta, type SyncEvent, type SyncObservation,
 } from '../data/multiplayerSync.ts';
-import { isBoardImage } from '../data/tacticalBoard.ts';
+import { isBoardImage, isBoardModel } from '../data/tacticalBoard.ts';
 
 export type BoardSyncSource = Parameters<typeof buildSyncBoardView>[0];
 
@@ -21,7 +21,7 @@ export interface BoardSyncController {
   /** Host only: publish the latest board and what changed since the last call. */
   push: (source: BoardSyncSource | null, observation: SyncObservation) => void;
   asset: (id: string) => string | undefined;
-  /** Player only: upload a validated image for the player's assigned character. */
+  /** Player only: upload a validated image or custom GLB/STL model for the assigned character. */
   uploadAsset: (characterId: string, data: string) => Promise<string>;
   progress: () => { have: number; total: number };
   dispose: () => void;
@@ -39,8 +39,8 @@ const RESYNC_MIN_MS = 2000;
 const MAX_CACHE_CHARS = 64_000_000;
 
 /**
- * Host: sends the full board to each joining peer, then deltas, events and requested image chunks.
- * Player: validates everything from the GM, requests missing images and asks for a fresh full
+ * Host: sends the full board to each joining peer, then deltas, events and requested media chunks.
+ * Player: validates everything from the GM, requests missing assets and asks for a fresh full
  * view whenever a delta does not follow the sequence it last applied.
  */
 export function attachBoardSync(room: Room, asHost: boolean, callbacks: BoardSyncCallbacks): BoardSyncController {
@@ -186,7 +186,7 @@ export function attachBoardSync(room: Room, asHost: boolean, callbacks: BoardSyn
       }
       const result = uploadAssembler.accept(packet.chunk, id => {
         const length = assetLengthFromId(id);
-        return length !== null && length <= Math.min(MAX_SYNC_ASSET_CHARS, 2_500_000);
+          return length !== null && length <= MAX_SYNC_ASSET_CHARS;
       });
       if (result.status !== 'complete') {
         if (result.status === 'rejected') {
@@ -201,9 +201,12 @@ export function attachBoardSync(room: Room, asHost: boolean, callbacks: BoardSyn
         return;
       }
       uploadAssemblers.delete(key);
-      if (!isBoardImage(result.data)) {
+      const validImage = isBoardImage(result.data);
+      const validModel = result.data.length <= MAX_SYNC_ASSET_CHARS
+        && (isBoardModel(result.data, 'glb') || isBoardModel(result.data, 'stl'));
+      if (!validImage && !validModel) {
         playerAssetResultAction.send({
-          id: result.id, characterId: packet.characterId, ok: false, message: 'The uploaded file is not a supported image.',
+          id: result.id, characterId: packet.characterId, ok: false, message: 'The uploaded file is not a supported image or GLB/STL model.',
         }, { target: ctx.peerId }).catch(() => {});
         return;
       }
@@ -290,10 +293,13 @@ export function attachBoardSync(room: Room, asHost: boolean, callbacks: BoardSyn
     },
     asset: id => assets.get(id),
     async uploadAsset(characterId, data) {
-      if (asHost || disposed) throw new Error('Only a connected player can upload appearance images.');
+      if (asHost || disposed) throw new Error('Only a connected player can upload character artwork.');
       if (!hostPeerId) throw new Error('Wait for the GM board to connect before uploading artwork.');
-      if (characterId.length > 128 || !isBoardImage(data) || data.length > Math.min(MAX_SYNC_ASSET_CHARS, 2_500_000)) {
-        throw new Error('Choose a valid PNG, JPEG, WEBP, or GIF image under 2.5 MB.');
+      const validImage = isBoardImage(data) && data.length <= 2_500_000;
+      const validModel = data.length <= MAX_SYNC_ASSET_CHARS
+        && (isBoardModel(data, 'glb') || isBoardModel(data, 'stl'));
+      if (characterId.length > 128 || (!validImage && !validModel)) {
+        throw new Error('Choose a supported image under 2.5 MB or a GLB/STL model under 6 MB.');
       }
       const id = assetIdFor(data);
       return new Promise<string>((resolve, reject) => {

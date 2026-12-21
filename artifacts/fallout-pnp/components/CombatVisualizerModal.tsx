@@ -457,7 +457,7 @@ function LocalCombatVisualizerModal(p: CombatVisualizerModalProps) {
     }
     const tokenPatch = { ...pt };
     for (const key of Object.keys(appearancePatch) as (keyof CharacterBoardAppearance)[]) {
-      delete tokenPatch[key];
+      if (key !== 'styleOverride') delete tokenPatch[key];
     }
     if (!Object.keys(tokenPatch).length && character) return;
     if (pendingPlacement?.characterId === id) {
@@ -2102,6 +2102,10 @@ function LocalCombatVisualizerModal(p: CombatVisualizerModalProps) {
                       token={renderedBoard.tokens.find(t => t.characterId === actor.id)!}
                       onClose={() => setFo3CreatorId(null)}
                       onSave={appearance => app.updateCharacter({ ...actor, fo3Appearance: appearance })}
+                      onStyleOverrideChange={styleOverride => app.updateCharacter({
+                        ...actor,
+                        boardAppearance: { ...actor.boardAppearance, styleOverride },
+                      })}
                     />
                   ) : null}
                   {role.isFocused ? (

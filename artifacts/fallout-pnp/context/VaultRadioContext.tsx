@@ -18,6 +18,7 @@ import {
   getAdjacentVaultRadioIndex,
   normalizeVaultRadioTrackMetadata,
   VAULT_RADIO_TRACKS,
+  type VaultRadioBroadcastState,
   type VaultRadioTrack,
   type VaultRadioTrackMetadata,
 } from '@/data/vaultRadio';
@@ -37,6 +38,11 @@ type VaultRadioStatus = {
   isMetadataLoading: boolean;
   metadataLoadFailed: boolean;
   metadataSaveFailed: boolean;
+  playbackOffset: number;
+  localMuted: boolean;
+  setLocalMuted: (muted: boolean) => void;
+  setRemoteBroadcastState: (state: VaultRadioBroadcastState | null) => void;
+  getCurrentTrackDataUri: () => Promise<string | undefined>;
   updateTrackMetadata: (file: string, field: keyof VaultRadioTrackMetadata, value: string) => void;
   canSkip: boolean;
   skipPrevious: () => void;
@@ -53,6 +59,11 @@ const VaultRadioStatusContext = createContext<VaultRadioStatus>({
   isMetadataLoading: true,
   metadataLoadFailed: false,
   metadataSaveFailed: false,
+  playbackOffset: 0,
+  localMuted: false,
+  setLocalMuted: () => {},
+  setRemoteBroadcastState: () => {},
+  getCurrentTrackDataUri: async () => undefined,
   updateTrackMetadata: () => {},
   canSkip: false,
   skipPrevious: () => {},
@@ -60,6 +71,7 @@ const VaultRadioStatusContext = createContext<VaultRadioStatus>({
 });
 
 function getTrackUrl(fileName: string): string | null {
+  if (/^https?:\/\//i.test(fileName)) return fileName;
   const configuredDomain = process.env.EXPO_PUBLIC_DOMAIN?.trim();
   if (!configuredDomain) return null;
   const baseUrl = configuredDomain.startsWith('http')
@@ -68,7 +80,8 @@ function getTrackUrl(fileName: string): string | null {
   return `${baseUrl}/api/storage/public-objects/${RADIO_FOLDER}/${encodeURIComponent(fileName)}`;
 }
 
-async function getPlayableTrackSource(fileName: string): Promise<number | string> {
+async function getPlayableTrackSource(fileName: string, audioSource?: string): Promise<number | string> {
+  if (audioSource) return audioSource;
   const bundledAsset = VAULT_RADIO_AUDIO_ASSETS[fileName];
   if (bundledAsset !== undefined) return bundledAsset;
 
@@ -143,16 +156,18 @@ export function VaultRadioProvider({ children }: { children: React.ReactNode }) 
       ?? DEFAULT_RADIO_STATION;
     const availableByFile = new Map(availableTracks.map(track => [track.file, track]));
     const tracksForStation = (selectedStation: RadioStation) => selectedStation.songs.flatMap(song => {
-        if (!song.file) return [];
-        const available = availableByFile.get(song.file);
-        if (!available) return [];
-        return [{
-          ...available,
-          id: song.id,
-          title: song.title.trim() || available.title,
-          artist: song.artist,
-        }];
-      });
+      if (!song.file && !song.audioSource) return [];
+      const available = song.file ? availableByFile.get(song.file) : undefined;
+      if (song.file && !available && !song.audioSource) return [];
+      const track = available ?? createVaultRadioTrack(song.file ?? `radio-source-${song.id}`);
+      return [{
+        ...track,
+        id: song.id,
+        title: song.title.trim() || track.title,
+        artist: song.artist,
+        ...(song.audioSource ? { audioSource: song.audioSource } : {}),
+      }];
+    });
     const selectedTracks = tracksForStation(station);
     const radioTracks = selectedTracks.length > 0 || station.id === DEFAULT_RADIO_STATION.id
       ? selectedTracks
@@ -175,12 +190,64 @@ export function VaultRadioProvider({ children }: { children: React.ReactNode }) 
   const finishedTrack = useRef(false);
   const enabledRef = useRef(musicEnabled);
   const volumeRef = useRef(musicVolume);
+  const mutedRef = useRef(false);
   const [hasPlaybackError, setHasPlaybackError] = useState(false);
   const [isRadioPlaying, setIsRadioPlaying] = useState(false);
   const [currentTrack, setCurrentTrack] = useState<VaultRadioTrack | null>(null);
+  const [playbackOffset, setPlaybackOffset] = useState(0);
+  const [localMuted, setLocalMuted] = useState(false);
+  const [remoteBroadcast, setRemoteBroadcast] = useState<VaultRadioBroadcastState | null>(null);
+  const currentTrackRef = useRef<VaultRadioTrack | null>(null);
+  const remoteFileRef = useRef<string | null>(null);
+  const remoteStateRef = useRef<VaultRadioBroadcastState | null>(null);
+  const remoteReceivedAtRef = useRef(0);
+  const remoteAudioCache = useRef(new Map<string, string>());
+  const remoteAudioPending = useRef(new Set<string>());
 
   enabledRef.current = musicEnabled;
   volumeRef.current = musicVolume;
+  mutedRef.current = localMuted;
+  currentTrackRef.current = currentTrack;
+
+  const setRemoteBroadcastState = useCallback((state: VaultRadioBroadcastState | null) => {
+    remoteStateRef.current = state;
+    remoteReceivedAtRef.current = state ? Date.now() : 0;
+    setRemoteBroadcast(state);
+  }, []);
+
+  const getCurrentTrackDataUri = useCallback(async (): Promise<string | undefined> => {
+    const track = currentTrackRef.current;
+    if (!track || track.bundled || VAULT_RADIO_AUDIO_ASSETS[track.file] !== undefined) return undefined;
+    if (track.audioSource?.startsWith('data:audio/')) return track.audioSource;
+    const cacheKey = track.audioSource ?? track.file;
+    const cached = remoteAudioCache.current.get(cacheKey);
+    if (cached) return cached;
+    if (remoteAudioPending.current.has(cacheKey)) return undefined;
+    const url = getTrackUrl(track.audioSource ?? track.file);
+    if (!url) return undefined;
+    remoteAudioPending.current.add(cacheKey);
+    try {
+      const response = await fetch(url);
+      if (!response.ok) return undefined;
+      const blob = await response.blob();
+      if (!blob.size || blob.size > 35_000_000) return undefined;
+      const bytes = new Uint8Array(await blob.arrayBuffer());
+      let binary = '';
+      const blockSize = 0x8000;
+      for (let offset = 0; offset < bytes.length; offset += blockSize) {
+        binary += String.fromCharCode(...bytes.subarray(offset, Math.min(offset + blockSize, bytes.length)));
+      }
+      const mediaType = blob.type.startsWith('audio/') ? blob.type : 'audio/mpeg';
+      const dataUri = `data:${mediaType};base64,${btoa(binary)}`;
+      remoteAudioCache.current.set(cacheKey, dataUri);
+      return dataUri;
+    } catch (error) {
+      console.warn(`Vault Radio could not prepare ${track.file} for multiplayer streaming.`, error);
+      return undefined;
+    } finally {
+      remoteAudioPending.current.delete(cacheKey);
+    }
+  }, []);
 
   const updateTrackMetadata = useCallback((
     file: string,
@@ -216,13 +283,13 @@ export function VaultRadioProvider({ children }: { children: React.ReactNode }) 
     const track = radioTracksRef.current[index];
     if (!track) return;
     try {
-      const source = await getPlayableTrackSource(track.file);
+      const source = await getPlayableTrackSource(track.file, track.audioSource);
       if (!enabledRef.current || generation.current !== playbackGeneration) return;
 
       currentTrackIndex.current = index;
       player.replace(source);
       player.loop = false;
-      player.volume = volumeRef.current;
+      player.volume = mutedRef.current ? 0 : volumeRef.current;
       player.play();
       setIsRadioPlaying(true);
       setCurrentTrack(track);
@@ -238,7 +305,7 @@ export function VaultRadioProvider({ children }: { children: React.ReactNode }) 
   }, [player]);
 
   const skipTrack = useCallback((direction: -1 | 1) => {
-    if (!enabledRef.current || radioTracks.length < 2) return;
+    if (!enabledRef.current || remoteStateRef.current || radioTracks.length < 2) return;
     const nextIndex = getAdjacentVaultRadioIndex(currentTrackIndex.current, direction, radioTracks.length);
     if (nextIndex === null) return;
     const playbackGeneration = ++generation.current;
@@ -254,12 +321,13 @@ export function VaultRadioProvider({ children }: { children: React.ReactNode }) 
   const skipNext = useCallback(() => skipTrack(1), [skipTrack]);
 
   useEffect(() => {
-    player.volume = musicVolume;
-  }, [musicVolume, player]);
+    player.volume = localMuted ? 0 : musicVolume;
+  }, [localMuted, musicVolume, player]);
 
   useEffect(() => {
     const subscription = player.addListener('playbackStatusUpdate', status => {
       setIsRadioPlaying(status.playing);
+      if (Number.isFinite(status.currentTime)) setPlaybackOffset(status.currentTime);
       if (status.didJustFinish && enabledRef.current && !finishedTrack.current) {
         if (radioTracks.length === 0) return;
         finishedTrack.current = true;
@@ -275,6 +343,55 @@ export function VaultRadioProvider({ children }: { children: React.ReactNode }) 
   }, [playTrack, player, radioTracks.length]);
 
   useEffect(() => {
+    if (remoteBroadcast) {
+      const state = remoteBroadcast;
+      let cancelled = false;
+      const track = state.track;
+      if (!state.isPlaying || !track) {
+        generation.current += 1;
+        player.pause();
+        setIsRadioPlaying(false);
+        setCurrentTrack(track ?? null);
+        setPlaybackOffset(0);
+        remoteFileRef.current = track?.file ?? null;
+        return () => { cancelled = true; };
+      }
+      const playbackGeneration = ++generation.current;
+      void (async () => {
+        try {
+          const bundled = VAULT_RADIO_AUDIO_ASSETS[track.file];
+          let source: number | string;
+          if (bundled !== undefined) source = bundled;
+          else if (state.audioDataUri) source = state.audioDataUri;
+          else source = await getPlayableTrackSource(track.file, track.audioSource);
+          if (cancelled || generation.current !== playbackGeneration || remoteStateRef.current?.activeTrackId !== track.id) return;
+          const sourceKey = `${track.file}|${state.audioDataUri ? 'p2p' : track.audioSource ?? 'default'}`;
+          const changed = remoteFileRef.current !== sourceKey;
+          if (changed) {
+            player.replace(source);
+            player.loop = false;
+            remoteFileRef.current = sourceKey;
+          }
+          const desired = state.elapsedOffsetSeconds
+            + Math.max(0, Date.now() - remoteReceivedAtRef.current) / 1000;
+          const current = Number.isFinite(player.currentTime) ? player.currentTime : 0;
+          if (changed || Math.abs(current - desired) > 1.25) {
+            try { player.seekTo(desired); } catch { /* Some audio backends settle after playback starts. */ }
+          }
+          player.volume = mutedRef.current ? 0 : volumeRef.current;
+          if (!player.playing) player.play();
+          setIsRadioPlaying(true);
+          setPlaybackOffset(desired);
+          setCurrentTrack({ ...track, bundled: track.bundled });
+          setHasPlaybackError(false);
+        } catch (error) {
+          if (cancelled) return;
+          console.warn(`Vault Radio could not synchronize ${track.file}.`, error);
+          setHasPlaybackError(true);
+        }
+      })();
+      return () => { cancelled = true; };
+    }
     const playbackGeneration = ++generation.current;
     if (!musicEnabled) {
       currentTrackIndex.current = null;
@@ -308,7 +425,7 @@ export function VaultRadioProvider({ children }: { children: React.ReactNode }) 
       if (generation.current === playbackGeneration) generation.current += 1;
       player.pause();
     };
-  }, [activeRadioStationId, musicEnabled, player, playTrack, playlistKey, radioTracks.length]);
+  }, [activeRadioStationId, musicEnabled, player, playTrack, playlistKey, radioTracks.length, remoteBroadcast, getCurrentTrackDataUri]);
 
   return (
     <VaultRadioStatusContext.Provider value={{
@@ -325,8 +442,13 @@ export function VaultRadioProvider({ children }: { children: React.ReactNode }) 
       isMetadataLoading,
       metadataLoadFailed,
       metadataSaveFailed,
+      playbackOffset,
+      localMuted,
+      setLocalMuted,
+      setRemoteBroadcastState,
+      getCurrentTrackDataUri,
       updateTrackMetadata,
-      canSkip: musicEnabled && radioTracks.length > 1 && (currentTrack !== null || hasPlaybackError),
+      canSkip: !remoteBroadcast && musicEnabled && radioTracks.length > 1 && (currentTrack !== null || hasPlaybackError),
       skipPrevious,
       skipNext,
     }}>

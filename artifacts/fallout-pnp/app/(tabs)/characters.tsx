@@ -39,8 +39,9 @@ import FactionReputationTracker from '@/components/FactionReputationTracker';
 import CustomRulesPanel from '@/components/CustomRulesPanel';
 import CharacterAvatar from '@/components/CharacterAvatar';
 import { PortraitCardBackground } from '@/components/PortraitCardBackground';
+import { RacePortraitCardArt } from '@/components/RacePortraitCardArt';
 import { useStaticArtworkUri } from '@/components/useStaticArtworkUri';
-import { defaultRaceCardBackground } from '@/data/raceStandees';
+import { defaultRaceCardBackground, defaultRacePortrait, defaultRaceCardPortraitFraming } from '@/data/raceStandees';
 import { AppTourTarget } from '@/components/AppTourTarget';
 import { AppTourGuideLayer } from '@/components/AppTourOverlay';
 import GasMaskIcon from '@/components/GasMaskIcon';
@@ -3500,6 +3501,10 @@ function CharacterFormModal({ character, onSave, onClose, visible, playerEditMod
         onClose={() => setAdvancedAppearanceOpen(false)}
         remoteSearch={playerEditMode ? ((type, query) => multiplayer.searchFo3Catalog(char.id, type, query)) : undefined}
         onSave={appearance => setChar(current => ({ ...current, fo3Appearance: appearance }))}
+        onStyleOverrideChange={styleOverride => setChar(current => ({
+          ...current,
+          boardAppearance: { ...current.boardAppearance, styleOverride },
+        }))}
       />
     ) : null}
     {playerBoardArtworkOpen && playerEditMode ? (
@@ -3508,6 +3513,10 @@ function CharacterFormModal({ character, onSave, onClose, visible, playerEditMod
         character={char}
         token={advancedPreviewToken}
         onClose={() => setPlayerBoardArtworkOpen(false)}
+        onStyleOverrideChange={styleOverride => setChar(current => ({
+          ...current,
+          boardAppearance: { ...current.boardAppearance, styleOverride },
+        }))}
         onSave={(patch, artworkCleared) => {
           setChar(current => ({
             ...current,
@@ -3526,6 +3535,10 @@ function CharacterFormModal({ character, onSave, onClose, visible, playerEditMod
         character={char}
         token={advancedPreviewToken}
         onClose={() => setAdvancedAppearanceOpen(false)}
+        onStyleOverrideChange={styleOverride => setChar(current => ({
+          ...current,
+          boardAppearance: { ...current.boardAppearance, styleOverride },
+        }))}
         onSave={patch => setChar(current => ({
           ...current,
           boardAppearance: mergeCharacterBoardAppearance(
@@ -3673,6 +3686,14 @@ function CharacterCard({ character, hardcoreRadiationRules, mutantGhoulRadiation
   allArmor: Armor[];
 }) {
   const colors = useColors();
+  const viewportWidth = useWindowDimensions().width;
+  const raceTagIds = getCharacterRaceTagIds(character);
+  const portraitFraming = defaultRaceCardPortraitFraming(
+    character.race,
+    raceTagIds,
+    viewportWidth,
+    { fit: character.portraitFit, offset: character.portraitOffset },
+  );
   const weapon = allWeapons.find(w => w.id === character.equippedWeaponId);
   const activeInjuries = (character.injuries ?? []).filter(i => i.isActive);
   const injuryEffects = computeInjuryEffects(character);
@@ -3710,13 +3731,19 @@ function CharacterCard({ character, hardcoreRadiationRules, mutantGhoulRadiation
         uri={character.portrait}
         source={character.portrait ? undefined : defaultRaceCardBackground(
           character.race,
-          getCharacterRaceTagIds(character),
+          raceTagIds,
         )}
         fit={character.portraitFit ?? 'cover'}
         offset={character.portraitOffset}
         scrimColor={colors.card}
       />
-      <View style={{ flexDirection: 'row', alignItems: 'center', gap: 12 }}>
+      <View style={{ flexDirection: 'row', alignItems: 'flex-start', gap: 12 }}>
+        <RacePortraitCardArt
+          uri={character.portrait}
+          source={defaultRacePortrait(character.race, raceTagIds)}
+          framing={portraitFraming}
+          testID={`character-card-portrait-${character.id}`}
+        />
         <View style={{ flex: 1 }}>
           <View style={{ minHeight: 32, flexDirection: 'row', alignItems: 'center', gap: 6 }}>
             <TouchableOpacity
@@ -4233,7 +4260,13 @@ export default function CharactersScreen() {
     const characterId = original.id;
     const { fields } = diffPlayerCharacterEdit(original, edited);
     try {
-      const appearance: { portraitAssetId?: string | null; boardImageAssetId?: string | null; fo3Appearance?: Character['fo3Appearance'] | null } = {};
+      const appearance: {
+        portraitAssetId?: string | null;
+        boardImageAssetId?: string | null;
+        boardModelAssetId?: string | null;
+        boardAppearance?: Omit<Partial<NonNullable<Character['boardAppearance']>>, 'imageDataUri' | 'modelDataUri'>;
+        fo3Appearance?: Character['fo3Appearance'] | null;
+      } = {};
       if (playerPortraitCleared) {
         appearance.portraitAssetId = null;
       } else if (edited.portrait !== original.portrait) {
@@ -4249,6 +4282,18 @@ export default function CharactersScreen() {
         appearance.boardImageAssetId = newSprite
           ? await multiplayer.uploadAppearanceImage(characterId, newSprite)
           : assigned?.hasBoardImage ? null : undefined;
+      }
+      const oldModel = original.boardAppearance?.modelDataUri;
+      const newModel = edited.boardAppearance?.modelDataUri;
+      if (newModel !== oldModel) {
+        appearance.boardModelAssetId = newModel
+          ? await multiplayer.uploadAppearanceAsset(characterId, newModel)
+          : null;
+      }
+      const { imageDataUri: _imageDataUri, modelDataUri: _modelDataUri, ...originalBoardMeta } = original.boardAppearance ?? {};
+      const { imageDataUri: _editedImage, modelDataUri: _editedModel, ...editedBoardMeta } = edited.boardAppearance ?? {};
+      if (JSON.stringify(editedBoardMeta) !== JSON.stringify(originalBoardMeta)) {
+        appearance.boardAppearance = editedBoardMeta;
       }
       if (JSON.stringify(edited.fo3Appearance ?? null) !== JSON.stringify(original.fo3Appearance ?? null)) {
         appearance.fo3Appearance = edited.fo3Appearance ?? null;
@@ -4399,16 +4444,19 @@ export default function CharactersScreen() {
     const openAssignedEditor = () => {
       const editable = multiplayer.assignedCharacter?.editableCharacter;
       if (!editable) return;
-      const syncedArt = multiplayer.syncedBoard?.characters.find(item => item.id === editable.id);
+      const syncedArt = multiplayer.characterArtwork.find(item => item.id === editable.id)
+        ?? multiplayer.syncedBoard?.characters.find(item => item.id === editable.id);
       setPlayerPortraitCleared(false);
       setPlayerSpriteCleared(false);
       setPlayerCreatingCharacter(false);
       setEditingChar({
         ...(editable as Character),
-        ...(syncedArt?.portrait ? { portrait: syncedArt.portrait } : {}),
-        ...(syncedArt?.boardAppearance?.imageDataUri
-          ? { boardAppearance: { ...editable.boardAppearance, imageDataUri: syncedArt.boardAppearance.imageDataUri } }
-          : {}),
+        ...(syncedArt ? {
+          portrait: syncedArt.portrait ?? undefined,
+          portraitFit: syncedArt.portraitFit ?? undefined,
+          portraitOffset: syncedArt.portraitOffset ?? undefined,
+          boardAppearance: syncedArt.boardAppearance ?? undefined,
+        } : {}),
       });
       setShowForm(true);
     };

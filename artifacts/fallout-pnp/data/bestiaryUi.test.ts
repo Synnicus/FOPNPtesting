@@ -56,7 +56,10 @@ test('bestiary summary cards open full details and no longer expose a spawn butt
   assert.match(card, /accessibilityRole="button"/);
   assert.match(card, /accessibilityLabel=\{`Open \$\{template\.name\} details`\}/);
   assert.match(card, /source=\{template\.portrait \? undefined : defaultRaceCardBackground\(template\.race, template\.raceTags \?\? \[\]\)\}/);
-  assert.match(source, /import \{ defaultRaceCardBackground \} from '@\/data\/raceStandees'/);
+  assert.match(card, /<RacePortraitCardArt/);
+  assert.match(card, /source=\{defaultRacePortrait\(template\.race, template\.raceTags \?\? \[\]\)\}/);
+  assert.match(card, /defaultRaceCardPortraitFraming\(/);
+  assert.match(source, /import \{ defaultRaceCardBackground, defaultRacePortrait, defaultRaceCardPortraitFraming \} from '@\/data\/raceStandees'/);
   assert.match(card, /\['HP', template\.maxHp\]/);
   assert.match(card, /\['AC', template\.armorClass\]/);
   assert.match(card, /\['AP', template\.maxAP\]/);

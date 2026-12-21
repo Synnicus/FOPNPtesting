@@ -125,7 +125,7 @@ export interface BoardToken extends BoardCell {
 }
 
 const CHARACTER_BOARD_APPEARANCE_KEYS = [
-  'imageDataUri', 'boardArtworkSource', 'extrusionHeight', 'artworkModelColor', 'imageScale', 'iconZoom', 'imageOffsetX', 'imageOffsetY',
+  'imageDataUri', 'styleOverride', 'boardArtworkSource', 'extrusionHeight', 'artworkModelColor', 'imageScale', 'iconZoom', 'imageOffsetX', 'imageOffsetY',
   'standeeScaleX', 'standeeScaleY', 'standeeDirectional', 'standeeBillboard', 'standeeRotationY',
   'artworkRotationY',
   'modelDataUri', 'modelFormat', 'modelName', 'modelScale',
@@ -191,6 +191,7 @@ export function applyCharacterBoardAppearance(token: BoardToken, character: Char
   const current = token as unknown as Record<string, unknown>;
   const source = appearance as unknown as Record<string, unknown>;
   for (const key of CHARACTER_BOARD_APPEARANCE_KEYS) {
+    if (key === 'styleOverride') continue;
     if (source[key] === undefined) {
       if (Object.prototype.hasOwnProperty.call(current, key)) {
         updated ??= { ...token };
@@ -565,6 +566,7 @@ export function isCharacterBoardAppearance(value: unknown): value is CharacterBo
   const color = (field: string) => appearance[field] === undefined
     || (typeof appearance[field] === 'string' && /^#[0-9a-f]{6}$/i.test(appearance[field] as string));
   return (appearance.imageDataUri === undefined || isBoardImage(appearance.imageDataUri))
+    && (appearance.styleOverride === undefined || typeof appearance.styleOverride === 'boolean')
     && (appearance.boardArtworkSource === undefined
       || appearance.boardArtworkSource === 'boardArtwork'
       || appearance.boardArtworkSource === 'characterPortrait')

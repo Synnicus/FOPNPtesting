@@ -445,8 +445,9 @@ test('audio options keep sound toggles independent and separate radio playback f
   assert.match(campaignOptionsModal, /label="Combat Sounds"[\s\S]*?value=\{combatSoundsEnabled\}[\s\S]*?onValueChange=\{setCombatSoundsEnabled\}/);
   assert.match(campaignOptionsModal, /\{combatSoundsEnabled && \([\s\S]*?label="Character voice volume"[\s\S]*?value=\{combatVoiceVolume\}[\s\S]*?onValueChange=\{setCombatVoiceVolume\}[\s\S]*?testID="combat-voice-volume"[\s\S]*?testButtonTestID="combat-voice-volume-test"/);
   assert.match(campaignOptionsModal, /label="Weapon and vehicle effects volume"[\s\S]*?value=\{combatEffectsVolume\}[\s\S]*?onValueChange=\{setCombatEffectsVolume\}[\s\S]*?testID="combat-effects-volume"[\s\S]*?testButtonTestID="combat-effects-volume-test"/);
-  assert.match(campaignOptionsModal, /<PreferenceSwitchRow[\s\S]*?label="Enable Radio"[\s\S]*?value=\{musicEnabled\}[\s\S]*?onValueChange=\{setMusicEnabled\}/);
-  assert.match(campaignOptionsModal, /description="Pauses in the background and resumes on return\. Calls or other interruptions resume only if the device restores audio focus\."/);
+  assert.match(campaignOptionsModal, /<PreferenceSwitchRow[\s\S]*?label=\{followsGmRadio \? 'Synced with GM Radio' : 'Enable Radio'\}[\s\S]*?value=\{musicEnabled\}[\s\S]*?onValueChange=\{setMusicEnabled\}[\s\S]*?disabled=\{followsGmRadio\}/);
+  assert.match(campaignOptionsModal, /description=\{followsGmRadio[\s\S]*?Pauses in the background and resumes on return/);
+  assert.match(campaignOptionsModal, /testID="radio-local-mute"/);
   assert.match(vaultRadioContext, /player\.addListener\('playbackStatusUpdate', status => \{\s*setIsRadioPlaying\(status\.playing\)/);
   assert.match(campaignOptionsModal, /testID="radio-station-change"[\s\S]*?onPress=\{\(\) => setShowRadioStations\(true\)\}/);
   assert.match(campaignOptionsModal, /<RadioStationsModal[\s\S]*?visible=\{showRadioStations\}/);

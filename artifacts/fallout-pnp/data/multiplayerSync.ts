@@ -1,25 +1,27 @@
-import { applyCharacterBoardAppearance, type ObstacleLibraryItem, type TacticalBoard } from './tacticalBoard.ts';
-import { MAX_BOARD_ASSET_LENGTH, isBoardImage } from './tacticalBoard.ts';
-import { DEFAULT_SKILLS, type Character } from '../context/types.ts';
+import {
+  applyCharacterBoardAppearance, isBoardImage, isBoardModel, isCharacterBoardAppearance,
+  type ObstacleLibraryItem, type TacticalBoard,
+} from './tacticalBoard.ts';
+import { DEFAULT_SKILLS, type Character, type CharacterBoardAppearance } from '../context/types.ts';
 import type { SessionPublicCharacter } from './multiplayer.ts';
 
 /**
  * Wire protocol for live tactical-board sync. Pure and transport-free:
- *  - the host builds a public board view with every image replaced by a content-addressed ref,
+ *  - the host builds a public board view with character images and custom GLB/STL models replaced by content-addressed refs,
  *  - joining peers get the whole view, then small deltas keyed by token/obstacle/library id,
  *  - images stream separately in fixed-size chunks and are verified before use,
  *  - animation events are derived from state changes on the host.
- * Only user-authored images are shared. 3D models and Fallout 3 / New Vegas game files never
- * leave the host: any non-image `data:` string is dropped from the view.
+ * Only user-authored character GLB/STL models are shared; obstacle models and Fallout 3 / New Vegas
+ * game files never leave the host. Unsupported `data:` strings are dropped from the view.
  */
 
 export const SYNC_CHUNK_CHARS = 12_000;
-export const MAX_SYNC_ASSET_CHARS = MAX_BOARD_ASSET_LENGTH;
+export const MAX_SYNC_ASSET_CHARS = 6_000_000;
 const MAX_VIEW_JSON_CHARS = 2_000_000;
 const MAX_TOKENS = 500;
 const MAX_OBSTACLES = 2000;
 const MAX_LIBRARY = 500;
-const MAX_ASSET_REFS = 400;
+const MAX_ASSET_REFS = 2000;
 
 export type SyncBoard = TacticalBoard;
 export interface SyncBoardView {
@@ -36,6 +38,92 @@ export type SyncCharacterView = Pick<Character,
   'id' | 'name' | 'type' | 'race' | 'currentHp' | 'maxHp' | 'currentAP' | 'maxAP'
   | 'isKnockedOut' | 'position' | 'inStorage' | 'raceTags' | 'vehicle' | 'portrait'
   | 'portraitFit' | 'portraitOffset' | 'boardAppearance' | 'fo3Appearance'>;
+
+/** Character art shared for every campaign character, including characters not on the active map. */
+export interface CharacterArtworkSnapshotEntry {
+  id: string;
+  portrait: string | null;
+  portraitFit: Character['portraitFit'] | null;
+  portraitOffset: Character['portraitOffset'] | null;
+  boardAppearance: CharacterBoardAppearance | null;
+}
+
+export type CharacterArtworkSnapshot = CharacterArtworkSnapshotEntry[];
+
+export function buildCharacterArtworkSnapshot(characters: readonly Character[]): CharacterArtworkSnapshot {
+  return characters.map(character => ({
+    id: character.id,
+    portrait: character.portrait ?? null,
+    portraitFit: character.portraitFit ?? null,
+    portraitOffset: character.portraitOffset ?? null,
+    boardAppearance: character.boardAppearance ?? null,
+  }));
+}
+
+export function isCharacterArtworkSnapshot(value: unknown): value is CharacterArtworkSnapshot {
+  if (!Array.isArray(value) || value.length > 2000) return false;
+  const ids = new Set<string>();
+  return value.every(entry => {
+    if (!entry || typeof entry !== 'object' || Array.isArray(entry)) return false;
+    const item = entry as Partial<CharacterArtworkSnapshotEntry>;
+    if (typeof item.id !== 'string' || item.id.length < 1 || item.id.length > 128 || ids.has(item.id)) return false;
+    ids.add(item.id);
+    const validPortrait = item.portrait === null || (typeof item.portrait === 'string'
+      && item.portrait.length <= MAX_SYNC_ASSET_CHARS
+      && (!item.portrait.startsWith('data:') || isBoardImage(item.portrait)));
+    const validFit = item.portraitFit === null || item.portraitFit === 'cover' || item.portraitFit === 'contain';
+    const validOffset = item.portraitOffset === null || (!!item.portraitOffset
+      && Number.isFinite(item.portraitOffset.x) && item.portraitOffset.x >= 0 && item.portraitOffset.x <= 1
+      && Number.isFinite(item.portraitOffset.y) && item.portraitOffset.y >= 0 && item.portraitOffset.y <= 1);
+    const appearance = item.boardAppearance;
+    const validAppearance = appearance === null || (!!appearance && isCharacterBoardAppearance(appearance)
+      && (!appearance.modelDataUri || appearance.modelDataUri.length <= MAX_SYNC_ASSET_CHARS));
+    return validPortrait && validFit && validOffset && validAppearance;
+  });
+}
+
+/** Hydrate all shared character visuals onto the player's full campaign replica. */
+export function mergeCharacterArtworkSnapshot(
+  characters: readonly Character[],
+  artwork: CharacterArtworkSnapshot,
+): Character[] {
+  const byId = new Map(artwork.map(entry => [entry.id, entry]));
+  return characters.map(character => {
+    const synced = byId.get(character.id);
+    if (!synced) return character;
+    const next = { ...character };
+    if (synced.portrait === null) delete next.portrait;
+    else next.portrait = synced.portrait;
+    if (synced.portraitFit === null) delete next.portraitFit;
+    else next.portraitFit = synced.portraitFit;
+    if (synced.portraitOffset === null) delete next.portraitOffset;
+    else next.portraitOffset = synced.portraitOffset;
+    if (synced.boardAppearance === null) delete next.boardAppearance;
+    else next.boardAppearance = synced.boardAppearance;
+    return next;
+  });
+}
+
+export function sameCharacterArtworkSnapshot(
+  left: CharacterArtworkSnapshot,
+  right: CharacterArtworkSnapshot,
+): boolean {
+  if (left.length !== right.length) return false;
+  return left.every((entry, index) => {
+    const other = right[index];
+    if (!other || entry.id !== other.id || entry.portrait !== other.portrait
+      || entry.portraitFit !== other.portraitFit
+      || entry.portraitOffset?.x !== other.portraitOffset?.x
+      || entry.portraitOffset?.y !== other.portraitOffset?.y) return false;
+    const a = entry.boardAppearance;
+    const b = other.boardAppearance;
+    if (a === b) return true;
+    if (!a || !b) return false;
+    const keys = Object.keys(a) as (keyof CharacterBoardAppearance)[];
+    const otherKeys = Object.keys(b);
+    return keys.length === otherKeys.length && keys.every(key => a[key] === b[key]);
+  });
+}
 
 /** Keep private campaign data local while refreshing tactical vitals from the host's live board view. */
 export function mergeLiveBoardCharacterState(
@@ -196,7 +284,7 @@ function transform(value: unknown, onString: (text: string) => string | typeof R
 
 export interface BuiltBoardView { view: SyncBoardView; assets: Map<string, string> }
 
-/** The board a player may see: no stored characters, image data replaced by refs. */
+/** The board a player may see: no stored characters, and custom character media replaced by refs. */
 export function buildSyncBoardView(source: {
   map: { id: string; name: string; board: TacticalBoard };
   library: readonly ObstacleLibraryItem[];
@@ -206,6 +294,12 @@ export function buildSyncBoardView(source: {
   const characterById = new Map(source.characters.map(character => [character.id, character]));
   const usedLibrary = new Set(source.map.board.obstacles.map(obstacle => obstacle.libraryItemId).filter((id): id is string => !!id));
   const assets = new Map<string, string>();
+  const externalizeModel = (text: string | undefined, format: unknown): string | undefined => {
+    if (text === undefined || !isBoardModel(text, format) || text.length > MAX_SYNC_ASSET_CHARS) return undefined;
+    const id = cachedAssetId(text);
+    assets.set(id, text);
+    return `asset:${id}`;
+  };
   const externalize = (text: string): string | typeof REMOVE => {
     if (!text.startsWith('data:')) return text;
     if (!isBoardImage(text) || text.length > MAX_SYNC_ASSET_CHARS) return REMOVE;
@@ -223,7 +317,13 @@ export function buildSyncBoardView(source: {
         .filter(token => onBoard.has(token.characterId))
         .map(token => {
           const character = characterById.get(token.characterId);
-          return character ? applyCharacterBoardAppearance(token, character as Character) : token;
+          const applied = character ? applyCharacterBoardAppearance(token, character as Character) : token;
+          return {
+            ...applied,
+            ...(applied.modelDataUri
+              ? { modelDataUri: externalizeModel(applied.modelDataUri, applied.modelFormat) }
+              : {}),
+          };
         }),
     },
     library: source.library.filter(item => usedLibrary.has(item.id)),
@@ -239,7 +339,15 @@ export function buildSyncBoardView(source: {
       maxAP: character.maxAP, isKnockedOut: character.isKnockedOut, position: character.position,
       inStorage: character.inStorage, raceTags: character.raceTags, vehicle: character.vehicle,
       portrait: character.portrait, portraitFit: character.portraitFit,
-      portraitOffset: character.portraitOffset, boardAppearance: character.boardAppearance,
+      portraitOffset: character.portraitOffset,
+      boardAppearance: character.boardAppearance
+        ? {
+          ...character.boardAppearance,
+          ...(character.boardAppearance.modelDataUri
+            ? { modelDataUri: externalizeModel(character.boardAppearance.modelDataUri, character.boardAppearance.modelFormat) }
+            : {}),
+        }
+        : undefined,
       fo3Appearance: character.fo3Appearance,
     })),
   }, externalize) as SyncBoardView;

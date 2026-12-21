@@ -20,7 +20,7 @@ export const REPLICA_KEYS = [
   'lootTables', 'encounterTables', 'campaignMaps', 'areaProfileRangeOverrides', 'hardcoreRadiationRules',
   'aimingSpendsAP', 'floatingCombatTextEnabled', 'visualTheme', 'missingExplosiveBlastZoneHouseRule',
   'automaticInventoryTrackingEnabled', 'ammoWeightEnabled', 'mutantGhoulRadiationRules',
-  'ghoulRadiationHealingOption', 'vehicleCrashExitMode', 'fo3LocalAssetsEnabled',
+  'ghoulRadiationHealingOption', 'vehicleCrashExitMode', 'fo3LocalAssetsEnabled', 'musicEnabled',
 ] as const;
 
 const MAX_LOG_ENTRIES = 200;
@@ -35,9 +35,19 @@ export function buildReplica(state: Record<string, unknown>): Record<string, unk
   const out: Record<string, unknown> = {};
   for (const key of REPLICA_KEYS) {
     if (state[key] === undefined) continue;
-    out[key] = key === 'combatLogEntries'
-      ? (state[key] as unknown[]).slice(-MAX_LOG_ENTRIES)
-      : state[key];
+    if (key === 'combatLogEntries') {
+      out[key] = (state[key] as unknown[]).slice(-MAX_LOG_ENTRIES);
+    } else if (key === 'radioStations' && Array.isArray(state[key])) {
+      // Track payloads travel on demand through the session's content-addressed audio channel.
+      out[key] = (state[key] as Array<Record<string, unknown>>).map(station => ({
+        ...station,
+        songs: Array.isArray(station.songs)
+          ? (station.songs as Array<Record<string, unknown>>).map(({ audioSource: _audioSource, ...song }) => song)
+          : station.songs,
+      }));
+    } else {
+      out[key] = state[key];
+    }
   }
   return stripDataUris(out);
 }

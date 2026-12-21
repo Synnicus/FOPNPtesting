@@ -1,7 +1,7 @@
 import React, { useCallback, useEffect, useRef, useState } from 'react';
 import { router, useFocusEffect, useLocalSearchParams } from 'expo-router';
 import {
-  Image, Modal, Platform, ScrollView, View,
+  Image, Modal, Platform, ScrollView, View, useWindowDimensions,
 } from 'react-native';
 import { LocalizedAlert as Alert, LocalizedText as Text, LocalizedTextInput as TextInput, LocalizedTouchableOpacity as TouchableOpacity, localizedConfirm } from '@/components/LocalizedText';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
@@ -22,10 +22,11 @@ import { CombatVoiceProfileModal } from '@/components/CombatVoiceProfileModal';
 import { calcMaxHP, calcMaxAP, calcBaseAC, calcSequence, calcBaseSkills } from '@/data/derived';
 import { BUILT_IN_RACE_TAGS, getSelectableRaceTags, RACES, getRaceById } from '@/data/races';
 import { computeCombinedProtection } from '@/data/armor';
-import { defaultRaceCardBackground } from '@/data/raceStandees';
+import { defaultRaceCardBackground, defaultRacePortrait, defaultRaceCardPortraitFraming } from '@/data/raceStandees';
 import { CatalogImageEditor } from '@/components/CatalogImageEditor';
 import { MouseDraggableFlatList } from '@/components/MouseDraggableFlatList';
 import { PortraitCardBackground } from '@/components/PortraitCardBackground';
+import { RacePortraitCardArt } from '@/components/RacePortraitCardArt';
 
 const genId = () => Date.now().toString() + Math.random().toString(36).substr(2, 9);
 
@@ -821,6 +822,13 @@ function BestiaryCard({ template, onPress, onEdit, onDelete, allWeapons }: {
   allWeapons: import('@/context/types').Weapon[];
 }) {
   const colors = useColors();
+  const viewportWidth = useWindowDimensions().width;
+  const portraitFraming = defaultRaceCardPortraitFraming(
+    template.race,
+    template.raceTags ?? [],
+    viewportWidth,
+    { fit: template.portraitFit, offset: template.portraitOffset },
+  );
   const cat = BESTIARY_CATEGORIES.find(c => c.id === template.category);
   const attacks = (template.naturalAttacks ?? []).map(attack => ({
     ...attack,
@@ -844,7 +852,13 @@ function BestiaryCard({ template, onPress, onEdit, onDelete, allWeapons }: {
           offset={template.portraitOffset}
           scrimColor={colors.card}
         />
-        <View style={{ flexDirection: 'row', alignItems: 'flex-start', justifyContent: 'space-between' }}>
+        <View style={{ flexDirection: 'row', alignItems: 'flex-start', gap: 10 }}>
+          <RacePortraitCardArt
+            uri={template.portrait}
+            source={defaultRacePortrait(template.race, template.raceTags ?? [])}
+            framing={portraitFraming}
+            testID={`bestiary-portrait-${template.id}`}
+          />
           <View style={{ flex: 1, paddingRight: onEdit || onDelete ? 48 : 0 }}>
             <View style={{ flexDirection: 'row', alignItems: 'center', gap: 6 }}>
               {template.isCustom && <View style={{ paddingHorizontal: 6, paddingVertical: 2, backgroundColor: colors.primary + '33', borderRadius: 4 }}><Text style={{ fontSize: 9, fontFamily: 'Inter_700Bold', color: colors.primary }}>CUSTOM</Text></View>}

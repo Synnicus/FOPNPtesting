@@ -13,7 +13,10 @@ import {
   type AnimatedGifState,
 } from '@/data/animatedGif';
 import { buildFo3Object } from './fo3Object';
-import { buildFo3Figure, finishFo3Movement, startFo3Movement, isFo3RenderingActive, releaseFo3Controllers, tickFo3Controllers } from './fo3Standee';
+import {
+  buildFo3Figure, finishFo3Movement, startFo3Movement, isFo3RenderingActive, releaseFo3Controllers, tickFo3Controllers,
+} from './fo3Standee';
+import { shouldUseFo3CharacterModel } from '../../data/fo3/appearance';
 import { isBoardModel } from '@/data/tacticalBoard';
 import { isCameraOnStandeeFront, standeeArtworkFrontHeading } from './cameraMath';
 import { defaultRacePortrait, defaultRaceStandee3D, defaultRaceStandeeOffsetY, defaultRaceStandeeScaleMultiplier } from '@/data/raceStandees';
@@ -3152,10 +3155,13 @@ function appendScene(runtime: Runtime, props: Props, color: ReturnType<typeof us
       warningForeground: color.warningForeground,
     };
     const characterRaceTagIds = !isVehicle ? getCharacterRaceTagIds(character) : [];
-    const hasCustomCharacterArtwork = !!(token.imageDataUri || character.portrait);
+    const boardSprite = character.boardAppearance?.boardArtworkSource === 'characterPortrait'
+      ? character.portrait ?? character.boardAppearance.imageDataUri
+      : character.boardAppearance?.imageDataUri ?? character.portrait;
+    const hasCustomCharacterArtwork = !!(token.imageDataUri || boardSprite);
     const removeWhiteBackground = !hasCustomCharacterArtwork;
     const characterImage = !isVehicle
-      ? token.imageDataUri ?? character.portrait ?? defaultRaceStandee3D(character.race, characterRaceTagIds)
+      ? token.imageDataUri ?? boardSprite ?? defaultRaceStandee3D(character.race, characterRaceTagIds)
       : undefined;
     const characterImageScaleMultiplier = !isVehicle
       ? defaultRaceStandeeScaleMultiplier(character.race, characterRaceTagIds, hasCustomCharacterArtwork)
@@ -3455,7 +3461,7 @@ function appendScene(runtime: Runtime, props: Props, color: ReturnType<typeof us
     }
 
     const addCharacterStandee = () => {
-      if (!isVehicle && isFo3RenderingActive()) {
+      if (!isVehicle && shouldUseFo3CharacterModel(character, isFo3RenderingActive())) {
         const figureHeight = Math.min(2.6, 1.0 * Math.max(0.6, visualSize) * characterImageScaleMultiplier);
         void buildFo3Figure(character, characterRaceTagIds, figureHeight, generation, character.id).then(figure => {
           if (!runtime.running || runtime.generation !== generation) { figure?.controller.dispose(); return; }
@@ -3581,11 +3587,13 @@ function appendScene(runtime: Runtime, props: Props, color: ReturnType<typeof us
         }
         image.userData.boardHit = { kind: 'token', id: character.id } satisfies BoardHit;
         standeeArtGroup.add(image);
-        reportVisualBaseContact(token.imageDataUri || character.portrait ? 'portrait' : 'fallback');
+        reportVisualBaseContact(token.imageDataUri || boardSprite ? 'portrait' : 'fallback');
       }, true, board.animateStandeeGifs === true);
     };
 
-    if (token.modelDataUri && token.modelFormat) {
+    if (!isVehicle && character.boardAppearance?.styleOverride === true) {
+      addCharacterStandee();
+    } else if (token.modelDataUri && token.modelFormat) {
       const fallback = () => isVehicle
         ? addVehicleArtworkExtrusion(
           modelGroup, runtime, board, token, character, color.primary, color.background,

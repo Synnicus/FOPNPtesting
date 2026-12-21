@@ -13,6 +13,7 @@ import { useColors } from '@/hooks/useColors';
 import Board3DCanvas from './Board3DCanvas';
 import { setFo3PreviewSpin } from './fo3Standee';
 import { Btn, Note, Row, Section } from './ui';
+import StyleOverrideSwitch from './StyleOverrideSwitch';
 
 const SKIN_TONES = ['#f1c9a5', '#d9a577', '#b57b50', '#8a5a3a', '#5f3d27', '#9aa58a', '#7d8f6a', '#c3b59a'];
 const HAIR_COLORS = [0x1a1410, 0x3a2615, 0x6a4423, 0xa8742f, 0xd9b36b, 0xb23a1f, 0x8a8a8a, 0xf0f0f0];
@@ -138,12 +139,13 @@ function ChoiceRow({ label, options, value, onPick, testID }: {
   );
 }
 
-export default function Fo3CharacterCreatorModal({ board, character, token, onClose, onSave, remoteSearch }: {
+export default function Fo3CharacterCreatorModal({ board, character, token, onClose, onSave, onStyleOverrideChange, remoteSearch }: {
   board: TacticalBoard;
   character: Character;
   token: BoardToken;
   onClose: () => void;
   onSave: (appearance: Fo3Appearance | undefined) => void;
+  onStyleOverrideChange?: (enabled: boolean) => void;
   remoteSearch?: (type: Fo3RecordType, query: string) => Promise<Fo3Record[]>;
 }) {
   const colors = useColors();
@@ -259,6 +261,10 @@ export default function Fo3CharacterCreatorModal({ board, character, token, onCl
                   ? 'Your device does not have local game files. You can select appearance records from the GM’s metadata catalog; only devices with local files can render their 3D meshes.'
                   : 'Game files are not loaded. Choose your Fallout 3 / New Vegas Data folder in Campaign Settings → Advanced / Experimental. Until then the 2D standee is used.'}</Note>
               ) : null}
+              <StyleOverrideSwitch
+                value={character.boardAppearance?.styleOverride === true}
+                onValueChange={enabled => onStyleOverrideChange?.(enabled)}
+              />
               <Section title="PRESET">
                 <SearchPicker label="NPC / CREATURE PRESET" type="NPC_" value={draft.presetFormId} onPick={applyPreset} disabled={!hasCatalog} testID="fo3-preset-npc" remoteSearch={remoteSearch} />
                 <SearchPicker label="CREATURE PRESET" type="CREA" value={draft.presetFormId} onPick={applyPreset} disabled={!hasCatalog} testID="fo3-preset-crea" remoteSearch={remoteSearch} />

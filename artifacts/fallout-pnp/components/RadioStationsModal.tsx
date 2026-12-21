@@ -10,6 +10,7 @@ import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { KeyboardAwareScrollViewCompat } from '@/components/KeyboardAwareScrollViewCompat';
 import { LocalizedAlert, LocalizedText as Text, LocalizedTextInput, LocalizedTouchableOpacity as TouchableOpacity, localizedConfirm } from '@/components/LocalizedText';
 import { useApp } from '@/context/AppContext';
+import { useMultiplayer } from '@/context/MultiplayerContext';
 import { useLocalization } from '@/context/LocalizationContext';
 import { useVaultRadioStatus } from '@/context/VaultRadioContext';
 import { useColors } from '@/hooks/useColors';
@@ -35,6 +36,8 @@ function cloneStation(station: RadioStation): RadioStation {
 
 export default function RadioStationsModal({ visible, onClose }: RadioStationsModalProps) {
   const palette = useColors();
+  const multiplayer = useMultiplayer();
+  const followsGmRadio = multiplayer.role === 'player';
   const insets = useSafeAreaInsets();
   const { locale } = useLocalization();
   const {
@@ -162,12 +165,12 @@ export default function RadioStationsModal({ visible, onClose }: RadioStationsMo
   };
 
   const selectStation = (station: RadioStation) => {
-    if (isTrackListLoading) {
+    if (isTrackListLoading && !station.songs.some(song => song.audioSource)) {
       setMessage('Loading uploaded tracks…');
       return;
     }
     const playableCount = station.songs.filter(song =>
-      !!song.file && availableTracks.some(track => track.file === song.file),
+      !!song.audioSource || !!song.file && availableTracks.some(track => track.file === song.file),
     ).length;
     if (playableCount === 0) {
       setMessage('This station has no available songs. Edit it to add or relink tracks.');
@@ -199,10 +202,11 @@ export default function RadioStationsModal({ visible, onClose }: RadioStationsMo
   const selectAudioFile = (songId: string, file: string) => {
     const track = availableTracks.find(item => item.file === file);
     updateSong(songId, song => song.file
-      ? relinkRadioStationSong(song, file)
+      ? { ...relinkRadioStationSong(song, file), audioSource: undefined }
       : {
         ...song,
         file,
+        audioSource: undefined,
         title: song.title.trim() ? song.title : track?.title ?? '',
         artist: song.artist ?? track?.artist ?? null,
       });
@@ -281,6 +285,11 @@ export default function RadioStationsModal({ visible, onClose }: RadioStationsMo
 
         {mode === 'stations' ? (
           <ScrollView contentContainerStyle={{ padding: 16, gap: 12 }} keyboardShouldPersistTaps="handled">
+            {followsGmRadio && (
+              <Text testID="radio-synced-indicator" style={{ color: palette.primary, fontSize: 11, fontFamily: 'Inter_700Bold' }}>
+                SYNCED WITH GM RADIO · station and track controls are locked
+              </Text>
+            )}
             <Text style={{ fontSize: 12, lineHeight: 18, fontFamily: 'Inter_400Regular', color: palette.mutedForeground }}>
               Choose a station to play or edit its name, description, and track list.
             </Text>
@@ -288,7 +297,7 @@ export default function RadioStationsModal({ visible, onClose }: RadioStationsMo
               const isSelected = activeRadioStationId === station.id;
               const isPlaying = musicEnabled && isSelected && isRadioPlaying;
               const availableCount = station.songs.filter(song =>
-                !!song.file && availableTracks.some(track => track.file === song.file),
+                !!song.audioSource || !!song.file && availableTracks.some(track => track.file === song.file),
               ).length;
               return (
                 <View key={station.id} style={{ ...panelStyle, flexDirection: 'row', alignItems: 'stretch', overflow: 'hidden' }}>
@@ -298,9 +307,9 @@ export default function RadioStationsModal({ visible, onClose }: RadioStationsMo
                     accessibilityHint="Starts this station and closes the station list."
                     accessibilityState={{ selected: isSelected }}
                     testID={`radio-station-play-${station.id}`}
-                    disabled={isTrackListLoading}
+                    disabled={isTrackListLoading || followsGmRadio}
                     onPress={() => selectStation(station)}
-                    style={{ flex: 1, minWidth: 0, padding: 13, gap: 5, opacity: isTrackListLoading ? 0.55 : 1 }}
+                    style={{ flex: 1, minWidth: 0, padding: 13, gap: 5, opacity: isTrackListLoading || followsGmRadio ? 0.55 : 1 }}
                   >
                     <View style={{ flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', gap: 8 }}>
                       <Text
@@ -333,6 +342,7 @@ export default function RadioStationsModal({ visible, onClose }: RadioStationsMo
                     accessibilityRole="button"
                     accessibilityLabel="Edit station"
                     testID={`radio-station-edit-${station.id}`}
+                    disabled={followsGmRadio}
                     onPress={() => startEditing(station)}
                     style={{ width: 48, alignItems: 'center', justifyContent: 'center', borderLeftWidth: 1, borderLeftColor: palette.border }}
                   >
@@ -365,9 +375,9 @@ export default function RadioStationsModal({ visible, onClose }: RadioStationsMo
               accessibilityRole="button"
               accessibilityLabel="Add station"
               testID="radio-station-add"
-              disabled={radioStations.length >= MAX_RADIO_STATIONS}
+              disabled={followsGmRadio || radioStations.length >= MAX_RADIO_STATIONS}
               onPress={addStation}
-              style={{ ...actionStyle, opacity: radioStations.length >= MAX_RADIO_STATIONS ? 0.45 : 1 }}
+              style={{ ...actionStyle, opacity: followsGmRadio || radioStations.length >= MAX_RADIO_STATIONS ? 0.45 : 1 }}
             >
               <Feather name="plus" size={16} color={palette.primary} />
               <Text style={{ fontSize: 12, fontFamily: 'Inter_700Bold', color: palette.primary, letterSpacing: 0.7 }}>
@@ -379,6 +389,7 @@ export default function RadioStationsModal({ visible, onClose }: RadioStationsMo
                 accessibilityRole="button"
                 accessibilityLabel="Turn radio off"
                 testID="radio-turn-off"
+                disabled={followsGmRadio}
                 onPress={() => {
                   setMusicEnabled(false);
                   onClose();
@@ -483,7 +494,7 @@ export default function RadioStationsModal({ visible, onClose }: RadioStationsMo
                   </Text>
                 )}
                 {draft.songs.map((song, index) => {
-                  const isAvailable = !!song.file && availableTracks.some(track => track.file === song.file);
+                  const isAvailable = !!song.audioSource || !!song.file && availableTracks.some(track => track.file === song.file);
                   return (
                     <View key={song.id} style={{ ...panelStyle, padding: 11, gap: 9 }}>
                       <View style={{ flexDirection: 'row', alignItems: 'center', gap: 6 }}>
@@ -546,6 +557,23 @@ export default function RadioStationsModal({ visible, onClose }: RadioStationsMo
                           Audio file missing. Choose an uploaded file to replace this slot.
                         </Text>
                       )}
+                      <View style={{ gap: 4 }}>
+                        <Text style={{ fontSize: 10, fontFamily: 'Inter_600SemiBold', color: palette.foreground }}>Stream URL or audio data URI (optional)</Text>
+                        <LocalizedTextInput
+                          accessibilityLabel="Stream URL or audio data URI"
+                          testID={`radio-song-source-${index}`}
+                          value={song.audioSource ?? ''}
+                          onChangeText={audioSource => updateSong(song.id, item => ({
+                            ...item,
+                            audioSource: audioSource.trim() || undefined,
+                          }))}
+                          placeholder="https://… or data:audio/…"
+                          maxLength={48_000_000}
+                          autoCapitalize="none"
+                          autoCorrect={false}
+                          style={inputStyle}
+                        />
+                      </View>
                       <View style={{ gap: 4 }}>
                         <Text style={{ fontSize: 10, fontFamily: 'Inter_600SemiBold', color: palette.foreground }}>Track title</Text>
                         <LocalizedTextInput
