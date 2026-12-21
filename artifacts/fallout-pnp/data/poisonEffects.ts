@@ -95,7 +95,7 @@ export function poisonEffectName(poisonType: NonNullable<ActiveEffect['poisonTyp
   return `Poisoned with Type ${poisonType} X${Math.max(1, count)}`;
 }
 
-/** Build a persistent, flavor-only status for the victim's Effects panel. */
+/** Build the persisted poison status; campaign-clock timers are added on application. */
 export function makePoisonedEffect(poison: PoisonSpec, weaponName: string): ActiveEffect {
   return {
     id: `poison-${poison.type.toLowerCase()}-${Date.now()}-${Math.floor(Math.random() * 1e6)}`,
@@ -107,7 +107,7 @@ export function makePoisonedEffect(poison: PoisonSpec, weaponName: string): Acti
     notes: [
       `Source: ${weaponName}`,
       poison.effectText,
-      'The persisted status does not modify later combat automatically.',
+      'Campaign time applies this poison’s timed effects and hourly checks.',
     ],
     isActive: true,
   };
@@ -121,6 +121,7 @@ export function mergePoisonedEffect(existing: ActiveEffect, incoming: ActiveEffe
   return {
     ...existing,
     poisonCount: count,
+    poisonDoses: [...(existing.poisonDoses ?? []), ...(incoming.poisonDoses ?? [])],
     name: poisonEffectName(existing.poisonType, count),
     notes: [...(existing.notes ?? []), ...newSources],
   };

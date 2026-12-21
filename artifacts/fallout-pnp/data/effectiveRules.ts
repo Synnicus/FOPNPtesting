@@ -6,6 +6,7 @@
  * test runner can import it directly without resolving the application's
  * path aliases.
  */
+import { educatedSkillPointsPerLevel } from './derived.ts';
 
 export interface SpecialValues {
   strength: number;
@@ -28,6 +29,8 @@ export type NumericSkills = Record<string, number>;
 export interface RankedPerk {
   perkId: string;
   rank?: number;
+  takenAtLevel?: number;
+  rankTakenAtLevels?: readonly number[];
   appliedSkillBonuses?: Readonly<Record<string, number>>;
   bonusTaggedSkill?: string;
 }
@@ -373,10 +376,11 @@ export function calculateTagSkillRules(
 export function calculateSkillPointsPerLevel(
   workingIntelligence: number,
   traits?: readonly string[],
+  perks?: readonly RankedPerk[],
 ): number {
   const selected = normalizedSet(traits);
   const traitDelta = (selected.has('gifted') ? -5 : 0) + (selected.has('skilled') ? 5 : 0);
-  return Math.max(0, 5 + 2 * workingIntelligence + traitDelta);
+  return Math.max(0, 5 + 2 * workingIntelligence + traitDelta) + educatedSkillPointsPerLevel(perks);
 }
 
 /** Calculates the full skill-point pool from effective Intelligence and level. */
@@ -384,8 +388,22 @@ export function calculateTotalSkillPointPool(
   workingIntelligence: number,
   traits: readonly string[] | undefined,
   level: number,
+  perks?: readonly RankedPerk[],
 ): number {
-  return calculateSkillPointsPerLevel(workingIntelligence, traits) * level;
+  const basePerLevel = calculateSkillPointsPerLevel(workingIntelligence, traits);
+  const safeLevel = Math.max(1, Math.floor(level));
+  let pool = basePerLevel * safeLevel;
+  for (let earnedLevel = 2; earnedLevel <= safeLevel; earnedLevel += 1) {
+    const earnedRanks = (perks ?? []).reduce((total, perk) => {
+      if (perk.perkId !== 'educated') return total;
+      const rankLevels = perk.rankTakenAtLevels?.length
+        ? perk.rankTakenAtLevels
+        : Array.from({ length: Math.max(0, perk.rank ?? 1) }, () => perk.takenAtLevel ?? safeLevel);
+      return total + rankLevels.filter(takenAtLevel => takenAtLevel < earnedLevel).length;
+    }, 0);
+    pool += 2 * earnedRanks;
+  }
+  return pool;
 }
 
 /**

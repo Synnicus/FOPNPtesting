@@ -26,6 +26,14 @@ import { Character, CharacterInventoryCategory, CharacterPerk, CombatLogEntry, I
 import { BUILT_IN_WEAPONS, getWeaponAttackModes, getWeaponHands } from '@/data/weapons';
 import { BUILT_IN_ARMOR } from '@/data/armor';
 import { calcBaseSkills, calcMaxHP } from '@/data/derived';
+import {
+  advanceCampaignClock,
+  CAMPAIGN_MINUTES_PER_HOUR,
+  removeOnePoisonDose,
+  scheduleActiveEffect,
+  schedulePoisonEffect,
+  scheduleRadAway,
+} from '@/data/campaignTime';
 import { clampConditionBoxes, CONDITION_BOXES_MAX, markConditionSemanticsV2, migrateConditionSemantics, restorePremadeWeaponCondition } from '@/data/condition';
 import { computeModEffects } from '@/data/mods';
 import { computeCustomWeaponModEffects, countCampaignRuleTagUsage, countCampaignStatusUsage, recoverMissingCustomGearTagLabels, retainReferencedCampaignStatuses } from '@/data/customRules';
@@ -464,6 +472,8 @@ interface AppState extends CampaignOptions {
   activeTacticalMapId: string;
   tacticalError: string | null;
   campaignName: string;
+  /** Elapsed campaign time in integer minutes; GM-authored and replicated to players. */
+  campaignElapsedMinutes: number;
   radioStations: RadioStation[];
   activeRadioStationId: string;
   characters: Character[];
@@ -1088,6 +1098,9 @@ function normalizePersistedState(parsed: AppState): AppState {
     campaignName: typeof normalized.campaignName === 'string' && normalized.campaignName.trim()
       ? normalized.campaignName.trim().slice(0, 80)
       : 'My Campaign',
+    campaignElapsedMinutes: Number.isFinite(normalized.campaignElapsedMinutes)
+      ? Math.max(0, Math.floor(normalized.campaignElapsedMinutes))
+      : 0,
     ...normalizeCampaignOptions(normalized),
     combatLogEntries: normalizeCombatLogEntries(normalized.combatLogEntries),
     radioStations: normalizeRadioStations(normalized.radioStations),
@@ -1172,6 +1185,7 @@ function normalizePersistedState(parsed: AppState): AppState {
 
 interface AppContextValue extends AppState {
   applyPlayerPatch: (patch: PlayerStatePatch, selfCharacterId: string | null, restricted: boolean) => string | null;
+  advanceCampaignTime: (hours: 1 | 6 | 12 | 24) => void;
   campaignLoadRevision: number;
   campaignRuleTagUsage: Record<string, CampaignRuleTagUsageCounts>;
   campaignStatusUsage: Record<string, CampaignStatusUsageCounts>;
@@ -1384,6 +1398,7 @@ const defaultState: AppState = markConditionSemanticsV2({
   activeTacticalMapId: 'map-default',
   tacticalError: null,
   campaignName: 'My Campaign',
+  campaignElapsedMinutes: 0,
   radioStations: DEFAULT_RADIO_STATIONS.map(station => ({
     ...station,
     songs: station.songs.map(song => ({ ...song })),
@@ -1432,6 +1447,42 @@ const defaultState: AppState = markConditionSemanticsV2({
 });
 
 const genId = () => Date.now().toString() + Math.random().toString(36).substr(2, 9);
+function prepareCharacterEffectForCampaignClock(
+  character: Character,
+  effect: ActiveEffect,
+  now: number,
+): { character: Character; effect: ActiveEffect } {
+  if (effect.chemId === 'antidote') {
+    return { character: removeOnePoisonDose(character), effect };
+  }
+  if (effect.chemId === 'radaway') {
+    const nextCharacter = scheduleRadAway(character, effect, now);
+    return {
+      character: nextCharacter,
+      effect: nextCharacter.effects?.find(item => item.id === effect.id) ?? effect,
+    };
+  }
+  const preparedEffect = effect.poisonType
+    ? schedulePoisonEffect(effect, now, character)
+    : scheduleActiveEffect(effect, now);
+  const nextCharacter = {
+    ...character,
+    effects: consolidatePoisonedEffects([...(character.effects ?? []), preparedEffect]),
+    ...(preparedEffect.poisonType === 'C' ? {
+      isKnockedOut: true,
+      knockOutRoundsLeft: 0,
+      position: 'prone' as const,
+      campaignTimeKnockedOutUntilMinute: Math.max(
+        character.campaignTimeKnockedOutUntilMinute ?? 0,
+        now + 12 * CAMPAIGN_MINUTES_PER_HOUR,
+      ),
+    } : {}),
+  };
+  return {
+    character: nextCharacter,
+    effect: nextCharacter.effects?.find(item => item.id === preparedEffect.id) ?? preparedEffect,
+  };
+}
 function validateTacticalMapName(name: string, maps: readonly TacticalMap[], exceptId?: string): string {
   const trimmed = name.trim();
   if (!trimmed || trimmed.length > 80) throw new Error('Map names must be 1–80 characters.');
@@ -3380,13 +3431,42 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
   }, []);
 
   // ─── Active effects (chems) ───────────────────────────────────────────────────
+  const advanceCampaignTime = useCallback((hours: 1 | 6 | 12 | 24) => {
+    if (replicaRef.current) return;
+    setState(s => {
+      if (replicaRef.current) return s;
+      const result = advanceCampaignClock(s, hours * CAMPAIGN_MINUTES_PER_HOUR);
+      const now = Date.now();
+      const logEntries: CombatLogEntry[] = [
+        `Campaign time advances ${hours} hour${hours === 1 ? '' : 's'}.`,
+        ...result.logLines,
+      ].map((text, index) => ({
+        id: genId(),
+        createdAt: now + index,
+        text,
+        kind: 'action',
+      }));
+      return {
+        ...s,
+        campaignElapsedMinutes: result.campaignElapsedMinutes,
+        characters: result.characters,
+        combatLogEntries: [...(s.combatLogEntries ?? []), ...logEntries],
+      };
+    });
+  }, []);
+
   const addEffect = useCallback((characterId: string, effect: ActiveEffect) => {
-    setState(s => ({
-      ...s,
-      characters: s.characters.map(c => c.id === characterId
-        ? { ...c, effects: [...(c.effects ?? []), effect] }
-        : c),
-    }));
+    setState(s => {
+      let updatedCharacter: Character | undefined;
+      const characters = s.characters.map(c => {
+        if (c.id !== characterId) return c;
+        const prepared = prepareCharacterEffectForCampaignClock(c, effect, s.campaignElapsedMinutes);
+        updatedCharacter = prepared.character;
+        return prepared.character;
+      });
+      if (!updatedCharacter) return s;
+      return { ...s, characters };
+    });
   }, []);
 
   const removeEffect = useCallback((characterId: string, effectId: string) => {
@@ -3401,47 +3481,56 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
   // Apply a chem: add its ActiveEffect and immediately resolve any HP heal/damage
   // (hpMod on the effect: positive heals, negative damages).
   const applyChem = useCallback((characterId: string, effect: ActiveEffect) => {
-    setState(s => ({
-      ...s,
-      characters: s.characters.map(c => {
+    setState(s => {
+      let updatedCharacter: Character | undefined;
+      const characters = s.characters.map(c => {
         if (c.id !== characterId) return c;
-        const hpMod = effect.hpMod ?? 0;
-        let currentHp = c.currentHp;
-        currentHp = resolveHpChange(c, hpMod);
-        // Immediate AP boost/drain (Jet +2 AP, crash −AP) applies right away.
-        const apMod = effect.apMod ?? 0;
-        const withEffect = { ...c, currentHp, effects: [...(c.effects ?? []), effect] };
+        const prepared = prepareCharacterEffectForCampaignClock(c, effect, s.campaignElapsedMinutes);
+        const hpMod = effect.chemId === 'antidote' ? 0 : effect.hpMod ?? 0;
+        const currentHp = resolveHpChange(c, hpMod);
+        const actualHealing = Math.max(0, currentHp - c.currentHp);
+        const effects = prepared.character.effects?.map(item =>
+          item.id === prepared.effect.id && effect.chemId === 'ultraStimpack'
+            ? { ...item, aftershockHealingAmount: actualHealing }
+            : item);
+        const apMod = effect.chemId === 'antidote' ? 0 : effect.apMod ?? 0;
+        const withEffect = {
+          ...prepared.character,
+          currentHp,
+          ...(effects ? { effects } : {}),
+        };
         const currentAP = apMod !== 0
           ? Math.max(0, Math.min(charMaxAP(
             withEffect, [...BUILT_IN_ARMOR, ...s.customArmor], s.hardcoreRadiationRules,
             s.mutantGhoulRadiationRules, s.ghoulRadiationHealingOption,
           ), c.currentAP + apMod))
           : c.currentAP;
-        return { ...withEffect, currentAP };
-      }),
-      initiativeEntries: s.initiativeEntries.map(e => {
-        if (e.characterId !== characterId) return e;
-        const hpMod = effect.hpMod ?? 0;
-        let currentHp = e.currentHp;
-        const sourceCharacter = s.characters.find(c => c.id === characterId);
-        if (sourceCharacter) {
-          currentHp = Math.min(e.maxHp, resolveHpChange({ ...sourceCharacter, currentHp: e.currentHp, maxHp: e.maxHp }, hpMod));
-        }
-        // Keep entry AP in sync with the character (Jet +AP, crash −AP).
-        const apMod = effect.apMod ?? 0;
-        const maxAP = sourceCharacter
-          ? charMaxAP(
-            { ...sourceCharacter, effects: [...(sourceCharacter.effects ?? []), effect] },
-            [...BUILT_IN_ARMOR, ...s.customArmor], s.hardcoreRadiationRules,
-            s.mutantGhoulRadiationRules, s.ghoulRadiationHealingOption,
-          )
-          : Math.max(1, e.maxAP + apMod);
-        const currentAP = apMod !== 0
-          ? Math.max(0, Math.min(maxAP, e.currentAP + apMod))
-          : e.currentAP;
-        return { ...e, currentHp, maxAP, currentAP };
-      }),
-    }));
+        updatedCharacter = { ...withEffect, currentAP };
+        return updatedCharacter;
+      });
+      if (!updatedCharacter) return s;
+      const initiativeEntries = s.initiativeEntries.map(entry => {
+        if (entry.characterId !== characterId) return entry;
+        const hpMod = effect.chemId === 'antidote' ? 0 : effect.hpMod ?? 0;
+        const currentHp = Math.min(entry.maxHp, resolveHpChange(
+          { ...updatedCharacter!, currentHp: entry.currentHp, maxHp: entry.maxHp },
+          hpMod,
+        ));
+        const apMod = effect.chemId === 'antidote' ? 0 : effect.apMod ?? 0;
+        const maxAP = charMaxAP(
+          { ...updatedCharacter!, effects: updatedCharacter!.effects ?? [] },
+          [...BUILT_IN_ARMOR, ...s.customArmor], s.hardcoreRadiationRules,
+          s.mutantGhoulRadiationRules, s.ghoulRadiationHealingOption,
+        );
+        return {
+          ...entry,
+          currentHp,
+          maxAP,
+          currentAP: apMod !== 0 ? Math.max(0, Math.min(maxAP, entry.currentAP + apMod)) : entry.currentAP,
+        };
+      });
+      return { ...s, characters, initiativeEntries };
+    });
   }, []);
 
   /**
@@ -3471,15 +3560,16 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
       success = true;
 
       const spentAP = character.currentAP - apCost;
-      const hpDelta = (effect?.hpMod ?? 0) + (instant?.hp ?? 0);
-      const nextEffects = effect
-        ? [...(character.effects ?? []), effect]
-        : character.effects;
+      const prepared = effect
+        ? prepareCharacterEffectForCampaignClock(character, effect, s.campaignElapsedMinutes)
+        : { character, effect: undefined };
+      const hpDelta = (effect?.chemId === 'antidote' ? 0 : effect?.hpMod ?? 0) + (instant?.hp ?? 0);
+      const nextEffects = prepared.character.effects;
       const nextConditions = conditionId && !(character.conditions ?? []).includes(conditionId)
         ? [...(character.conditions ?? []), conditionId]
         : character.conditions;
       const withUseApplied = {
-        ...character,
+        ...prepared.character,
         currentHp: (effect || instant) ? resolveHpChange(character, hpDelta) : character.currentHp,
         currentAP: spentAP,
         inventoryItems: inventoryItems ?? character.inventoryItems,
@@ -3495,7 +3585,7 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
           ),
         } : {}),
       };
-      const apMod = (effect?.apMod ?? 0) + (instant?.ap ?? 0);
+      const apMod = (effect?.chemId === 'antidote' ? 0 : effect?.apMod ?? 0) + (instant?.ap ?? 0);
       const currentAP = apMod !== 0
         ? Math.max(0, Math.min(charMaxAP(
           withUseApplied, [...BUILT_IN_ARMOR, ...s.customArmor], s.hardcoreRadiationRules,
@@ -3507,13 +3597,13 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
         if (entry.characterId !== characterId) return entry;
         const entryHp = (effect || instant)
           ? Math.min(entry.maxHp, resolveHpChange(
-            { ...character, currentHp: entry.currentHp, maxHp: entry.maxHp },
+            { ...withUseApplied, currentHp: entry.currentHp, maxHp: entry.maxHp },
             hpDelta,
           ))
           : entry.currentHp;
         const maxAP = effect
           ? charMaxAP(
-            { ...withUseApplied, effects: nextEffects ?? [] },
+             { ...withUseApplied, effects: nextEffects ?? [] },
             [...BUILT_IN_ARMOR, ...s.customArmor], s.hardcoreRadiationRules,
             s.mutantGhoulRadiationRules, s.ghoulRadiationHealingOption,
           )
@@ -5041,6 +5131,7 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
       ...state,
       campaignLoadRevision,
       applyPlayerPatch,
+      advanceCampaignTime,
       campaignRuleTagUsage,
       campaignStatusUsage,
       dismissPendingVehicleTreadCrash,
@@ -5087,7 +5178,7 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
       updateTacticalBoard, updateObstacleLibrary, createTacticalMap, renameTacticalMap, duplicateTacticalMap,
       deleteTacticalMap, selectTacticalMap, moveTacticalToken,
       recordTacticalAttack,
-    } as AppContextValue);
+  } as AppContextValue);
 
   return (
     <AppContext.Provider value={contextValue}>

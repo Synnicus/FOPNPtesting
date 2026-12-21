@@ -195,11 +195,12 @@ export function normalizeRadiation(value: unknown): number {
 export function radiationSicknessLabel(value: number, immune = false): string {
   if (immune) return 'Radiation-Immune';
   const radiation = normalizeRadiation(value);
-  if (radiation >= 1000) return 'Fatal Radiation Sickness';
-  if (radiation >= 800) return 'Deadly Radiation Sickness';
-  if (radiation >= 600) return 'Critical Radiation Sickness';
+  if (radiation >= 1000) return 'Acute Radiation Poisoning';
+  if (radiation >= 800) return 'Critical Radiation Sickness';
+  if (radiation >= 600) return 'Severe Radiation Sickness';
   if (radiation >= 400) return 'Advanced Radiation Sickness';
-  if (radiation >= 200) return 'Minor Radiation Sickness';
+  if (radiation >= 100) return 'Radiation Sickness';
+  if (radiation >= 50) return 'Early Radiation Sickness';
   return 'No Radiation Sickness';
 }
 
@@ -212,7 +213,8 @@ export function radiationSicknessEffect(value: number, immune = false): Radiatio
     : radiation >= 800 ? 800
       : radiation >= 600 ? 600
         : radiation >= 400 ? 400
-          : radiation >= 200 ? 200
+          : radiation >= 100 ? 100
+            : radiation >= 50 ? 50
             : null;
   if (threshold === null) return null;
   return {

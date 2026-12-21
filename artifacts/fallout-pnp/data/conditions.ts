@@ -48,7 +48,11 @@ export function isCharacterAddiction(value: unknown): value is CharacterAddictio
       && record.lastKnownChemName.length <= 200)
     && typeof record.stage === 'string'
     && isAddictionStatusId(record.stage)
-    && (record.withdrawalMods === undefined || isSpecialMods(record.withdrawalMods));
+    && (record.withdrawalMods === undefined || isSpecialMods(record.withdrawalMods))
+    && ['withdrawalStartedAtCampaignMinute', 'nextRecoveryCheckAtCampaignMinute'].every(key =>
+      record[key] === undefined || (typeof record[key] === 'number' && Number.isFinite(record[key]) && record[key] >= 0))
+    && ['recoverySuccesses', 'recoveryFailures'].every(key =>
+      record[key] === undefined || (Number.isInteger(record[key]) && (record[key] as number) >= 0 && (record[key] as number) <= 5));
 }
 
 export function isCharacterAddictionList(value: unknown): value is CharacterAddiction[] {
@@ -68,6 +72,12 @@ export function normalizeCharacterAddictions(value: unknown): CharacterAddiction
         stage: entry.stage,
         ...(entry.withdrawalMods ? { withdrawalMods: { ...entry.withdrawalMods } } : {}),
         ...(entry.lastKnownChemName ? { lastKnownChemName: entry.lastKnownChemName } : {}),
+        ...(entry.withdrawalStartedAtCampaignMinute !== undefined
+          ? { withdrawalStartedAtCampaignMinute: entry.withdrawalStartedAtCampaignMinute } : {}),
+        ...(entry.recoverySuccesses !== undefined ? { recoverySuccesses: entry.recoverySuccesses } : {}),
+        ...(entry.recoveryFailures !== undefined ? { recoveryFailures: entry.recoveryFailures } : {}),
+        ...(entry.nextRecoveryCheckAtCampaignMinute !== undefined
+          ? { nextRecoveryCheckAtCampaignMinute: entry.nextRecoveryCheckAtCampaignMinute } : {}),
       });
     }
   }
@@ -88,6 +98,12 @@ export function setCharacterAddiction(
   return [
     ...(addictions ?? []).filter(addiction => addiction.chemId !== normalizedId),
     {
+      ...(existing && stage !== 'dependent' ? {
+        withdrawalStartedAtCampaignMinute: existing.withdrawalStartedAtCampaignMinute,
+        recoverySuccesses: existing.recoverySuccesses,
+        recoveryFailures: existing.recoveryFailures,
+        nextRecoveryCheckAtCampaignMinute: existing.nextRecoveryCheckAtCampaignMinute,
+      } : {}),
       chemId: normalizedId,
       stage,
       ...((withdrawalMods ?? existing?.withdrawalMods) ? { withdrawalMods: { ...(withdrawalMods ?? existing?.withdrawalMods) } } : {}),

@@ -550,6 +550,8 @@ export interface CharacterPerk {
   /** Level at which the perk was (first) taken — used so per-level HP perks
    *  (Lifegiver, Brutish Hulk) only count levels gained AFTER acquisition. */
   takenAtLevel?: number;
+  /** Level at which each rank was acquired, for per-level bonuses such as Educated. */
+  rankTakenAtLevels?: number[];
   /** One-time choices/modifiers are recorded on the perk so refunds remove
    * exactly the benefit that was granted, without rewriting purchased skills. */
   appliedSkillBonuses?: Partial<CharacterSkills>;
@@ -730,6 +732,10 @@ export interface Injury {
   isActive: boolean;
   /** GM-editable cause; optional for legacy injuries without attribution. */
   source?: string;
+  /** Campaign-clock deadline after treatment and the required 48 hours of rest. */
+  recoveryAtCampaignMinute?: number;
+  /** Remaining time resting before an injury treated by a doctor heals. */
+  recoveryRestMinutesRemaining?: number;
 }
 
 export interface KarmaLogEntry {
@@ -772,6 +778,31 @@ export interface FactionReputation {
   log: FactionReputationLogEntry[];
 }
 
+export interface PoisonDoseTimer {
+  id: string;
+  poisonType: 'A' | 'B' | 'C' | 'D' | 'E' | 'F' | 'G';
+  source: string;
+  appliedAtCampaignMinute: number;
+  nextTickAtCampaignMinute?: number;
+  expiresAtCampaignMinute?: number;
+  comaAtCampaignMinute?: number;
+  comaEndsAtCampaignMinute?: number;
+  nextEnduranceCheckAtCampaignMinute?: number;
+}
+
+interface CampaignTimedEventBase {
+  id: string;
+  dueAtCampaignMinute: number;
+  triggered?: boolean;
+}
+
+export type CampaignTimedEvent =
+  | (CampaignTimedEventBase & { kind: 'radiation-onset'; threshold: number })
+  | (CampaignTimedEventBase & { kind: 'radiation-unconscious' })
+  | (CampaignTimedEventBase & { kind: 'radiation-death' })
+  | (CampaignTimedEventBase & { kind: 'radaway-dose'; effectId: string; dose: 1 | 2; amount: number })
+  | (CampaignTimedEventBase & { kind: 'injury-recovery'; injuryId: string });
+
 // ─── Weapon Ammo State ────────────────────────────────────────────────────────
 export interface WeaponAmmoState {
   weaponId: string;
@@ -799,6 +830,14 @@ export interface ActiveEffect {
   poisonType?: 'A' | 'B' | 'C' | 'D' | 'E' | 'F' | 'G';
   /** Number of times this poison type has been applied to the character. */
   poisonCount?: number;
+  /** Independent dose timers are retained when same-type exposures are grouped. */
+  poisonDoses?: PoisonDoseTimer[];
+  /** Campaign clock deadline for this chem stage or one-shot after-effect. */
+  expiresAtCampaignMinute?: number;
+  /** RadAway begins reducing radiation one day after use, then again at two days. */
+  radAwayStartedAtCampaignMinute?: number;
+  /** HP restored by Ultra Stimpack, used by its delayed Endurance check. */
+  aftershockHealingAmount?: number;
   name: string;
   /** Current stage index for multi-stage chems (jet, voodoo, ...). */
   stage?: number;
@@ -1022,6 +1061,12 @@ export interface CharacterAddiction {
   withdrawalMods?: Partial<SPECIALStats>;
   /** Last-known profile name for causes whose custom chem is no longer available. */
   lastKnownChemName?: string;
+  /** The clock starts only when the character's supply ends. */
+  withdrawalStartedAtCampaignMinute?: number;
+  /** Consecutive hourly Endurance checks during addiction recovery. */
+  recoverySuccesses?: number;
+  recoveryFailures?: number;
+  nextRecoveryCheckAtCampaignMinute?: number;
 }
 
 /** Look chosen in the 3D Character Creator (local Fallout 3 / New Vegas assets only). */
@@ -1136,6 +1181,13 @@ export interface Character {
   currentHp: number;
   /** Accumulated radiation exposure. This never modifies HP automatically. */
   accumulatedRadiation?: number;
+  /** Campaign-local clock events and recovery timing; omitted on legacy saves. */
+  campaignTimeEvents?: CampaignTimedEvent[];
+  /** A character can explicitly rest to receive the manual's faster natural healing rate. */
+  isResting?: boolean;
+  lastNaturalHealingAtCampaignMinute?: number;
+  /** Temporary incapacity caused by a campaign-clock poison event. */
+  campaignTimeKnockedOutUntilMinute?: number;
   /** Unused absorbed radiation points carried toward the next optional ghoul-healing point. */
   ghoulRadiationHealingRemainder?: number;
 

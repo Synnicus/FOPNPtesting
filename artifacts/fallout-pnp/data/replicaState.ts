@@ -10,6 +10,7 @@ import type { BoardToken } from './tacticalBoard.ts';
 /** AppState fields copied from the host to every player. */
 export const REPLICA_KEYS = [
   'campaignName', 'characters', 'initiativeEntries', 'combatLogEntries', 'currentRound', 'combatActive',
+  'campaignElapsedMinutes',
   'activeEntryId', 'pendingCombatSkillActions', 'radioStations', 'activeRadioStationId',
   'customWeapons', 'customArmor', 'customAmmo', 'ammoWeightProfiles',
   'customConsumables', 'customTools', 'customVehicles', 'customBestiaryTemplates', 'builtInBestiaryOverrides',
@@ -103,6 +104,7 @@ export function computePlayerPatch(baseline: ReplicaSlice, next: ReplicaSlice, i
 
 const PROTECTED_KEYS = new Set([
   'id', 'type', 'portrait', 'portraitFit', 'portraitOffset', 'boardAppearance', 'biography', 'customRaceProfile',
+  'campaignTimeEvents', 'campaignTimeKnockedOutUntilMinute',
 ]);
 /** Fields a restricted player may change on creatures they do not own (damage, status, spent resources). */
 const OTHER_CREATURE_KEYS = new Set([

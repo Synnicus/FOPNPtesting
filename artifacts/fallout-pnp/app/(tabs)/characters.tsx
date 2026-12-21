@@ -720,8 +720,8 @@ function CharacterFormModal({ character, onSave, onClose, visible, playerEditMod
       for (const sk of ALL_SKILLS) {
         skills[sk] = rebaseSkillValue(prev.skills[sk], oldBase[sk], newBase[sk]);
       }
-      const oldTotal = calculateTotalSkillPointPool(permanentIntelligence(prev), prev.traits, prev.level);
-      const newTotal = calculateTotalSkillPointPool(permanentIntelligence({ ...prev, special: newSpecial }), prev.traits, prev.level);
+      const oldTotal = calculateTotalSkillPointPool(permanentIntelligence(prev), prev.traits, prev.level, prev.perks);
+      const newTotal = calculateTotalSkillPointPool(permanentIntelligence({ ...prev, special: newSpecial }), prev.traits, prev.level, prev.perks);
       const unspentSkillPoints = reconcileUnspentSkillPoints(prev.unspentSkillPoints, oldTotal, newTotal);
       return recomputeDerived({ ...prev, special: newSpecial, skills, unspentSkillPoints });
     });
@@ -747,8 +747,8 @@ function CharacterFormModal({ character, onSave, onClose, visible, playerEditMod
       for (const sk of ALL_SKILLS) {
         skills[sk] = rebaseSkillValue(prev.skills[sk], oldBase[sk], newBase[sk]);
       }
-      const oldTotal = calculateTotalSkillPointPool(permanentIntelligence(prev), prev.traits, prev.level);
-      const newTotal = calculateTotalSkillPointPool(permanentIntelligence({ ...prev, special }), prev.traits, prev.level);
+      const oldTotal = calculateTotalSkillPointPool(permanentIntelligence(prev), prev.traits, prev.level, prev.perks);
+      const newTotal = calculateTotalSkillPointPool(permanentIntelligence({ ...prev, special }), prev.traits, prev.level, prev.perks);
       const unspentSkillPoints = reconcileUnspentSkillPoints(prev.unspentSkillPoints, oldTotal, newTotal);
       // Reset elemental resistances to the new race's natural defaults
       const radiationResistance = raceRef.naturalDR;
@@ -817,8 +817,8 @@ function CharacterFormModal({ character, onSave, onClose, visible, playerEditMod
     setChar(prev => {
       const clamped = Math.max(1, Math.min(99, newLevel));
       if (clamped === prev.level) return prev;
-      const oldTotal = calculateTotalSkillPointPool(permanentIntelligence(prev), prev.traits, prev.level);
-      const newTotal = calculateTotalSkillPointPool(permanentIntelligence(prev), prev.traits, clamped);
+      const oldTotal = calculateTotalSkillPointPool(permanentIntelligence(prev), prev.traits, prev.level, prev.perks);
+      const newTotal = calculateTotalSkillPointPool(permanentIntelligence(prev), prev.traits, clamped, prev.perks);
       const unspentSkillPoints = reconcileUnspentSkillPoints(prev.unspentSkillPoints, oldTotal, newTotal);
       return recomputeDerived({
         ...prev, level: clamped, xp: xpForLevel(clamped), unspentSkillPoints,
@@ -831,8 +831,8 @@ function CharacterFormModal({ character, onSave, onClose, visible, playerEditMod
     setChar(prev => {
       const xp = Math.max(0, Math.min(999999999, Math.floor(newXP) || 0));
       const newLevel = levelForXP(xp);
-      const oldTotal = calculateTotalSkillPointPool(permanentIntelligence(prev), prev.traits, prev.level);
-      const newTotal = calculateTotalSkillPointPool(permanentIntelligence(prev), prev.traits, newLevel);
+      const oldTotal = calculateTotalSkillPointPool(permanentIntelligence(prev), prev.traits, prev.level, prev.perks);
+      const newTotal = calculateTotalSkillPointPool(permanentIntelligence(prev), prev.traits, newLevel, prev.perks);
       const unspentSkillPoints = newLevel !== prev.level
         ? reconcileUnspentSkillPoints(prev.unspentSkillPoints, oldTotal, newTotal)
         : prev.unspentSkillPoints;
@@ -862,7 +862,7 @@ function CharacterFormModal({ character, onSave, onClose, visible, playerEditMod
   const perkPointsRemaining = perkPointsAvailable - perkPointsUsed;
 
   // Skill points: unspentSkillPoints from char
-  const skillPointsTotal = calculateTotalSkillPointPool(permanentSpecial.intelligence, char.traits, char.level);
+  const skillPointsTotal = calculateTotalSkillPointPool(permanentSpecial.intelligence, char.traits, char.level, char.perks);
 
   // Skill update: tagged skills cost 1 point for +2; untagged cost 1 point for +1.
   // Decrement is symmetric: tagged -2 refunds 1 point, untagged -1 refunds 1 point.
@@ -965,12 +965,13 @@ function CharacterFormModal({ character, onSave, onClose, visible, playerEditMod
         const customDefinition = customPerks.find(custom => custom.id === perkId);
         const applyCustomGrants = (updated: Character, previousRank: number, targetRank: number): Character => {
           if (!customDefinition) return updated;
-          const oldTotal = calculateTotalSkillPointPool(permanentIntelligence(prev), prev.traits, prev.level);
+          const oldTotal = calculateTotalSkillPointPool(permanentIntelligence(prev), prev.traits, prev.level, prev.perks);
           const withGrants = syncCustomPerkOneTimeGrants(updated, customDefinition, previousRank, targetRank);
           const newTotal = calculateTotalSkillPointPool(
             permanentIntelligence(withGrants),
             withGrants.traits,
             withGrants.level,
+            withGrants.perks,
           );
           return {
             ...withGrants,
@@ -978,7 +979,12 @@ function CharacterFormModal({ character, onSave, onClose, visible, playerEditMod
           };
         };
         if (!existing) {
-          const newPerk: Character['perks'][number] = { perkId, rank: 1, takenAtLevel: prev.level };
+          const newPerk: Character['perks'][number] = {
+            perkId,
+            rank: 1,
+            takenAtLevel: prev.level,
+            ...(perkId === 'educated' ? { rankTakenAtLevels: [prev.level] } : {}),
+          };
           let xpBonus = 0;
           if (perkId === 'here_and_now') {
             xpBonus = Math.max(0, xpForLevel(prev.level + 1) - prev.xp);
@@ -998,7 +1004,16 @@ function CharacterFormModal({ character, onSave, onClose, visible, playerEditMod
         const updated = {
           ...prev,
           breakTheRulesPending,
-          perks: prev.perks.map(p => p.perkId === perkId ? { ...p, rank: targetRank } : p),
+          perks: prev.perks.map(p => p.perkId === perkId ? {
+            ...p,
+            rank: targetRank,
+            ...(perkId === 'educated' ? {
+              rankTakenAtLevels: [
+                ...(p.rankTakenAtLevels ?? Array.from({ length: p.rank }, () => p.takenAtLevel ?? prev.level)),
+                prev.level,
+              ],
+            } : {}),
+          } : p),
         };
         return recomputeDerived(applyCustomGrants(updated, existing.rank, targetRank));
       }
@@ -1017,7 +1032,14 @@ function CharacterFormModal({ character, onSave, onClose, visible, playerEditMod
         const updated = {
           ...prev,
           perks: prev.perks.map(perk => perk.perkId === perkRefundId
-            ? { ...perk, rank: targetRank }
+            ? {
+                ...perk,
+                rank: targetRank,
+                ...(perkRefundId === 'educated'
+                  ? { rankTakenAtLevels: (perk.rankTakenAtLevels
+                    ?? Array.from({ length: perk.rank }, () => perk.takenAtLevel ?? prev.level)).slice(0, -1) }
+                  : {}),
+              }
             : perk),
         };
         const customDefinition = customPerks.find(perk => perk.id === perkRefundId);
@@ -1028,11 +1050,13 @@ function CharacterFormModal({ character, onSave, onClose, visible, playerEditMod
           permanentIntelligence(prev),
           prev.traits,
           prev.level,
+          prev.perks,
         );
         const newSkillPointTotal = calculateTotalSkillPointPool(
           permanentIntelligence(withReversedGrants),
           withReversedGrants.traits,
           withReversedGrants.level,
+          withReversedGrants.perks,
         );
         return recomputeDerived({
           ...withReversedGrants,
@@ -1056,11 +1080,12 @@ function CharacterFormModal({ character, onSave, onClose, visible, playerEditMod
       delete perkTrackers[perkRefundId];
       const remainingXp = Math.max(0, prev.xp - (owned?.appliedXpBonus ?? 0));
       const updatedWithoutPerk = { ...withoutCustomGrants, perks: refunded.perks };
-      const oldSkillPointTotal = calculateTotalSkillPointPool(permanentIntelligence(prev), prev.traits, prev.level);
+      const oldSkillPointTotal = calculateTotalSkillPointPool(permanentIntelligence(prev), prev.traits, prev.level, prev.perks);
       const newSkillPointTotal = calculateTotalSkillPointPool(
         permanentIntelligence(updatedWithoutPerk),
         updatedWithoutPerk.traits,
         updatedWithoutPerk.level,
+        updatedWithoutPerk.perks,
       );
       return recomputeDerived({
         ...updatedWithoutPerk,
@@ -1124,12 +1149,14 @@ function CharacterFormModal({ character, onSave, onClose, visible, playerEditMod
         permanentIntelligence(prev),
         current,
         prev.level,
+        prev.perks,
       );
       const next = { ...prev, traits };
       const newTotal = calculateTotalSkillPointPool(
         permanentIntelligence(next),
         traits,
         prev.level,
+        next.perks,
       );
       const unspentSkillPoints = reconcileUnspentSkillPoints(
         prev.unspentSkillPoints,
@@ -2010,7 +2037,7 @@ function CharacterFormModal({ character, onSave, onClose, visible, playerEditMod
                     ['Poison resist', `${armorSheet.poisonResistance}%`],
                     ['Rad resist', `${armorSheet.radiationResistance}%`],
                     ['Elec resist', `${armorSheet.electricityResistance}%`],
-                    ['SP/lvl', calculateRuleSkillPointsPerLevel(permanentSpecial.intelligence, char.traits)],
+                    ['SP/lvl', calculateRuleSkillPointsPerLevel(permanentSpecial.intelligence, char.traits, char.perks)],
                   ] as [string, string | number][];
                 })().map(([l, v]) => (
                   <View key={l} style={{ paddingHorizontal: 10, paddingVertical: 6, backgroundColor: colors.secondary, borderRadius: 6, borderWidth: 1, borderColor: colors.border }}>

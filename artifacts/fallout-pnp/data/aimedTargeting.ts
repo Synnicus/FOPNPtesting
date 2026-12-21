@@ -40,15 +40,15 @@ export interface AimedTargetHandWeaponIds {
   right: string | undefined;
 }
 
-/** A specifically selected body location costs at least one AP above a single shot. */
+/** Aimed shots use the weapon's printed targeted AP only when one is specified. */
 export function targetedShotApCost(
   singleCost: number,
   weaponTargetedCost: number | null | undefined,
   hasSpecificBodyTarget: boolean,
 ): number {
   if (!hasSpecificBodyTarget) return singleCost;
-  const profiledTargetCost = weaponTargetedCost ?? singleCost + 1;
-  return Math.max(singleCost + 1, profiledTargetCost);
+  if (weaponTargetedCost === null || weaponTargetedCost === undefined) return singleCost;
+  return Math.max(singleCost, weaponTargetedCost);
 }
 
 /** Resolve weapon occupancy as shown on the target's left and right arms. */

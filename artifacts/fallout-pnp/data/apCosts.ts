@@ -26,7 +26,7 @@ export const AP_COSTS = {
 
   // ─── Weapon Actions ───────────────────────────────────────
   RELOAD: 2,
-  EQUIP_WEAPON: 2,
+  EQUIP_WEAPON: 4,
   PICK_UP_ITEM: 2,
 
   // ─── Items ────────────────────────────────────────────────
@@ -45,6 +45,13 @@ export const AP_COSTS = {
   LAYING_MINE: 6,
   SETUP_TRIPOD: 3,
 } as const;
+
+/** Quick Pockets reduces the standard 4 AP weapon/item switch to 2 AP. */
+export function equipWeaponApCost(character: { perks?: readonly { perkId: string; rank?: number }[] } | null | undefined): number {
+  const hasQuickPockets = (character?.perks ?? []).some(perk =>
+    perk.perkId === 'quick_pockets' && (perk.rank ?? 1) > 0);
+  return hasQuickPockets ? 2 : AP_COSTS.EQUIP_WEAPON;
+}
 
 export const AP_COST_LIST: APCostEntry[] = [
   { id: 'walk', name: 'Walk 1 Square', description: 'Standard walking movement', cost: AP_COSTS.WALK_1 },
