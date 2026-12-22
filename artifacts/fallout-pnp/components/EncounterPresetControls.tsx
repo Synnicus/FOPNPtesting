@@ -13,6 +13,7 @@ import { useOptionalMultiplayer } from '@/context/MultiplayerContext';
 import { usePipBoyDialog } from '@/context/PipBoyDialogContext';
 import { useColors } from '@/hooks/useColors';
 import {
+  createEncounterPreset,
   createEncounterPresetExport,
   parseEncounterPresetImport,
   type EncounterPreset,
@@ -55,7 +56,17 @@ async function readSelectedJson(): Promise<string | null> {
   return new ExpoFile(asset.uri).text();
 }
 
-export default function EncounterPresetControls({ compact = false, embedded = false }: { compact?: boolean; embedded?: boolean }) {
+export default function EncounterPresetControls({
+  compact = false,
+  embedded = false,
+  pickerMode = false,
+  onLoaded,
+}: {
+  compact?: boolean;
+  embedded?: boolean;
+  pickerMode?: boolean;
+  onLoaded?: () => void;
+}) {
   const colors = useColors();
   const app = useApp();
   const multiplayer = useOptionalMultiplayer();
@@ -119,12 +130,70 @@ export default function EncounterPresetControls({ compact = false, embedded = fa
     }
   };
 
+  const exportActiveEncounter = async () => {
+    if (!activeMap) return;
+    try {
+      const preset = createEncounterPreset({
+        id: uniqueId(),
+        name: activeMap.name,
+        savedAt: Date.now(),
+        activeMap,
+        obstacleLibrary: app.obstacleLibrary,
+        characters: app.characters,
+        initiativeEntries: app.initiativeEntries,
+        currentRound: app.currentRound,
+        combatActive: app.combatActive,
+        activeEntryId: app.activeEntryId,
+        combatLogEntries: app.combatLogEntries,
+        catalogs: {
+          customWeapons: app.customWeapons,
+          customArmor: app.customArmor,
+          customAmmo: app.customAmmo,
+          customWeaponMods: app.customWeaponMods,
+          customPerks: app.customPerks,
+          customRaces: app.customRaces,
+          customVehicles: app.customVehicles,
+          customConsumables: app.customConsumables,
+          customTools: app.customTools,
+          campaignStatuses: app.campaignStatuses,
+          campaignRuleTags: app.campaignRuleTags,
+          campaignChemTags: app.campaignChemTags,
+          campaignRaceTags: app.campaignRaceTags,
+          customCombatVoiceProfiles: app.customCombatVoiceProfiles,
+          customCombatWeaponSoundProfiles: app.customCombatWeaponSoundProfiles,
+        },
+      });
+      const fileData = createEncounterPresetExport(preset);
+      if (Platform.OS === 'web' && typeof document !== 'undefined') {
+        const objectUrl = URL.createObjectURL(new Blob([fileData.json], { type: 'application/json' }));
+        const anchor = document.createElement('a');
+        anchor.href = objectUrl;
+        anchor.download = fileData.filename;
+        anchor.click();
+        setTimeout(() => URL.revokeObjectURL(objectUrl), 1000);
+        return;
+      }
+      const directory = new Directory(Paths.cache, 'encounter-preset-exports');
+      directory.create({ idempotent: true, intermediates: true });
+      const file = new ExpoFile(directory, fileData.filename);
+      file.write(fileData.json);
+      if (await Sharing.isAvailableAsync()) {
+        await Sharing.shareAsync(file.uri, { mimeType: 'application/json', UTI: 'public.json' });
+      } else {
+        await Share.share({ title: fileData.filename, message: fileData.json });
+      }
+    } catch (error) {
+      await dialog.alert('Export failed', error instanceof Error ? error.message : 'The active encounter JSON could not be exported.');
+    }
+  };
+
   const loadPreset = async (preset: EncounterPreset) => {
     if (isReadOnly) return;
     const mode = await choosePresetMode(dialog, preset.name);
     if (!mode) return;
     try {
       app.loadEncounterPreset(preset, mode);
+      onLoaded?.();
       await dialog.alert('Encounter loaded', `${preset.name} was ${mode === 'replace' ? 'loaded as the active battlefield' : 'merged with the active battlefield'}.`);
     } catch (error) {
       await dialog.alert('Could not load encounter', error instanceof Error ? error.message : 'The encounter could not be loaded.');
@@ -153,6 +222,7 @@ export default function EncounterPresetControls({ compact = false, embedded = fa
       if (!mode) return;
       app.loadEncounterPreset(parsed.preset, mode);
       app.storeEncounterPreset({ ...parsed.preset, id: uniqueId(), savedAt: Date.now() });
+      onLoaded?.();
       await dialog.alert('Encounter imported', `${parsed.preset.name} was loaded and saved to the campaign Encounters list.`);
     } catch (error) {
       await dialog.alert('Import failed', error instanceof Error ? error.message : 'The encounter JSON could not be imported.');
@@ -170,7 +240,54 @@ export default function EncounterPresetControls({ compact = false, embedded = fa
 
   return (
     <View testID="encounter-preset-controls" style={{ gap: 8 }}>
-      {!embedded ? <View style={{
+      {pickerMode ? (
+        <View
+          testID="encounter-import-export-section"
+          style={{
+            padding: compact ? 8 : 12,
+            gap: 7,
+            borderWidth: 1,
+            borderColor: colors.border,
+            borderRadius: 9,
+            backgroundColor: colors.card,
+          }}
+        >
+          <Text style={{ color: colors.primary, fontFamily: 'Inter_700Bold', fontSize: 10, letterSpacing: 0.8 }}>
+            IMPORT / EXPORT ENCOUNTER
+          </Text>
+          <View style={{ flexDirection: 'row', gap: 6 }}>
+            <TouchableOpacity
+              testID="encounter-export-active-json"
+              accessibilityRole="button"
+              accessibilityLabel="Export active encounter JSON"
+              disabled={!activeMap}
+              onPress={() => void exportActiveEncounter()}
+              style={[actionStyle, { flex: 1 }]}
+            >
+              <Feather name="download" size={13} color={colors.primary} />
+              <Text style={{ color: colors.primary, fontFamily: 'Inter_700Bold', fontSize: 9 }}>EXPORT JSON</Text>
+            </TouchableOpacity>
+            <TouchableOpacity
+              testID="encounter-import-json"
+              accessibilityRole="button"
+              accessibilityLabel="Import encounter JSON"
+              disabled={busy || isReadOnly}
+              onPress={() => void importPreset()}
+              style={[actionStyle, { flex: 1 }]}
+            >
+              <Feather name="upload" size={13} color={colors.primary} />
+              <Text style={{ color: colors.primary, fontFamily: 'Inter_700Bold', fontSize: 9 }}>
+                {busy ? 'IMPORTING…' : 'IMPORT JSON'}
+              </Text>
+            </TouchableOpacity>
+          </View>
+          {isReadOnly ? (
+            <Text style={{ color: colors.mutedForeground, fontSize: 9 }}>
+              Only the GM host can import or change campaign encounter presets.
+            </Text>
+          ) : null}
+        </View>
+      ) : !embedded ? <View style={{
         padding: compact ? 8 : 12,
         gap: 7,
         borderWidth: 1,
@@ -248,6 +365,11 @@ export default function EncounterPresetControls({ compact = false, embedded = fa
           ) : null}
         </View>
       )}
+      {pickerMode ? (
+        <Text style={{ color: colors.primary, fontFamily: 'Inter_700Bold', fontSize: 10, letterSpacing: 0.8, paddingTop: 4 }}>
+          SAVED CAMPAIGN ENCOUNTERS
+        </Text>
+      ) : null}
       {presets.map(preset => (
         <View
           key={preset.id}

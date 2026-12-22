@@ -22,6 +22,7 @@ const settings = readFileSync(resolve(testDirectory, '../components/tactical/Set
 const tacticalBoard = readFileSync(resolve(testDirectory, './tacticalBoard.ts'), 'utf8');
 const mainScreen = readFileSync(resolve(testDirectory, '../app/(tabs)/index.tsx'), 'utf8');
 const appContext = readFileSync(resolve(testDirectory, '../context/AppContext.tsx'), 'utf8');
+const encounterPresetControls = readFileSync(resolve(testDirectory, '../components/EncounterPresetControls.tsx'), 'utf8');
 
 test('visualizer movement previews hover/tap paths in both board renderers and confirms or cancels at the HUD', () => {
   assert.equal((visualizer.match(/onHover=\{movementMode/g) ?? []).length, 2);
@@ -349,9 +350,22 @@ test('existing-character placement directs users to the Characters menu', () => 
 test('encounter configuration panel uses the unified encounter settings heading', () => {
   assert.match(visualizer, /tr\('ENCOUNTER SETTINGS'\)/);
   assert.match(visualizer, /tr\('LOAD ENCOUNTER'\)/);
-  assert.match(visualizer, /<EncounterPresetControls compact embedded \/>/);
+  assert.match(visualizer, /testID="combat-visualizer-current-encounter"/);
+  assert.match(visualizer, /<EncounterPresetControls[\s\S]*?pickerMode/);
+  assert.doesNotMatch(visualizer, /tr\('SAVED ENCOUNTERS'\)/);
   assert.doesNotMatch(visualizer, /tr\('LOAD MAP'\)/);
   assert.doesNotMatch(visualizer, /MAP & GRID CONTROLS/);
+});
+
+test('encounter picker lists campaign battlefields and exports the active encounter', () => {
+  assert.match(visualizer, /testID="combat-visualizer-select-encounter-modal"/);
+  assert.match(visualizer, /tr\('SELECT ENCOUNTER'\)/);
+  assert.match(visualizer, /app\.tacticalMaps\.map\(map =>/);
+  assert.match(visualizer, /testID={`combat-visualizer-load-map-\$\{map\.id\}`}/);
+  assert.match(encounterPresetControls, /testID="encounter-import-export-section"/);
+  assert.match(encounterPresetControls, /testID="encounter-export-active-json"/);
+  assert.match(encounterPresetControls, /createEncounterPreset\(\{/);
+  assert.match(encounterPresetControls, /pickerMode/);
 });
 
 test('map settings overlay covers the header and initiative strip without displacing them', () => {

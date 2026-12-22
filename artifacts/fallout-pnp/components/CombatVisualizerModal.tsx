@@ -396,6 +396,7 @@ function LocalCombatVisualizerModal(p: CombatVisualizerModalProps) {
   const [mapEditor, setMapEditor] = useState<'create' | 'rename' | 'delete' | null>(null);
   const [mapNameDraft, setMapNameDraft] = useState('');
   const [mapMenuOpen, setMapMenuOpen] = useState(false);
+  const [encounterPickerOpen, setEncounterPickerOpen] = useState(false);
   const [mapSaveNotice, setMapSaveNotice] = useState('');
 
   const topPad = mobileLandscape
@@ -1601,6 +1602,10 @@ function LocalCombatVisualizerModal(p: CombatVisualizerModalProps) {
 
   const closeTopmostVisualizerLayerRef = useRef<() => boolean>(() => false);
   const closeTopmostVisualizerLayer = () => {
+    if (encounterPickerOpen) {
+      setEncounterPickerOpen(false);
+      return true;
+    }
     if (showCombatLog) {
       setShowCombatLog(false);
       return true;
@@ -1748,6 +1753,7 @@ function LocalCombatVisualizerModal(p: CombatVisualizerModalProps) {
     cancelMovement();
     setGmTokenMoveId(null);
     setMapMenuOpen(false);
+    setEncounterPickerOpen(false);
     setMapEditor(null);
     setShowCombatLog(false);
     setPendingTrapPlacementId(null);
@@ -1801,6 +1807,7 @@ function LocalCombatVisualizerModal(p: CombatVisualizerModalProps) {
       setNotice(error instanceof Error ? error.message : tr('Map could not be saved.'));
     }
   };
+  const activeEncounterName = app.tacticalMaps.find(map => map.id === app.activeTacticalMapId)?.name ?? 'Battlefield';
   const saveMapName = () => {
     try {
       if (mapEditor === 'create') app.createTacticalMap(mapNameDraft);
@@ -1987,19 +1994,31 @@ function LocalCombatVisualizerModal(p: CombatVisualizerModalProps) {
                 backgroundColor: c.card,
               }}>
                 <Text style={{ color: c.primary, fontSize: 9, fontWeight: '900', letterSpacing: 0.8 }}>{tr('LOAD ENCOUNTER')}</Text>
-                <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={{ gap: 5, alignItems: 'center' }}>
-                  {app.tacticalMaps.map(map => (
-                    <Btn
-                      key={map.id}
-                      compact
-                      testID={`combat-visualizer-load-map-${map.id}`}
-                      label={map.id === app.activeTacticalMapId ? `${tr('CURRENT')}: ${map.name}` : `${tr('LOAD ENCOUNTER')}: ${map.name}`}
-                      active={map.id === app.activeTacticalMapId}
-                      a11y={tr('Load encounter {0}', map.name)}
-                      onPress={() => selectMap(map.id)}
-                    />
-                  ))}
-                </ScrollView>
+                <Touch
+                  testID="combat-visualizer-current-encounter"
+                  accessibilityRole="button"
+                  accessibilityLabel={tr('Select encounter. Current: {0}', activeEncounterName)}
+                  accessibilityState={{ expanded: encounterPickerOpen }}
+                  onPress={() => setEncounterPickerOpen(true)}
+                  style={{
+                    minHeight: 44,
+                    width: '100%',
+                    paddingHorizontal: 11,
+                    borderWidth: 1,
+                    borderColor: c.primary + '99',
+                    borderRadius: 8,
+                    backgroundColor: c.secondary,
+                    flexDirection: 'row',
+                    alignItems: 'center',
+                    gap: 8,
+                  }}
+                >
+                  <Feather name="map" size={15} color={c.primary} />
+                  <Text numberOfLines={1} style={{ flex: 1, color: c.primary, fontSize: 10, fontWeight: '900' }}>
+                    {tr('CURRENT')}: {activeEncounterName}
+                  </Text>
+                  <Feather name="chevron-down" size={17} color={c.primary} />
+                </Touch>
                 <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: 5 }}>
                   <Btn compact icon="save" label={tr('UPDATE ENCOUNTER')} a11y={tr('Update current encounter')} onPress={saveCurrentMap} />
                   <Btn compact icon="plus" label={tr('NEW')} a11y={tr('Create an encounter')}
@@ -2039,8 +2058,6 @@ function LocalCombatVisualizerModal(p: CombatVisualizerModalProps) {
                 ) : null}
                 {mapSaveNotice ? <Note>{mapSaveNotice}</Note> : null}
                 <Note>{tr('Encounter changes also save automatically with this campaign.')}</Note>
-                <Text style={{ color: c.primary, fontSize: 9, fontWeight: '900', letterSpacing: 0.8 }}>{tr('SAVED ENCOUNTERS')}</Text>
-                <EncounterPresetControls compact embedded />
               </View>
               <SettingsPanel
                 board={board}
@@ -2052,6 +2069,111 @@ function LocalCombatVisualizerModal(p: CombatVisualizerModalProps) {
             </ScrollView>
           </View>
         ) : null}
+        <Modal
+          visible={encounterPickerOpen}
+          transparent
+          animationType="fade"
+          statusBarTranslucent
+          onRequestClose={() => setEncounterPickerOpen(false)}
+        >
+          <View
+            testID="combat-visualizer-select-encounter-modal"
+            accessibilityViewIsModal
+            style={{
+              flex: 1,
+              justifyContent: 'center',
+              alignItems: 'center',
+              paddingTop: Math.max(10, insets.top),
+              paddingBottom: Math.max(10, insets.bottom),
+              paddingHorizontal: 12,
+              backgroundColor: 'rgba(0, 0, 0, 0.78)',
+            }}
+          >
+            <View style={{
+              width: '100%',
+              maxWidth: 620,
+              maxHeight: '100%',
+              borderWidth: 1,
+              borderColor: c.border,
+              borderRadius: 12,
+              backgroundColor: c.background,
+              overflow: 'hidden',
+            }}>
+              <View style={{
+                minHeight: 48,
+                paddingHorizontal: 14,
+                borderBottomWidth: 1,
+                borderBottomColor: c.border,
+                flexDirection: 'row',
+                alignItems: 'center',
+                gap: 8,
+              }}>
+                <Text style={{ flex: 1, color: c.primary, fontSize: 12, fontWeight: '900', letterSpacing: 1 }}>
+                  {tr('SELECT ENCOUNTER')}
+                </Text>
+                <Touch
+                  testID="combat-visualizer-close-encounter-picker"
+                  accessibilityRole="button"
+                  accessibilityLabel={tr('Close encounter picker')}
+                  onPress={() => setEncounterPickerOpen(false)}
+                  style={{ padding: 7 }}
+                >
+                  <Feather name="x" size={18} color={c.primary} />
+                </Touch>
+              </View>
+              <ScrollView
+                style={{ flexShrink: 1 }}
+                contentContainerStyle={{ padding: 12, gap: 8 }}
+                keyboardShouldPersistTaps="handled"
+              >
+                <Text style={{ color: c.primary, fontSize: 9, fontWeight: '900', letterSpacing: 0.8 }}>
+                  {tr('CAMPAIGN BATTLEFIELDS')}
+                </Text>
+                {app.tacticalMaps.map(map => (
+                  <Touch
+                    key={map.id}
+                    testID={`combat-visualizer-load-map-${map.id}`}
+                    accessibilityRole="button"
+                    accessibilityLabel={map.id === app.activeTacticalMapId
+                      ? tr('Current encounter: {0}', map.name)
+                      : tr('Load encounter {0}', map.name)}
+                    accessibilityState={{ selected: map.id === app.activeTacticalMapId }}
+                    onPress={() => {
+                      selectMap(map.id);
+                      setEncounterPickerOpen(false);
+                    }}
+                    style={{
+                      minHeight: 46,
+                      paddingHorizontal: 10,
+                      paddingVertical: 8,
+                      borderWidth: 1,
+                      borderColor: map.id === app.activeTacticalMapId ? c.primary : c.border,
+                      borderRadius: 8,
+                      backgroundColor: map.id === app.activeTacticalMapId ? c.secondary : c.card,
+                      flexDirection: 'row',
+                      alignItems: 'center',
+                      gap: 9,
+                    }}
+                  >
+                    <Feather name={map.id === app.activeTacticalMapId ? 'check-circle' : 'map'} size={15} color={c.primary} />
+                    <Text numberOfLines={1} style={{ flex: 1, color: c.text, fontSize: 10, fontWeight: '800' }}>
+                      {map.name}
+                    </Text>
+                    {map.id === app.activeTacticalMapId ? (
+                      <Text style={{ color: c.primary, fontSize: 8, fontWeight: '900' }}>{tr('CURRENT')}</Text>
+                    ) : null}
+                  </Touch>
+                ))}
+                <EncounterPresetControls
+                  compact
+                  embedded
+                  pickerMode
+                  onLoaded={() => setEncounterPickerOpen(false)}
+                />
+              </ScrollView>
+            </View>
+          </View>
+        </Modal>
         {app.initiativeEntries.length > 0 ? (
         <View testID="combat-visualizer-initiative-strip" style={mobileLandscape ? {
           position: 'absolute',
