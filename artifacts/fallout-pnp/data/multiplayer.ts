@@ -2,6 +2,7 @@ import type { Armor, Character, CombatLogEntry, InitiativeEntry, NaturalProtecti
 import type { CustomPerkDefinition, Fo3Appearance } from '../context/types';
 import { assetLengthFromId } from './multiplayerSync.ts';
 import { isCombatFxEvent, type CombatFxEvent } from './combatFx.ts';
+import { jsonUtf8ByteLength, MAX_MULTIPLAYER_PACKET_BYTES } from './utf8Chunks.ts';
 
 export interface SessionParticipantProfile {
   displayName: string;
@@ -166,7 +167,7 @@ export interface PlayerCampaignCopyStatusIntent {
 }
 
 export function validatePlayerCharacterAssignmentIntent(value: unknown): value is PlayerCharacterAssignmentIntent {
-  if (!value || typeof value !== 'object') return false;
+  if (!value || typeof value !== 'object' || jsonUtf8ByteLength(value) > MAX_MULTIPLAYER_PACKET_BYTES) return false;
   const intent = value as Partial<PlayerCharacterAssignmentIntent>;
   return safeId(intent.id) && safeId(intent.characterId)
     && Object.keys(value).every(key => key === 'id' || key === 'characterId');
@@ -242,7 +243,7 @@ const safeId = (value: unknown): value is string =>
   typeof value === 'string' && value.length > 0 && value.length <= 128;
 
 export function validatePlayerTokenMove(value: unknown): value is PlayerTokenMoveIntent {
-  if (!value || typeof value !== 'object') return false;
+  if (!value || typeof value !== 'object' || jsonUtf8ByteLength(value) > MAX_MULTIPLAYER_PACKET_BYTES) return false;
   const intent = value as Partial<PlayerTokenMoveIntent>;
   return safeId(intent.id) && safeId(intent.characterId)
     && !!intent.cell && typeof intent.cell.q === 'number' && Number.isFinite(intent.cell.q) && Math.abs(intent.cell.q) <= 5000
@@ -261,7 +262,7 @@ export function combatFxAttackerBelongsToCharacter(
 }
 
 export function validatePlayerCombatAction(value: unknown): value is PlayerCombatActionIntent {
-  if (!value || typeof value !== 'object') return false;
+  if (!value || typeof value !== 'object' || jsonUtf8ByteLength(value) > MAX_MULTIPLAYER_PACKET_BYTES) return false;
   const intent = value as Partial<PlayerCombatActionIntent>;
   const baseValid = safeId(intent.id) && safeId(intent.characterId)
     && ['attack', 'reload', 'use-item', 'interact'].includes(intent.kind ?? '')
@@ -299,7 +300,7 @@ export function validatePlayerCombatAction(value: unknown): value is PlayerComba
 }
 
 export function validatePlayerIntentResult(value: unknown): value is PlayerIntentResult {
-  if (!value || typeof value !== 'object') return false;
+  if (!value || typeof value !== 'object' || jsonUtf8ByteLength(value) > MAX_MULTIPLAYER_PACKET_BYTES) return false;
   const result = value as Partial<PlayerIntentResult>;
   return safeId(result.id) && typeof result.ok === 'boolean'
     && typeof result.message === 'string' && result.message.length <= 240;
@@ -333,7 +334,7 @@ function validFo3Appearance(value: unknown): value is Fo3Appearance | null {
 }
 
 export function validatePlayerAppearanceUpdate(value: unknown): value is PlayerAppearanceUpdateIntent {
-  if (!value || typeof value !== 'object') return false;
+  if (!value || typeof value !== 'object' || jsonUtf8ByteLength(value) > MAX_MULTIPLAYER_PACKET_BYTES) return false;
   const intent = value as Partial<PlayerAppearanceUpdateIntent>;
   const validAsset = (id: unknown) => id === undefined || id === null
     || (typeof id === 'string' && assetLengthFromId(id) !== null);
@@ -546,7 +547,8 @@ export function isSessionSnapshot(value: unknown): value is SessionSnapshot {
 }
 
 export function validatePlayerDMMessage(value: unknown): value is PlayerDMMessageIntent {
-  if (!value || typeof value !== 'object' || Array.isArray(value)) return false;
+  if (!value || typeof value !== 'object' || Array.isArray(value)
+    || jsonUtf8ByteLength(value) > MAX_MULTIPLAYER_PACKET_BYTES) return false;
   const message = value as Partial<PlayerDMMessageIntent>;
   return typeof message.id === 'string' && message.id.length > 0 && message.id.length <= 100
     && typeof message.message === 'string' && message.message.trim().length > 0 && message.message.length <= 3000
@@ -555,7 +557,8 @@ export function validatePlayerDMMessage(value: unknown): value is PlayerDMMessag
 }
 
 export function validatePlayerDMResponse(value: unknown): value is PlayerDMResponseIntent {
-  if (!value || typeof value !== 'object' || Array.isArray(value)) return false;
+  if (!value || typeof value !== 'object' || Array.isArray(value)
+    || jsonUtf8ByteLength(value) > MAX_MULTIPLAYER_PACKET_BYTES) return false;
   const response = value as Partial<PlayerDMResponseIntent>;
   return typeof response.messageId === 'string' && response.messageId.length > 0 && response.messageId.length <= 100
     && ['confirmed', 'denied'].includes(response.status ?? '')

@@ -57,6 +57,7 @@ test('private player-to-DM messages accept bounded text only', () => {
   assert.equal(validatePlayerDMMessage({ id: 'm2', message: ' '.repeat(5), createdAt: 1 }), false);
   assert.equal(validatePlayerDMMessage({ id: 'm3', message: 'x'.repeat(3001), createdAt: 1 }), false);
   assert.equal(validatePlayerDMMessage({ id: 'm4', message: 'Please move me', createdAt: 1, characterId: 'other-player' }), false);
+  assert.equal(validatePlayerDMMessage({ id: 'm5', message: '🌵'.repeat(3000), createdAt: 1 }), false);
   assert.equal(validatePlayerDMResponse({ messageId: 'm1', status: 'confirmed', comment: 'Go ahead.' }), true);
   assert.equal(validatePlayerDMResponse({ messageId: 'm1', status: 'denied', comment: 'x'.repeat(1001) }), false);
   assert.equal(validatePlayerDMResponse({ messageId: 'm1', status: 'approved', comment: '' }), false);

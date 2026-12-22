@@ -25,6 +25,7 @@ import { isKarmaLogEntry, normalizeKarmaFields } from './karma.ts';
 import { isInjuryLocation, isInjurySeverity } from './injuries.ts';
 import { COMBAT_VOICE_PROFILES } from './combatSoundProfiles.ts';
 import { isBoardModel, isCharacterBoardAppearance } from './tacticalBoard.ts';
+import { jsonUtf8ByteLength } from './utf8Chunks.ts';
 
 const ALL_SKILLS: SkillType[] = [...COMBAT_SKILLS, ...SUPPORT_SKILLS];
 
@@ -272,7 +273,8 @@ function validStatus(value: unknown): value is PlayerStatusEdit {
 export function validatePlayerCharacterEdit(value: unknown): value is PlayerCharacterEditIntent {
   if (!value || typeof value !== 'object' || Array.isArray(value)) return false;
   const intent = value as Record<string, unknown>;
-  if (JSON.stringify(intent).length > 50_000) return false;
+  const serializedIntent = JSON.stringify(intent);
+  if (serializedIntent.length > 50_000 || jsonUtf8ByteLength(serializedIntent) > 200_000) return false;
   if (Object.keys(intent).some(key => !EDIT_KEYS.includes(key))) return false;
   if (!shortId(intent.id) || !shortId(intent.characterId)) return false;
   if (intent.create !== undefined && intent.create !== true) return false;
@@ -345,12 +347,12 @@ export function validatePlayerCharacterEdit(value: unknown): value is PlayerChar
       'modelOffsetY', 'modelOffsetZ', 'modelRotationX', 'modelRotationY', 'modelRotationZ', 'modelColor', 'baseColor',
     ];
     if (!isRecord(appearance) || Object.keys(appearance).some(key => !allowed.includes(key))
-      || JSON.stringify(appearance).length > 8_000
+      || jsonUtf8ByteLength(appearance) > 8_000
       || !isCharacterBoardAppearance(appearance)) return false;
   }
   if (intent.fo3Appearance !== undefined && intent.fo3Appearance !== null) {
     if (!intent.fo3Appearance || typeof intent.fo3Appearance !== 'object' || Array.isArray(intent.fo3Appearance)) return false;
-    if (JSON.stringify(intent.fo3Appearance).length > 12_000) return false;
+    if (jsonUtf8ByteLength(intent.fo3Appearance) > 12_000) return false;
   }
   return true;
 }

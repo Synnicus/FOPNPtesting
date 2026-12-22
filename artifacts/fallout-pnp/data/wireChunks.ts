@@ -4,7 +4,7 @@ import {
 } from './utf8Chunks.ts';
 
 /**
- * Transport-free helpers that keep every Trystero message below its 16,384-byte ceiling:
+ * Transport-free helpers that keep each serialized P2P payload below the 12,000-byte app limit:
  *  - payloads are serialized to JSON and split into envelopes of at most WIRE_CHUNK_BYTES bytes,
  *  - every inline `data:` URI is moved into a content-hashed asset map and replaced by `asset://<id>`.
  */

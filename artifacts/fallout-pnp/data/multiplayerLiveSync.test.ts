@@ -97,7 +97,7 @@ test('player live combat updates pass through the host assignment and turn check
   const handlerEnd = contextSource.indexOf('playerMoveAction.onMessage', handlerStart);
   const handler = contextSource.slice(handlerStart, handlerEnd);
 
-  assert.match(contextSource, /room\.makeAction<LiveCombatState>\('player-live-combat'\)/);
+  assert.match(contextSource, /makeBoundedAction<LiveCombatState>\('player-live-combat'\)/);
   assert.ok(handlerStart >= 0 && handlerEnd > handlerStart);
   assert.match(handler, /!isHostRef\.current[\s\S]*!isLiveCombatState\(incoming\)/);
   assert.match(handler, /incoming\.attackerId !== assignedId/);
@@ -135,12 +135,16 @@ test('calculator compact multiplayer monitor omits attack and log cards while fu
 });
 
 test('campaign replica updates use revisioned changed-record deltas with full-copy recovery', () => {
-  assert.match(contextSource, /room\.makeAction<ReplicaDelta>\('replica-delta', \{ roles: 'admin' \}\)/);
+  assert.match(contextSource, /makeBoundedAction<ReplicaDelta>\('replica-delta', \{ roles: 'admin' \}\)/);
   assert.match(contextSource, /computeReplicaDelta\(previous, currentReplica, hostReplicaRevisionRef\.current\)/);
   assert.match(contextSource, /applyReplicaDelta\(current, delta as ReplicaDelta\)/);
   assert.match(contextSource, /replica-delta-transfer/);
   assert.match(contextSource, /player-state-patch-chunk/);
   assert.match(contextSource, /splitIntoWireChunks\(transferId, serialized\)/);
+  assert.match(contextSource, /makeBoundedAction/);
+  assert.match(contextSource, /player-character-edit-chunk/);
+  assert.match(contextSource, /assigned-sheet-chunk/);
+  assert.match(contextSource, /jsonUtf8ByteLength\(data\) > MAX_MULTIPLAYER_PACKET_BYTES/);
   assert.match(contextSource, /replicaStatusAction\.send\(\{ status: 'desynced'/);
   assert.match(contextSource, /replicaStatusAction\.send\(\{ status: 'received', revision:/);
 });

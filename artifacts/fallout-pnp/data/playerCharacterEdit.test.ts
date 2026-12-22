@@ -83,6 +83,10 @@ test('appearance needs a completed upload and shape validation rejects unknown f
   assert.equal(validatePlayerCharacterEdit(intent({ special: {} })), false);
   assert.equal(validatePlayerCharacterEdit(intent({ skills: { smallGuns: 5.5 } })), false);
   assert.equal(validatePlayerCharacterEdit(intent({ skills: { smallGuns: 50 }, equipment: { equippedWeaponId: 'w2' } })), true);
+  const oversizedUnicodeAppearance = {
+    extraModels: Array.from({ length: 64 }, (_, index) => `meshes/${'漢'.repeat(100)}-${index}.nif`),
+  };
+  assert.equal(validatePlayerCharacterEdit(intent({ fo3Appearance: oversizedUnicodeAppearance })), false);
 });
 
 test('player copies omit GM notes and artwork while diffs include editable basics', () => {

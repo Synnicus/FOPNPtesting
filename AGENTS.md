@@ -45,8 +45,9 @@ files below that limit. Re-export before deploying after app changes.
 - Discord Activity integration uses `@discord/embedded-app-sdk` from
   `MultiplayerContext.tsx`.
 - Cloudflare Workers serves the static web export. The separate Express API is
-  used only for configured hosted features; the seven built-in Vault Radio
-  recordings are bundled locally and must play without that API.
+  optional and is skipped on `workers.dev`; map imports use a public CORS proxy
+  fallback. The seven built-in Vault Radio recordings are bundled locally and
+  must play without that API.
 
 ## FO3/FNV real-data calibration
 

@@ -177,7 +177,8 @@ function isFo3CatalogSearchRequest(value: unknown): value is Fo3CatalogSearchReq
 function isFo3CatalogSearchResponse(value: unknown): value is Fo3CatalogSearchResponse {
   if (!value || typeof value !== 'object') return false;
   const response = value as Partial<Fo3CatalogSearchResponse>;
-  return typeof response.id === 'string' && response.id.length <= 128
+  return jsonUtf8ByteLength(value) <= MAX_MULTIPLAYER_PACKET_BYTES
+    && typeof response.id === 'string' && response.id.length <= 128
     && Array.isArray(response.records) && response.records.length <= 40
     && response.records.every(record => !!record && typeof record === 'object'
       && FO3_CATALOG_TYPES.includes(record.type)
@@ -449,6 +450,10 @@ export function MultiplayerProvider({ children }: { children: React.ReactNode })
   const playerPatchActionRef = useRef<import('trystero').MessageAction<PlayerStatePatch> | null>(null);
   const playerPatchChunkActionRef = useRef<import('trystero').MessageAction<WireChunk> | null>(null);
   const playerPatchTransferSequenceRef = useRef(0);
+  const playerCharacterEditChunkActionRef = useRef<import('trystero').MessageAction<WireChunk> | null>(null);
+  const playerCharacterEditTransferSequenceRef = useRef(0);
+  const sheetChunkActionRef = useRef<import('trystero').MessageAction<WireChunk> | null>(null);
+  const sheetTransferSequenceRef = useRef(0);
   const snapshotStateRef = useRef<import('@/context/chunkedState').ChunkedState<SessionSnapshot | null> | null>(null);
   const sheetActionRef = useRef<import('trystero').MessageAction<{ character: AssignedCharacterSheet | null }> | null>(null);
   const requestActionRef = useRef<import('trystero').MessageAction<PlayerDMMessageIntent> | null>(null);
@@ -474,7 +479,7 @@ export function MultiplayerProvider({ children }: { children: React.ReactNode })
   const profileRef = useRef<import('trystero').UserState<SessionParticipantProfile> | null>(null);
   const voiceRef = useRef<import('trystero').UserState<{ speaking: boolean }> | null>(null);
   const assignmentsStateRef = useRef<import('trystero').SharedState<Record<string, string>> | null>(null);
-  const liveCombatStateRef = useRef<import('trystero').SharedState<Record<string, LiveCombatState> | null> | null>(null);
+  const liveCombatStateRef = useRef<import('@/context/chunkedState').ChunkedState<Record<string, LiveCombatState> | null> | null>(null);
   const liveCombatTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
   const liveCombatSeqRef = useRef(0);
   const liveCombatLastRef = useRef('');
@@ -702,6 +707,8 @@ export function MultiplayerProvider({ children }: { children: React.ReactNode })
     radioSyncStateRef.current = null;
     playerPatchActionRef.current = null;
     playerPatchChunkActionRef.current = null;
+    playerCharacterEditChunkActionRef.current = null;
+    sheetChunkActionRef.current = null;
     aimActionRef.current = null;
     aimLastRef.current.clear();
     setRelayedAims({});
@@ -855,6 +862,7 @@ export function MultiplayerProvider({ children }: { children: React.ReactNode })
       const assignmentsState = room.makeState<Record<string, string>>('assignments', {}, {
         roles: 'admin',
         validate: next => !!next && typeof next === 'object' && !Array.isArray(next)
+          && jsonUtf8ByteLength(next) <= MAX_MULTIPLAYER_PACKET_BYTES
           && Object.keys(next).length <= 64
           && Object.entries(next).every(([userId, characterId]) => userId.length <= 40
             && typeof characterId === 'string' && characterId.length <= 128),
@@ -862,27 +870,52 @@ export function MultiplayerProvider({ children }: { children: React.ReactNode })
       const settingsState = room.makeState<{ restrictPlayers: boolean; autoAcceptPlayerSheetEdits: boolean }>(
         'settings', { restrictPlayers: false, autoAcceptPlayerSheetEdits: true }, {
         roles: 'admin',
-        validate: next => !!next && typeof next.restrictPlayers === 'boolean'
+        validate: next => !!next && jsonUtf8ByteLength(next) <= MAX_MULTIPLAYER_PACKET_BYTES
+          && typeof next.restrictPlayers === 'boolean'
           && typeof next.autoAcceptPlayerSheetEdits === 'boolean' && Object.keys(next).length === 2,
       });
-      const liveCombatState = room.makeState<Record<string, LiveCombatState> | null>('combat-live', null, {
-        roles: 'admin',
-        validate: next => next === null || (!!next && typeof next === 'object' && !Array.isArray(next)
-          && Object.entries(next).length <= 16
-          && Object.entries(next).every(([actorId, state]) => actorId === state.attackerId && isLiveCombatState(state))),
-      });
-      const replicaRequestAction = room.makeAction<{ request: true }>('replica-request');
-      const replicaPushAction = room.makeAction<{ refresh: true }>('replica-push', { roles: 'admin' });
-      const replicaStatusAction = room.makeAction<PlayerCampaignCopyStatusIntent>('replica-status');
-      const replicaDeltaAction = room.makeAction<ReplicaDelta>('replica-delta', { roles: 'admin' });
-      const replicaChunkAction = room.makeAction<import('@/data/replicaTransfer').ReplicaTransferChunk>('replica-transfer', { roles: 'admin' });
-      const replicaDeltaChunkAction = room.makeAction<import('@/data/replicaTransfer').ReplicaTransferChunk>('replica-delta-transfer', { roles: 'admin' });
-      const replicaTransferErrorAction = room.makeAction<{ message: string }>('replica-transfer-error', { roles: 'admin' });
-      const playerPatchAction = room.makeAction<PlayerStatePatch>('player-state-patch');
-      const playerPatchChunkAction = room.makeAction<WireChunk>('player-state-patch-chunk');
-      const endTurnAction = room.makeAction<{ id: string }>('player-end-turn');
+      const liveCombatState = makeChunkedState<Record<string, LiveCombatState> | null>(
+        room as unknown as ChunkedRoom,
+        'combat-live',
+        null,
+        {
+          isHost: asHost,
+          validate: next => next === null || (!!next && typeof next === 'object' && !Array.isArray(next)
+            && Object.entries(next).length <= 16
+            && Object.entries(next).every(([actorId, state]) => actorId === state.attackerId && isLiveCombatState(state))),
+        },
+      );
+      unsubsRef.current.push(() => liveCombatState.dispose());
+      const makeBoundedAction = <T,>(name: string, options?: { roles: 'admin' | 'player' }) => {
+        const createAction = room.makeAction.bind(room) as unknown as <TMessage>(
+          actionName: string,
+          actionOptions?: { roles: 'admin' | 'player' },
+        ) => import('trystero').MessageAction<TMessage>;
+        const action = createAction<T>(name, options);
+        const send = action.send.bind(action);
+        return {
+          ...action,
+          send: (data: T, sendOptions?: Parameters<typeof action.send>[1]) => {
+            if (jsonUtf8ByteLength(data) > MAX_MULTIPLAYER_PACKET_BYTES) {
+              return Promise.reject(new Error('This multiplayer message exceeds the 12 KB packet limit.'));
+            }
+            return send(data, sendOptions);
+          },
+        };
+      };
+      const replicaRequestAction = makeBoundedAction<{ request: true }>('replica-request');
+      const replicaPushAction = makeBoundedAction<{ refresh: true }>('replica-push', { roles: 'admin' });
+      const replicaStatusAction = makeBoundedAction<PlayerCampaignCopyStatusIntent>('replica-status');
+      const replicaDeltaAction = makeBoundedAction<ReplicaDelta>('replica-delta', { roles: 'admin' });
+      const replicaChunkAction = makeBoundedAction<import('@/data/replicaTransfer').ReplicaTransferChunk>('replica-transfer', { roles: 'admin' });
+      const replicaDeltaChunkAction = makeBoundedAction<import('@/data/replicaTransfer').ReplicaTransferChunk>('replica-delta-transfer', { roles: 'admin' });
+      const replicaTransferErrorAction = makeBoundedAction<{ message: string }>('replica-transfer-error', { roles: 'admin' });
+      const playerPatchAction = makeBoundedAction<PlayerStatePatch>('player-state-patch');
+      const playerPatchChunkAction = makeBoundedAction<WireChunk>('player-state-patch-chunk');
+      const playerCharacterEditChunkAction = makeBoundedAction<WireChunk>('player-character-edit-chunk');
+      const endTurnAction = makeBoundedAction<{ id: string }>('player-end-turn');
       endTurnActionRef.current = endTurnAction;
-      const aimAction = room.makeAction<AimLine>('aim-line');
+      const aimAction = makeBoundedAction<AimLine>('aim-line');
       aimActionRef.current = aimAction;
       unsubsRef.current.push(aimAction.onMessage((aim, ctx) => {
         if (!isAimLine(aim)) return;
@@ -904,23 +937,25 @@ export function MultiplayerProvider({ children }: { children: React.ReactNode })
           aimAction.send(aim, { target: otherId }).catch(() => {});
         }
       }));
-      const liveCombatAction = room.makeAction<LiveCombatState>('player-live-combat');
-      const combatFxAction = room.makeAction<CombatFxEvent>('combat-fx-event');
+      const liveCombatAction = makeBoundedAction<LiveCombatState>('player-live-combat');
+      const combatFxAction = makeBoundedAction<CombatFxEvent>('combat-fx-event');
       const voice = room.makeUserState<{ speaking: boolean }>('voice', { speaking: false }, {
-        validate: next => !!next && typeof next.speaking === 'boolean' && Object.keys(next).length === 1,
+        validate: next => !!next && jsonUtf8ByteLength(next) <= MAX_MULTIPLAYER_PACKET_BYTES
+          && typeof next.speaking === 'boolean' && Object.keys(next).length === 1,
       });
-      const sheetAction = room.makeAction<{ character: AssignedCharacterSheet | null }>('assigned-sheet', { roles: 'admin' });
-      const requestAction = room.makeAction<PlayerDMMessageIntent>('player-dm-message');
-      const responseAction = room.makeAction<PlayerDMResponseIntent>('player-dm-response', { roles: 'admin' });
-      const playerMoveAction = room.makeAction<PlayerTokenMoveIntent>('player-token-move');
-      const playerCombatAction = room.makeAction<PlayerCombatActionIntent>('player-combat-action');
-      const playerAssignmentAction = room.makeAction<PlayerCharacterAssignmentIntent>('player-character-assignment');
-      const playerAppearanceAction = room.makeAction<PlayerAppearanceUpdateIntent>('player-appearance-update');
-      const playerCharacterEditAction = room.makeAction<PlayerCharacterEditIntent>('player-update-assigned-character');
-      const intentResultAction = room.makeAction<PlayerIntentResult>('player-intent-result', { roles: 'admin' });
-      const fo3CatalogSearchAction = room.makeAction<Fo3CatalogSearchRequest>('fo3-catalog-search');
-      const fo3CatalogResultAction = room.makeAction<Fo3CatalogSearchResponse>('fo3-catalog-results', { roles: 'admin' });
-      const fo3CombatAction = room.makeAction<Fo3CombatEventMessage>('fo3-combat-event', { roles: 'admin' });
+      const sheetAction = makeBoundedAction<{ character: AssignedCharacterSheet | null }>('assigned-sheet', { roles: 'admin' });
+      const sheetChunkAction = makeBoundedAction<WireChunk>('assigned-sheet-chunk', { roles: 'admin' });
+      const requestAction = makeBoundedAction<PlayerDMMessageIntent>('player-dm-message');
+      const responseAction = makeBoundedAction<PlayerDMResponseIntent>('player-dm-response', { roles: 'admin' });
+      const playerMoveAction = makeBoundedAction<PlayerTokenMoveIntent>('player-token-move');
+      const playerCombatAction = makeBoundedAction<PlayerCombatActionIntent>('player-combat-action');
+      const playerAssignmentAction = makeBoundedAction<PlayerCharacterAssignmentIntent>('player-character-assignment');
+      const playerAppearanceAction = makeBoundedAction<PlayerAppearanceUpdateIntent>('player-appearance-update');
+      const playerCharacterEditAction = makeBoundedAction<PlayerCharacterEditIntent>('player-update-assigned-character');
+      const intentResultAction = makeBoundedAction<PlayerIntentResult>('player-intent-result', { roles: 'admin' });
+      const fo3CatalogSearchAction = makeBoundedAction<Fo3CatalogSearchRequest>('fo3-catalog-search');
+      const fo3CatalogResultAction = makeBoundedAction<Fo3CatalogSearchResponse>('fo3-catalog-results', { roles: 'admin' });
+      const fo3CombatAction = makeBoundedAction<Fo3CombatEventMessage>('fo3-combat-event', { roles: 'admin' });
       const selectedDiscordUser = discordParticipants.find(item => item.id === selectedDiscordUserId);
       const initialProfile: SessionParticipantProfile = {
         displayName: roomDisplayName,
@@ -931,6 +966,7 @@ export function MultiplayerProvider({ children }: { children: React.ReactNode })
       };
       const profile = room.makeUserState<SessionParticipantProfile>('profile', initialProfile, {
         validate: next => typeof next.displayName === 'string' && next.displayName.length <= 36
+          && jsonUtf8ByteLength(next) <= MAX_MULTIPLAYER_PACKET_BYTES
           && Object.keys(next).every(key => ['displayName', 'discordUserId', 'avatarUrl'].includes(key))
           && (next.discordUserId === undefined || /^\d{1,24}$/.test(next.discordUserId))
           && (next.avatarUrl === undefined || /^https:\/\/cdn\.discordapp\.com\/avatars\/\d{1,24}\/[A-Za-z0-9_]+\.png\?size=64$/.test(next.avatarUrl)),
@@ -939,7 +975,9 @@ export function MultiplayerProvider({ children }: { children: React.ReactNode })
       replicaDeltaActionRef.current = replicaDeltaAction;
       playerPatchActionRef.current = playerPatchAction;
       playerPatchChunkActionRef.current = playerPatchChunkAction;
+      playerCharacterEditChunkActionRef.current = playerCharacterEditChunkAction;
       sheetActionRef.current = sheetAction;
+      sheetChunkActionRef.current = sheetChunkAction;
       requestActionRef.current = requestAction;
       responseActionRef.current = responseAction;
       playerMoveActionRef.current = playerMoveAction;
@@ -997,6 +1035,16 @@ export function MultiplayerProvider({ children }: { children: React.ReactNode })
       });
       boardSyncRef.current = boardSync;
       unsubsRef.current.push(() => boardSync.dispose());
+      const sheetAssembler = new WireChunkAssembler(4);
+      const applyAssignedSheet = (packet: unknown, roles: string[]) => {
+        if (isHostRef.current || !roles.includes('admin') || !packet || typeof packet !== 'object' || Array.isArray(packet)
+          || !('character' in packet)) return;
+        const character = (packet as { character?: unknown }).character;
+        if (character !== null && (!character || typeof character !== 'object' || Array.isArray(character)
+          || typeof (character as { id?: unknown }).id !== 'string')) return;
+        setAssignedCharacter(character as AssignedCharacterSheet | null);
+      };
+      unsubsRef.current.push(() => sheetAssembler.clear());
 
       if (asHost) {
         const activeTransfers = new Set<string>();
@@ -1212,10 +1260,15 @@ export function MultiplayerProvider({ children }: { children: React.ReactNode })
       unsubsRef.current.push(snapshotState.onChange((next, ctx) => {
         if (next && isSessionSnapshot(next) && ctx.roles.includes('admin')) setSnapshot(next);
       }, { replay: true }));
-      unsubsRef.current.push(sheetAction.onMessage((packet, ctx) => {
-        if (!ctx.roles.includes('admin')) return;
-        setAssignedCharacter(packet.character);
-      }));
+        unsubsRef.current.push(sheetAction.onMessage((packet, ctx) => {
+          if (jsonUtf8ByteLength(packet) <= MAX_MULTIPLAYER_PACKET_BYTES) applyAssignedSheet(packet, ctx.roles);
+        }));
+        unsubsRef.current.push(sheetChunkAction.onMessage((chunk, ctx) => {
+          if (!isWireChunk(chunk) || !ctx.roles.includes('admin')) return;
+          const result = sheetAssembler.accept(chunk);
+          if (result.status !== 'complete') return;
+          try { applyAssignedSheet(JSON.parse(result.data), ctx.roles); } catch { /* reject malformed sheet payloads */ }
+        }));
       unsubsRef.current.push(requestAction.onMessage((request, ctx) => {
         if (!isHostRef.current || ctx.roles.includes('admin') || !validatePlayerDMMessage(request)) return;
         const peer = room.getPeers()[ctx.peerId];
@@ -1678,22 +1731,24 @@ export function MultiplayerProvider({ children }: { children: React.ReactNode })
         if (intent.boardImageAssetId) uploadedPlayerAssetsRef.current.delete(`${ctx.peerId}|${intent.characterId}|${intent.boardImageAssetId}`);
         reportIntent(ctx.peerId, { id: intent.id, ok: true, message: 'Appearance update accepted and shared by the GM.' });
       }));
-      unsubsRef.current.push(playerCharacterEditAction.onMessage((intent, ctx) => {
-        if (!isHostRef.current || ctx.roles.includes('admin') || !validatePlayerCharacterEdit(intent)) return;
-        const peer = room.getPeers()[ctx.peerId];
+      const playerCharacterEditAssemblers = new Map<string, WireChunkAssembler>();
+      const receivePlayerCharacterEdit = (value: unknown, peerId: string, roles: string[]) => {
+        if (!isHostRef.current || roles.includes('admin') || !validatePlayerCharacterEdit(value)) return;
+        const intent = value;
+        const peer = room.getPeers()[peerId];
         if (!peer?.userId) {
-          return reportIntent(ctx.peerId, { id: intent.id, ok: false, message: 'The host could not verify this player account.' });
+          return reportIntent(peerId, { id: intent.id, ok: false, message: 'The host could not verify this player account.' });
         }
         if (intent.create ? !!assignmentsRef.current[peer.userId] : assignmentsRef.current[peer.userId] !== intent.characterId) {
-          return reportIntent(ctx.peerId, { id: intent.id, ok: false, message: 'The GM has not assigned that character to your account.' });
+          return reportIntent(peerId, { id: intent.id, ok: false, message: 'The GM has not assigned that character to your account.' });
         }
         const now = Date.now();
-        const recent = (appearanceRateRef.current.get(ctx.peerId) ?? []).filter(timestamp => now - timestamp < 10_000);
-        if (recent.length >= 5) return reportIntent(ctx.peerId, { id: intent.id, ok: false, message: 'Wait a few seconds before sending more sheet edits.' });
+        const recent = (appearanceRateRef.current.get(peerId) ?? []).filter(timestamp => now - timestamp < 10_000);
+        if (recent.length >= 5) return reportIntent(peerId, { id: intent.id, ok: false, message: 'Wait a few seconds before sending more sheet edits.' });
         recent.push(now);
-        appearanceRateRef.current.set(ctx.peerId, recent);
+        appearanceRateRef.current.set(peerId, recent);
         if (handledIntentIdsRef.current.has(intent.id)) {
-          return reportIntent(ctx.peerId, { id: intent.id, ok: false, message: 'This sheet edit was already received.' });
+          return reportIntent(peerId, { id: intent.id, ok: false, message: 'This sheet edit was already received.' });
         }
         handledIntentIdsRef.current.add(intent.id);
         if (handledIntentIdsRef.current.size > 500) {
@@ -1701,12 +1756,12 @@ export function MultiplayerProvider({ children }: { children: React.ReactNode })
           if (oldest) handledIntentIdsRef.current.delete(oldest);
         }
         if (intent.create || autoAcceptPlayerSheetEditsRef.current) {
-          return reportIntent(ctx.peerId, acceptCharacterEdit(intent, ctx.peerId));
+          return reportIntent(peerId, acceptCharacterEdit(intent, peerId));
         }
         const targetCharacter = latestAppRef.current.characters.find(character => character.id === intent.characterId && !character.inStorage);
-        if (!targetCharacter) return reportIntent(ctx.peerId, { id: intent.id, ok: false, message: 'That character is no longer available.' });
-        const editKey = `${ctx.peerId}|${intent.id}`;
-        pendingCharacterEditsRef.current.set(editKey, { intent, peerId: ctx.peerId });
+        if (!targetCharacter) return reportIntent(peerId, { id: intent.id, ok: false, message: 'That character is no longer available.' });
+        const editKey = `${peerId}|${intent.id}`;
+        pendingCharacterEditsRef.current.set(editKey, { intent, peerId });
         const playerName = profileRef.current?.getAll()?.[peer.userId]?.displayName ?? `Player ${peer.userId.slice(0, 5)}`;
         const editCategories = [
           intent.name !== undefined || intent.gender !== undefined || intent.race !== undefined
@@ -1730,12 +1785,41 @@ export function MultiplayerProvider({ children }: { children: React.ReactNode })
         ].filter((item): item is string => !!item);
         setPendingCharacterEdits(pending => [...pending, {
           id: editKey, characterId: intent.characterId, characterName: targetCharacter.name,
-          fromPeerId: ctx.peerId, playerName,
+          fromPeerId: peerId, playerName,
           summary: `${editCategories.join(', ') || 'Sheet'} changes awaiting GM approval`,
           intent,
         }].slice(-40));
-        reportIntent(ctx.peerId, { id: intent.id, ok: true, message: 'Sheet edit sent to the GM for approval.' });
+        reportIntent(peerId, { id: intent.id, ok: true, message: 'Sheet edit sent to the GM for approval.' });
+      };
+      unsubsRef.current.push(playerCharacterEditAction.onMessage((intent, ctx) => {
+        if (jsonUtf8ByteLength(intent) <= MAX_MULTIPLAYER_PACKET_BYTES) {
+          receivePlayerCharacterEdit(intent, ctx.peerId, ctx.roles);
+        }
       }));
+      unsubsRef.current.push(playerCharacterEditChunkAction.onMessage((chunk, ctx) => {
+        if (!isHostRef.current || ctx.roles.includes('admin') || !isWireChunk(chunk)) return;
+        let assembler = playerCharacterEditAssemblers.get(ctx.peerId);
+        if (!assembler) {
+          if (playerCharacterEditAssemblers.size >= 64) {
+            const oldestPeer = playerCharacterEditAssemblers.keys().next().value;
+            if (oldestPeer) {
+              playerCharacterEditAssemblers.get(oldestPeer)?.clear();
+              playerCharacterEditAssemblers.delete(oldestPeer);
+            }
+          }
+          assembler = new WireChunkAssembler(8);
+          playerCharacterEditAssemblers.set(ctx.peerId, assembler);
+        }
+        const result = assembler.accept(chunk);
+        if (result.status !== 'complete') return;
+        try {
+          receivePlayerCharacterEdit(JSON.parse(result.data), ctx.peerId, ctx.roles);
+        } catch { /* malformed edits are ignored */ }
+      }));
+      unsubsRef.current.push(() => {
+        playerCharacterEditAssemblers.forEach(assembler => assembler.clear());
+        playerCharacterEditAssemblers.clear();
+      });
       unsubsRef.current.push(intentResultAction.onMessage((result, ctx) => {
         if (!isHostSender(ctx.roles) || !validatePlayerIntentResult(result)) return;
         setIntentResult(result);
@@ -1778,6 +1862,9 @@ export function MultiplayerProvider({ children }: { children: React.ReactNode })
           ...(record.bipedFlags !== undefined ? { bipedFlags: record.bipedFlags } : {}),
           ...(record.weaponAnimType !== undefined ? { weaponAnimType: record.weaponAnimType } : {}),
         }));
+        while (records.length && jsonUtf8ByteLength({ id: request.id, records }) > MAX_MULTIPLAYER_PACKET_BYTES) {
+          records.pop();
+        }
         fo3CatalogResultAction.send({ id: request.id, records }, { target: ctx.peerId }).catch(() => {});
       }));
       unsubsRef.current.push(fo3CatalogResultAction.onMessage((response, ctx) => {
@@ -2329,7 +2416,15 @@ export function MultiplayerProvider({ children }: { children: React.ReactNode })
       id: `${Date.now()}-${Math.random().toString(36).slice(2, 8)}`,
     };
     if (!validatePlayerCharacterEdit(intent)) throw new Error('That character sheet edit is not valid.');
-    await action.send(intent, { target: host[0] });
+    if (jsonUtf8ByteLength(intent) <= MAX_MULTIPLAYER_PACKET_BYTES) {
+      await action.send(intent, { target: host[0] });
+      return;
+    }
+    const chunkAction = playerCharacterEditChunkActionRef.current;
+    if (!chunkAction) throw new Error('This session cannot transfer a large character edit.');
+    const transferId = `character-edit-${(++playerCharacterEditTransferSequenceRef.current).toString(36)}`;
+    const chunks = splitIntoWireChunks(transferId, JSON.stringify(intent));
+    for (const chunk of chunks) await chunkAction.send(chunk, { target: host[0] });
   }, [role, assignedCharacter]);
 
   const searchFo3Catalog = useCallback(async (
@@ -2588,6 +2683,7 @@ export function MultiplayerProvider({ children }: { children: React.ReactNode })
     if (role !== 'host' || !snapshot) return;
     const room = roomRef.current;
     const action = sheetActionRef.current;
+    const chunkAction = sheetChunkActionRef.current;
     if (!room || !action) return;
     const allPeers = room.getPeers();
     for (const [peerId, peer] of Object.entries(allPeers)) {
@@ -2595,7 +2691,18 @@ export function MultiplayerProvider({ children }: { children: React.ReactNode })
       const characterId = assignments[peer.userId];
       const character = characterId ? app.characters.find(item => item.id === characterId) : undefined;
       const sheet = character ? buildAssignedCharacterSheet(character, app) : null;
-      action.send({ character: sheet }, { target: peerId }).catch(() => {});
+      const packet = { character: sheet };
+      if (jsonUtf8ByteLength(packet) <= MAX_MULTIPLAYER_PACKET_BYTES) {
+        action.send(packet, { target: peerId }).catch(() => {});
+      } else if (chunkAction) {
+        const transferId = `assigned-sheet-${(++sheetTransferSequenceRef.current).toString(36)}`;
+        try {
+          const chunks = splitIntoWireChunks(transferId, JSON.stringify(packet));
+          void (async () => {
+            for (const chunk of chunks) await chunkAction.send(chunk, { target: peerId }).catch(() => {});
+          })();
+        } catch { /* oversized sheets are not sent as an invalid packet */ }
+      }
     }
   }, [role, snapshot, assignments, peers, app.characters, app.allWeapons, app.allArmor, app.customPerks]);
 

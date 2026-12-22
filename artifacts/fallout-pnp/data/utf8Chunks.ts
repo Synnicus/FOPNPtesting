@@ -1,10 +1,24 @@
 export const MAX_MULTIPLAYER_PACKET_BYTES = 12_000;
 const INITIAL_CHUNK_CODE_UNITS = 11_000;
 const WORST_CASE_INDEX = 99_999;
-const utf8Encoder = new TextEncoder();
+const utf8Encoder = typeof TextEncoder !== 'undefined' ? new TextEncoder() : null;
 
 export function utf8ByteLength(value: string): number {
-  return utf8Encoder.encode(value).length;
+  if (utf8Encoder) return utf8Encoder.encode(value).length;
+  let bytes = 0;
+  for (let index = 0; index < value.length; index += 1) {
+    const code = value.charCodeAt(index);
+    if (code <= 0x7f) bytes += 1;
+    else if (code <= 0x7ff) bytes += 2;
+    else if (code >= 0xd800 && code <= 0xdbff
+      && index + 1 < value.length
+      && value.charCodeAt(index + 1) >= 0xdc00
+      && value.charCodeAt(index + 1) <= 0xdfff) {
+      bytes += 4;
+      index += 1;
+    } else bytes += 3;
+  }
+  return bytes;
 }
 
 export function jsonUtf8ByteLength(value: unknown): number {
