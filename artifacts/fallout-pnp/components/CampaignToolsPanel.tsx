@@ -26,16 +26,19 @@ import {
 } from '@/data/campaignTools';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { translateText } from '@/data/localization';
+import { useApp } from '@/context/AppContext';
 import CampaignMapEditorModal from '@/components/CampaignMapEditorModal';
 import CampaignMapPngExporter from '@/components/CampaignMapPngExporter';
 import EncounterPresetControls from './EncounterPresetControls';
+import CharacterArtManager from './CharacterArtManager';
 import GoogleMapImportModal from '@/components/GoogleMapImportModal';
 import GoogleMapViewerModal from '@/components/GoogleMapViewerModal';
 import { importFromMid } from '@/data/googleMyMapsClient';
 import { mergeResync } from '@/data/googleMyMaps';
 import type { GoogleMyMapData } from '@/context/types';
+import { ObstacleLibraryManager } from '@/components/tactical/ObstacleLibraryManager';
 
-type ToolTab = 'home' | 'loot' | 'encounters' | 'maps';
+type ToolTab = 'home' | 'loot' | 'encounters' | 'encounterPresets' | 'characterArt' | 'maps';
 
 const id = () => `${Date.now()}-${Math.random().toString(36).slice(2, 8)}`;
 
@@ -64,6 +67,7 @@ export default function CampaignToolsPanel({
   onChange: (value: { lootTables: CampaignTable[]; encounterTables: CampaignTable[]; campaignMaps: CampaignMap[] }) => void;
 }) {
   const colors = useColors();
+  const app = useApp();
   const { completeAction } = useAppTour();
   const insets = useSafeAreaInsets();
   const { width: windowWidth } = useWindowDimensions();
@@ -83,6 +87,7 @@ export default function CampaignToolsPanel({
   const [mapCopyNameDraft, setMapCopyNameDraft] = useState('');
   const [exportChoiceMap, setExportChoiceMap] = useState<CampaignMap | null>(null);
   const [pngExportMap, setPngExportMap] = useState<CampaignMap | null>(null);
+  const [propsLibraryOpen, setPropsLibraryOpen] = useState(false);
 
   useEffect(() => {
     if (!visible) return;
@@ -95,11 +100,17 @@ export default function CampaignToolsPanel({
     setMapCopyNameDraft('');
     setExportChoiceMap(null);
     setPngExportMap(null);
+    setPropsLibraryOpen(false);
     setScreen('home');
   }, [visible]);
 
+  const referencedObstacleItemIds = new Set([
+    ...app.tacticalBoard.obstacles,
+    ...app.tacticalMaps.flatMap(map => map.board?.obstacles ?? []),
+  ].map(obstacle => obstacle.libraryItemId).filter((itemId): itemId is string => !!itemId));
+
   const tablesFor = (kind: 'loot' | 'encounters') => kind === 'loot' ? lootTables : encounterTables;
-  const openToolSection = (kind: 'loot' | 'encounters' | 'maps') => {
+  const openToolSection = (kind: 'loot' | 'encounters' | 'encounterPresets' | 'characterArt' | 'maps') => {
     setScreen(kind);
     completeAction(`campaign-tools-${kind}-opened`);
   };
@@ -864,7 +875,23 @@ export default function CampaignToolsPanel({
           </Text>
         </View>
       ) : null}
+    </View>
+  );
+
+  const renderEncounterPresetsWorkspace = () => (
+    <View style={{ gap: 10 }} testID="campaign-tool-workspace-encounter-presets">
+      <View style={panelStyle}>
+        <Text style={{ color: colors.mutedForeground, fontFamily: 'Inter_400Regular', fontSize: 10, lineHeight: 15 }}>
+          Save complete battlefields with ground texture and tiling, props, buildings, vehicles, placed NPCs, and initiative. Load, merge, or replace encounters and exchange standalone JSON files.
+        </Text>
+      </View>
       <EncounterPresetControls />
+    </View>
+  );
+
+  const renderCharacterArtWorkspace = () => (
+    <View style={{ gap: 10 }} testID="campaign-tool-workspace-character-art">
+      <CharacterArtManager characters={characters} />
     </View>
   );
 
@@ -929,9 +956,19 @@ export default function CampaignToolsPanel({
           ) : null}
           <View style={{ flex: 1 }}>
             <Text accessibilityRole="header" style={{ color: colors.primary, fontFamily: 'Inter_700Bold', fontSize: 17, letterSpacing: 1.5 }}>
-              {screen === 'home' ? 'CAMPAIGN TOOL CHEST' : screen === 'loot' ? 'LOOT TABLES' : screen === 'encounters' ? 'ENCOUNTER TABLES' : 'MAPS'}
+              {screen === 'home'
+                ? 'CAMPAIGN TOOL CHEST'
+                : screen === 'loot'
+                  ? 'LOOT TABLES'
+                  : screen === 'encounters'
+                    ? 'ENCOUNTER TABLES'
+                    : screen === 'encounterPresets'
+                      ? 'ENCOUNTERS'
+                      : screen === 'characterArt'
+                        ? 'CHARACTER ART MANAGER'
+                        : 'MAPS'}
             </Text>
-            {screen !== 'maps' ? (
+            {screen !== 'maps' && screen !== 'encounterPresets' && screen !== 'characterArt' ? (
               <Text style={{ color: colors.mutedForeground, fontFamily: 'Inter_400Regular', fontSize: 11, marginTop: 3 }}>
                 Open a category to manage its assets. Open an individual table to roll on it or edit its rules.
               </Text>
@@ -998,16 +1035,110 @@ export default function CampaignToolsPanel({
                   </TouchableOpacity>
                 </AppTourTarget>
               ))}
+              <AppTourTarget id="campaign-tools.encounter-presets" style={{ width: '100%' }}>
+                <TouchableOpacity
+                  accessibilityRole="button"
+                  testID="campaign-tools-open-encounter-presets"
+                  onPress={() => openToolSection('encounterPresets')}
+                  style={[panelStyle, { flexDirection: 'row', alignItems: 'center', gap: 12 }]}
+                >
+                  <View style={{
+                    width: 42, height: 42, borderRadius: 9, backgroundColor: colors.secondary,
+                    borderWidth: 1, borderColor: colors.border, alignItems: 'center', justifyContent: 'center',
+                  }}>
+                    <Feather name="crosshair" size={19} color={colors.primary} />
+                  </View>
+                  <View style={{ flex: 1, gap: 4 }}>
+                    <Text style={{ color: colors.primary, fontFamily: 'Inter_700Bold', fontSize: 12, letterSpacing: 1 }}>
+                      ENCOUNTERS
+                    </Text>
+                    <Text style={{ color: colors.mutedForeground, fontSize: 10 }}>
+                      {app.encounterPresets.length} saved {app.encounterPresets.length === 1 ? 'encounter' : 'encounters'}
+                    </Text>
+                    <Text style={{ color: colors.mutedForeground, fontSize: 9 }}>
+                      Battlefield setups, portable JSON, and placed combatants
+                    </Text>
+                  </View>
+                  <Feather name="chevron-right" size={17} color={colors.primary} />
+                </TouchableOpacity>
+              </AppTourTarget>
+              <AppTourTarget id="campaign-tools.character-art" style={{ width: '100%' }}>
+                <TouchableOpacity
+                  accessibilityRole="button"
+                  testID="campaign-tools-open-character-art"
+                  onPress={() => openToolSection('characterArt')}
+                  style={[panelStyle, { flexDirection: 'row', alignItems: 'center', gap: 12 }]}
+                >
+                  <View style={{
+                    width: 42, height: 42, borderRadius: 9, backgroundColor: colors.secondary,
+                    borderWidth: 1, borderColor: colors.border, alignItems: 'center', justifyContent: 'center',
+                  }}>
+                    <Feather name="image" size={19} color={colors.primary} />
+                  </View>
+                  <View style={{ flex: 1, gap: 4 }}>
+                    <Text style={{ color: colors.primary, fontFamily: 'Inter_700Bold', fontSize: 12, letterSpacing: 1 }}>
+                      CHARACTER ART MANAGER
+                    </Text>
+                    <Text style={{ color: colors.mutedForeground, fontSize: 10 }}>
+                      {characters.filter(character => !character.combatDevice).length} campaign characters and vehicles
+                    </Text>
+                    <Text style={{ color: colors.mutedForeground, fontSize: 9 }}>
+                      Review portraits, sprites, 3D models, and FO3/FNV engine art
+                    </Text>
+                  </View>
+                  <Feather name="chevron-right" size={17} color={colors.primary} />
+                </TouchableOpacity>
+              </AppTourTarget>
+              <TouchableOpacity
+                accessibilityRole="button"
+                accessibilityLabel="Open Props and Buildings Library"
+                testID="campaign-tools-open-props-buildings"
+                onPress={() => setPropsLibraryOpen(true)}
+                style={[panelStyle, { flexDirection: 'row', alignItems: 'center', gap: 12 }]}
+              >
+                <View style={{
+                  width: 42, height: 42, borderRadius: 9, backgroundColor: colors.secondary,
+                  borderWidth: 1, borderColor: colors.border, alignItems: 'center', justifyContent: 'center',
+                }}>
+                  <Feather name="box" size={19} color={colors.primary} />
+                </View>
+                <View style={{ flex: 1, gap: 4 }}>
+                  <Text style={{ color: colors.primary, fontFamily: 'Inter_700Bold', fontSize: 12, letterSpacing: 1 }}>
+                    PROPS / BUILDINGS LIBRARY
+                  </Text>
+                  <Text style={{ color: colors.mutedForeground, fontSize: 10 }}>
+                    {app.obstacleLibrary.items.filter(item => !item.id.startsWith('preset-')).length} custom campaign props and buildings
+                  </Text>
+                  <Text style={{ color: colors.mutedForeground, fontSize: 9 }}>
+                    Design grid-built structures and reuse local game meshes
+                  </Text>
+                </View>
+                <Feather name="chevron-right" size={17} color={colors.primary} />
+              </TouchableOpacity>
             </>
           ) : screen === 'loot' ? (
             renderTableWorkspace('loot', 'Perks to consider: Fortune Finder, Scrounger, Treasure Hunter, Explorer.')
           ) : screen === 'encounters' ? (
             renderTableWorkspace('encounters', 'Perks to consider: Cautious Nature, Explorer, Mysterious Stranger, Ranger, Scout, Animal Friend.')
+          ) : screen === 'encounterPresets' ? (
+            renderEncounterPresetsWorkspace()
+          ) : screen === 'characterArt' ? (
+            renderCharacterArtWorkspace()
           ) : renderMapsWorkspace()}
         </ScrollView>
       </View>
       <AppTourGuideLayer layer="campaign-tool-chest-modal" />
     </Modal>
+    <ObstacleLibraryManager
+      visible={visible && propsLibraryOpen}
+      fullScreen
+      library={app.obstacleLibrary}
+      grid={app.tacticalBoard.grid}
+      metersPerCell={app.tacticalBoard.metersPerCell}
+      referencedItemIds={referencedObstacleItemIds}
+      updateLibrary={app.updateObstacleLibrary}
+      onClose={() => setPropsLibraryOpen(false)}
+    />
     {visible && googleImportOpen ? (
       <GoogleMapImportModal
         visible

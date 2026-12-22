@@ -31,6 +31,7 @@ import { AppTourTarget } from '@/components/AppTourTarget';
 import { useAppTour } from '@/context/AppTourContext';
 import QuickRulesReference from '@/components/ManualQuickRulesReference';
 import type { Armor, Character, VehicleProfile, Weapon } from '@/context/types';
+import type { ObstacleLibraryItem } from '@/data/tacticalBoard';
 import {
   isCustomCombatWeaponSoundProfileCollection,
   mergeImportedCombatWeaponSoundProfile,
@@ -89,7 +90,7 @@ function sanitizeFilename(name: string) {
   return `${base}.json`;
 }
 
-type CampaignExportCategory = 'players' | 'npcs' | 'weapons' | 'armor' | 'vehicles';
+type CampaignExportCategory = 'players' | 'npcs' | 'weapons' | 'armor' | 'vehicles' | 'propsBuildings';
 
 function IndividualExportRow({ name, detail, busy, disabled, onExport }: {
   name: string;
@@ -294,6 +295,7 @@ export default function CampaignScreen() {
     lootTables,
     encounterTables,
     campaignMaps,
+    obstacleLibrary,
     campaignRaceTags,
     customAmmo,
     customCombatWeaponSoundProfiles,
@@ -337,6 +339,7 @@ export default function CampaignScreen() {
   const pcs = characters.filter(c => c.type === 'pc' && !c.vehicle);
   const vehicleCharacters = characters.filter(c => !!c.vehicle);
   const npcs = characters.filter(c => c.type === 'npc' && !c.vehicle);
+  const customPropBuildingItems = obstacleLibrary.items.filter(item => !item.id.startsWith('preset-'));
 
   const showStatus = (type: 'success' | 'warning' | 'error', message: string, durationMs = 3000) => {
     setStatus({ type, message });
@@ -976,6 +979,22 @@ export default function CampaignScreen() {
     }
   };
 
+  const exportPropBuilding = async (item: ObstacleLibraryItem) => {
+    setBusyAction(`prop:${item.id}`);
+    try {
+      const bundle = { type: 'fallout-pnp-campaign-prop', version: 1, item };
+      const saved = await saveJsonFile(JSON.stringify(bundle, null, 2),
+        sanitizeFilename(`fallout-prop-${item.name}`));
+      if (saved === null) return;
+      showStatus('success', saved);
+    } catch {
+      showStatus('error', `Could not export ${item.name}.`);
+    } finally {
+      setBusyAction(null);
+      setOperationProgress(null);
+    }
+  };
+
   const handleReset = () => {
     const doReset = async () => {
       const result = await importCampaign(JSON.stringify({ characters: [], customWeapons: [], customArmor: [] }));
@@ -1052,6 +1071,20 @@ export default function CampaignScreen() {
             busy={busyAction === `armor:${armor.id}`}
             disabled={busyAction !== null}
             onExport={() => void exportEquipment('armor', armor)}
+          />
+        ));
+    }
+    if (category === 'propsBuildings') {
+      return customPropBuildingItems.length === 0
+        ? renderEmptyExportCategory('No custom props or buildings have been saved yet.')
+        : customPropBuildingItems.map(item => (
+          <IndividualExportRow
+            key={item.id}
+            name={item.name}
+            detail={`${item.displayMode === 'building' ? 'BUILDING' : 'PROP'} · reusable campaign library item${item.fo3ModelPath ? ' · local FO3/FNV mesh reference' : ''}`}
+            busy={busyAction === `prop:${item.id}`}
+            disabled={busyAction !== null}
+            onExport={() => void exportPropBuilding(item)}
           />
         ));
     }
@@ -1291,6 +1324,7 @@ export default function CampaignScreen() {
             { id: 'weapons', label: 'Custom Weapons', value: customWeapons.length, icon: 'crosshair' },
             { id: 'armor', label: 'Custom Armor', value: customArmor.length, icon: 'shield' },
             { id: 'vehicles', label: 'Vehicles', value: customVehicles.length + vehicleCharacters.length, icon: 'truck' },
+            { id: 'propsBuildings', label: 'Custom Props / Buildings', value: customPropBuildingItems.length, icon: 'box' },
           ] as const).map((stat, index, list) => {
             const expanded = expandedExportCategory === stat.id;
             return (

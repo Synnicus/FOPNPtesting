@@ -27,10 +27,10 @@ import { AppTourProvider } from '@/context/AppTourContext';
 import AppTourOverlay from '@/components/AppTourOverlay';
 import CampaignSaveWarning from '@/components/CampaignSaveWarning';
 import { recoverSavedCampaigns } from '@/data/campaignLibrary';
+import { optionalApiBase } from '@/data/optionalApi';
 
-if (process.env.EXPO_PUBLIC_DOMAIN?.trim()) {
-  setBaseUrl(`https://${process.env.EXPO_PUBLIC_DOMAIN}`);
-}
+const configuredApiBase = optionalApiBase();
+if (configuredApiBase) setBaseUrl(configuredApiBase);
 if (Platform.OS !== 'web') SplashScreen.preventAutoHideAsync();
 
 const queryClient = new QueryClient();

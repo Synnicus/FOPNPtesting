@@ -66,6 +66,9 @@ interface CombatHudDockProps {
   canMove: boolean;
   movementPreviewAP: number | null;
   movementPreviewInvalid: boolean;
+  movementStyle: 'grid-snap' | 'free';
+  canChangeMovementStyle: boolean;
+  onMovementStyleChange: (style: 'grid-snap' | 'free') => void;
   onToggleMove: () => void;
   onAttack: () => void;
   onOpenActions: () => void;
@@ -230,6 +233,7 @@ export default function CombatHudDock({
   horizontalLayout, horizontalLayoutWidth, bottomInset, onSelectWeapon, onToggleWeapon,
   onReloadSelectedWeapon, onSelectFireMode, onOpenTargetedAttack, onCloseTargetedAttack,
   targeting, canAttack, onTarget, movementMode, canMove, movementPreviewAP, movementPreviewInvalid,
+  movementStyle, canChangeMovementStyle, onMovementStyleChange,
   onToggleMove, onAttack, onOpenActions, onEndTurn, endTurnLabel = 'END TURN', canEndTurn,
   canOpenTokenControls, onOpenTokenControls, crewPanelOpen, vehicleStatusPanelOpen,
   characterStatusPanelOpen, drivingPanelOpen, onOpenCrew, onOpenVehicleStatus,
@@ -1112,6 +1116,45 @@ export default function CombatHudDock({
           <Text style={{ color: colors.primary, fontSize: desktop ? 10 : 8, fontWeight: '900' }}>{tr('HELP CREW · SPEND TURN')}</Text>
         </TouchableOpacity>
       ) : null}
+      <View testID="combat-hud-movement-style" accessibilityLabel={tr('Movement mode')}
+        style={{ flexDirection: 'row', gap: 4 }}>
+        {([
+          { value: 'grid-snap' as const, label: 'GRID SNAP' },
+          { value: 'free' as const, label: 'FREE MOVEMENT' },
+        ]).map(option => {
+          const selected = movementStyle === option.value;
+          return (
+            <TouchableOpacity
+              key={option.value}
+              testID={`combat-hud-movement-style-${option.value}`}
+              accessibilityRole="button"
+              accessibilityLabel={tr(option.label)}
+              accessibilityState={{ selected, disabled: !canChangeMovementStyle }}
+              disabled={!canChangeMovementStyle}
+              onPress={() => onMovementStyleChange(option.value)}
+              style={{
+                flex: 1,
+                minWidth: 0,
+                minHeight: desktop ? 30 : 25,
+                alignItems: 'center',
+                justifyContent: 'center',
+                borderWidth: 1,
+                borderColor: selected ? colors.primary : colors.border,
+                borderRadius: 4,
+                backgroundColor: selected ? colors.primary : colors.background,
+                opacity: canChangeMovementStyle ? 1 : 0.72,
+              }}
+            >
+              <Text numberOfLines={1} style={{
+                color: selected ? colors.primaryForeground : colors.mutedForeground,
+                fontSize: desktop ? 9 : compact ? 6 : 7,
+                fontWeight: '900',
+                letterSpacing: 0.35,
+              }}>{tr(option.label)}</Text>
+            </TouchableOpacity>
+          );
+        })}
+      </View>
       <View testID="combat-hud-action-controls" style={{ width: actionWidth, gap: 5 }}>
         <View style={{ flexDirection: 'row', gap: 5 }}>
           <TouchableOpacity

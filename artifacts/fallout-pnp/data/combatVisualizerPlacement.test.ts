@@ -333,7 +333,12 @@ test('building editor, shotgun-shack preset, 2D/3D roofs, and roof toggle are co
   assert.match(buildingEditor, /building-workshop-3d-preview/);
   assert.match(buildingEditor, /building-wall-texture-/);
   assert.match(buildingEditor, /testID=\{`building-roof-\$\{style\}`\}/);
-  assert.match(buildingEditor, /const ROOFS: BuildingRoofStyle\[\] = \['none', 'flat', 'gable', 'pyramid'\]/);
+  assert.match(buildingEditor, /const ROOFS: BuildingRoofStyle\[\] = \['none', 'flat', 'gable', 'pyramid', 'corrugated', 'ruined'\]/);
+  assert.match(buildingEditor, /testID="building-grid-editor"/);
+  assert.match(buildingEditor, /building-grid-tool-\$\{tool\}/);
+  assert.match(buildingEditor, /\['stairs', 'STAIRS'\][\s\S]*?\['bridge', 'BRIDGE'\]/);
+  assert.match(buildingEditor, /building-floor-add/);
+  assert.match(buildingEditor, /fullScreen \? 'fullScreen'/);
   assert.match(buildingEditor, /testID="building-corner-beams-toggle"/);
   assert.match(buildingEditor, /testID="building-walls-block-movement"/);
   assert.match(buildingEditor, /testID="building-walls-block-sight"/);
@@ -343,6 +348,9 @@ test('building editor, shotgun-shack preset, 2D/3D roofs, and roof toggle are co
   assert.match(board3D, /gabledRoofPanelPlacements/);
   assert.match(board3D, /pyramidRoofTriangles/);
   assert.match(board3D, /buildingWallSegmentPlacement/);
+  assert.match(board3D, /addGridBuildingWalls/);
+  assert.match(board3D, /building\.roofStyle === 'corrugated'/);
+  assert.match(board3D, /building\.roofStyle === 'ruined'/);
   assert.match(board3D, /building\.cornerBeams !== false/);
   assert.match(board2D, /o\.buildingRulesVersion === 1 \? o : building/);
   assert.match(board3D, /obstacle\.buildingRulesVersion === 1 \? obstacle : building/);
@@ -353,6 +361,16 @@ test('building editor, shotgun-shack preset, 2D/3D roofs, and roof toggle are co
   assert.match(board3D, /addBuildingWalls[\s\S]*?addBuildingRoof[\s\S]*?!board\.roofsHidden/);
   assert.match(combat, /hasRoofedBuildings/);
   assert.match(combat, /combat-visualizer-roof-toggle/);
+});
+
+test('Campaign Tool Chest exposes the full-screen reusable props and buildings library', () => {
+  const campaignTools = readFileSync(new URL('../components/CampaignToolsPanel.tsx', import.meta.url), 'utf8');
+  const campaign = readFileSync(new URL('../app/(tabs)/campaign.tsx', import.meta.url), 'utf8');
+  assert.match(campaignTools, /testID="campaign-tools-open-props-buildings"/);
+  assert.match(campaignTools, /PROPS \/ BUILDINGS LIBRARY/);
+  assert.match(campaignTools, /<ObstacleLibraryManager[\s\S]*?fullScreen/);
+  assert.match(campaign, /label: 'Custom Props \/ Buildings'/);
+  assert.match(campaign, /fallout-pnp-campaign-prop/);
 });
 
 

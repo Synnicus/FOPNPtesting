@@ -767,6 +767,29 @@ test('building perimeters block movement except at explicit passable doorways', 
     boardWith({ ...building, doorwayBlocksMovement: true }),
   )?.id, 'building-wall', 'the doorway can independently block movement');
 });
+test('climbable building structures support ascent while preserving solid movement rules otherwise', () => {
+  const building: BoardObstacle = {
+    id: 'climbable-building', name: 'Climbable shack', q: 0, r: 0, width: 4, length: 4,
+    facing: 0, displayMode: 'building', height: 3, blocksMovement: true, climbable: true,
+    occupiedCells: [{ q: 0, r: 0 }],
+  };
+  const boardWith = (obstacle: BoardObstacle) => ({
+    ...board, grid: 'square' as const, metersPerCell: 1, obstacles: [obstacle],
+  });
+  assert.equal(movementObstacleOnPath(
+    makeBoardToken('climber', { q: -3, r: 0 }),
+    [{ q: -2, r: 0 }, { q: -1, r: 0 }],
+    boardWith(building),
+  ), undefined);
+  const climber = makeBoardToken('on-structure', { q: 0, r: 0 });
+  assert.equal(tokenObstacleSupportElevation(climber, [building], 'square'), 3);
+  assert.equal(tokenObstacleSupportElevation(climber, [{ ...building, climbable: false }], 'square'), 0);
+  assert.equal(movementObstacleOnPath(
+    makeBoardToken('blocked', { q: -3, r: 0 }),
+    [{ q: -2, r: 0 }, { q: -1, r: 0 }],
+    boardWith({ ...building, climbable: false }),
+  )?.id, 'climbable-building');
+});
 test('building walls and doorways block sight according to explicit rules, not image alpha', () => {
   const transparentPixels = new Uint8Array([255, 0, 0, 0]);
   const transparentTexture = `data:image/png;base64,${Buffer.from(
@@ -1415,6 +1438,58 @@ test('building library entries validate four wall textures, roofs, doorway geome
   const board = createTacticalBoard();
   assert.equal(isTacticalBoard({ ...board, roofsHidden: true }), true);
   assert.equal(isTacticalBoard({ ...board, roofsHidden: 'yes' }), false);
+});
+test('grid building layouts validate floors, snapped parts, roofs, and portable custom surface textures', () => {
+  const building = {
+    ...createBuildingDefinition(),
+    roofStyle: 'corrugated' as const,
+    roofMaterialId: 'wood',
+    gridLayout: {
+      width: 2,
+      depth: 2,
+      levels: 2,
+      levelHeight: 2.6,
+      walls: [
+        { x: 0, z: 0, level: 0, side: 'north' as const, kind: 'door' as const, materialId: 'wood' },
+        { x: 1, z: 0, level: 1, side: 'east' as const, kind: 'window' as const, materialId: 'metal' },
+      ],
+      floors: [
+        { x: 0, z: 0, level: 0, materialId: 'wood' },
+        { x: 0, z: 0, level: 1, materialId: 'custom' },
+      ],
+      parts: [
+        { id: 'stairs-1', kind: 'stairs' as const, x: 1, z: 1, level: 0, rotation: 90 as const, materialId: 'metal' },
+        { id: 'bridge-1', kind: 'bridge' as const, x: 0, z: 1, level: 1, rotation: 0 as const },
+      ],
+      materials: [
+        { id: 'wood', name: 'Wood', builtinId: 'wasteland-wood' as const },
+        { id: 'metal', name: 'Metal', builtinId: 'wasteland-metal' as const },
+        { id: 'custom', name: 'Uploaded plaster', textureDataUri: png },
+      ],
+    },
+  };
+  const item = { id: 'grid-building', name: 'Grid building', width: 2, length: 2, displayMode: 'building' as const, building };
+  const library = { items: [item], removedPresetIds: [] };
+  assert.equal(isObstacleLibrary(library), true);
+  assert.equal(obstacleLibraryItemAssetBytes(item), png.length);
+  assert.equal(isObstacleLibrary({
+    ...library,
+    items: [{ ...item, building: { ...building, roofStyle: 'ruined' as const } }],
+  }), true);
+  assert.equal(isObstacleLibrary({
+    ...library,
+    items: [{
+      ...item,
+      building: { ...building, gridLayout: { ...building.gridLayout, parts: [{ ...building.gridLayout.parts[0], x: 2 }] } },
+    }],
+  }), false);
+  assert.equal(isObstacleLibrary({
+    ...library,
+    items: [{
+      ...item,
+      building: { ...building, gridLayout: { ...building.gridLayout, walls: [building.gridLayout.walls[0], building.gridLayout.walls[0]] } },
+    }],
+  }), false);
 });
 test('portable campaign transfer preserves shotgun shack and custom building art and placements', () => {
   const jpeg = 'data:image/jpeg;base64,/9j/4AAQSkZJRgABAQAAAQABAAD/2w==';

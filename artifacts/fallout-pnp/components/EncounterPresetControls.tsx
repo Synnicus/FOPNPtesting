@@ -55,7 +55,7 @@ async function readSelectedJson(): Promise<string | null> {
   return new ExpoFile(asset.uri).text();
 }
 
-export default function EncounterPresetControls({ compact = false }: { compact?: boolean }) {
+export default function EncounterPresetControls({ compact = false, embedded = false }: { compact?: boolean; embedded?: boolean }) {
   const colors = useColors();
   const app = useApp();
   const multiplayer = useOptionalMultiplayer();
@@ -87,7 +87,7 @@ export default function EncounterPresetControls({ compact = false }: { compact?:
     if (name === null) return;
     try {
       app.saveEncounterPreset(name);
-      await dialog.alert('Encounter preset saved', `${name.trim()} is now available in the campaign Maps list.`);
+      await dialog.alert('Encounter preset saved', `${name.trim()} is now available in the campaign Encounters list.`);
     } catch (error) {
       await dialog.alert('Could not save encounter', error instanceof Error ? error.message : 'The encounter preset could not be saved.');
     }
@@ -153,7 +153,7 @@ export default function EncounterPresetControls({ compact = false }: { compact?:
       if (!mode) return;
       app.loadEncounterPreset(parsed.preset, mode);
       app.storeEncounterPreset({ ...parsed.preset, id: uniqueId(), savedAt: Date.now() });
-      await dialog.alert('Encounter imported', `${parsed.preset.name} was loaded and saved to the campaign Maps list.`);
+      await dialog.alert('Encounter imported', `${parsed.preset.name} was loaded and saved to the campaign Encounters list.`);
     } catch (error) {
       await dialog.alert('Import failed', error instanceof Error ? error.message : 'The encounter JSON could not be imported.');
     } finally {
@@ -170,7 +170,7 @@ export default function EncounterPresetControls({ compact = false }: { compact?:
 
   return (
     <View testID="encounter-preset-controls" style={{ gap: 8 }}>
-      <View style={{
+      {!embedded ? <View style={{
         padding: compact ? 8 : 12,
         gap: 7,
         borderWidth: 1,
@@ -179,7 +179,7 @@ export default function EncounterPresetControls({ compact = false }: { compact?:
         backgroundColor: colors.card,
       }}>
         <Text style={{ color: colors.primary, fontFamily: 'Inter_700Bold', fontSize: 11, letterSpacing: 1 }}>
-          ENCOUNTER PRESETS
+          ENCOUNTERS
         </Text>
         <Text style={{ color: colors.mutedForeground, fontSize: 10, lineHeight: 15 }}>
           Save a portable battlefield with its terrain, grid, obstacles, vehicles, characters, equipment, and initiative.
@@ -215,7 +215,39 @@ export default function EncounterPresetControls({ compact = false }: { compact?:
             Only the GM host can change the campaign’s encounter presets.
           </Text>
         ) : null}
-      </View>
+      </View> : (
+        <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: 6 }}>
+          <TouchableOpacity
+            testID="encounter-preset-save-current"
+            accessibilityRole="button"
+            accessibilityLabel="Save current encounter preset"
+            disabled={busy || isReadOnly}
+            onPress={() => void saveCurrent()}
+            style={actionStyle}
+          >
+            <Feather name="save" size={13} color={colors.primary} />
+            <Text style={{ color: colors.primary, fontFamily: 'Inter_700Bold', fontSize: 9 }}>SAVE ENCOUNTER</Text>
+          </TouchableOpacity>
+          <TouchableOpacity
+            testID="encounter-preset-import-json"
+            accessibilityRole="button"
+            accessibilityLabel="Import encounter JSON"
+            disabled={busy || isReadOnly}
+            onPress={() => void importPreset()}
+            style={actionStyle}
+          >
+            <Feather name="upload" size={13} color={colors.primary} />
+            <Text style={{ color: colors.primary, fontFamily: 'Inter_700Bold', fontSize: 9 }}>
+              {busy ? 'IMPORTING…' : 'IMPORT JSON'}
+            </Text>
+          </TouchableOpacity>
+          {isReadOnly ? (
+            <Text style={{ color: colors.mutedForeground, fontSize: 9, alignSelf: 'center' }}>
+              Only the GM host can change the campaign’s encounter presets.
+            </Text>
+          ) : null}
+        </View>
+      )}
       {presets.map(preset => (
         <View
           key={preset.id}

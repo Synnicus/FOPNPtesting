@@ -1,7 +1,8 @@
 import { pipBoyDialog } from '@/data/pipBoyDialogService';
 import React, { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState } from 'react';
 import { buildReplica, isReplicaData, type PlayerStatePatch } from '@/data/replicaState';
-import { chunkReplicaData, isReplicaTransferChunk, MAX_REPLICA_TRANSFER_CHARS, ReplicaTransferAssembler, replicaJsonUtf8Size } from '@/data/replicaTransfer';
+import { chunkReplicaData, isReplicaTransferChunk, MAX_REPLICA_TRANSFER_BYTES, ReplicaTransferAssembler, replicaJsonUtf8Size } from '@/data/replicaTransfer';
+import { jsonUtf8ByteLength, MAX_MULTIPLAYER_PACKET_BYTES } from '@/data/utf8Chunks';
 import {
   applyReplicaDelta,
   computeReplicaDelta,
@@ -63,6 +64,7 @@ import {
 } from '@/data/discordSession';
 import { selectRelayUrls } from '@/data/multiplayerRelays';
 import { makeChunkedState, type ChunkedRoom } from '@/context/chunkedState';
+import { WireChunkAssembler, isWireChunk, splitIntoWireChunks, type WireChunk } from '@/data/wireChunks';
 import { attachBoardSync, type BoardSyncController } from '@/context/boardSyncTransport';
 import {
   buildCharacterArtworkSnapshot, hydrateBoardView, isCharacterArtworkSnapshot, mergeCharacterArtworkSnapshot,
@@ -75,6 +77,7 @@ import {
   setPlayerPermissions,
 } from '@/data/playerPermissions';
 import { getFo3Library } from '@/data/fo3/library';
+import { optionalApiDomain } from '@/data/optionalApi';
 import { searchRecords, type Fo3Record, type Fo3RecordType } from '@/data/fo3/esm';
 import { FO3_RACE_KEYS, listIdleAnimations, resolveFo3Subject } from '@/data/fo3/mapping';
 import { makePoisonedEffect } from '@/data/poisonEffects';
@@ -444,6 +447,8 @@ export function MultiplayerProvider({ children }: { children: React.ReactNode })
   const [combatFxEvents, setCombatFxEvents] = useState<CombatFxEvent[]>([]);
   const endTurnActionRef = useRef<import('trystero').MessageAction<{ id: string }> | null>(null);
   const playerPatchActionRef = useRef<import('trystero').MessageAction<PlayerStatePatch> | null>(null);
+  const playerPatchChunkActionRef = useRef<import('trystero').MessageAction<WireChunk> | null>(null);
+  const playerPatchTransferSequenceRef = useRef(0);
   const snapshotStateRef = useRef<import('@/context/chunkedState').ChunkedState<SessionSnapshot | null> | null>(null);
   const sheetActionRef = useRef<import('trystero').MessageAction<{ character: AssignedCharacterSheet | null }> | null>(null);
   const requestActionRef = useRef<import('trystero').MessageAction<PlayerDMMessageIntent> | null>(null);
@@ -538,7 +543,7 @@ export function MultiplayerProvider({ children }: { children: React.ReactNode })
         // Speaking events require an authenticated session with the voice-read scope.
         let authenticated = false;
         try {
-          const apiDomain = process.env.EXPO_PUBLIC_DOMAIN?.trim();
+          const apiDomain = optionalApiDomain();
           if (!apiDomain) throw new Error('no API domain configured');
           const { code } = await sdk.commands.authorize({
             client_id: DISCORD_CLIENT_ID,
@@ -696,6 +701,7 @@ export function MultiplayerProvider({ children }: { children: React.ReactNode })
     snapshotStateRef.current = null;
     radioSyncStateRef.current = null;
     playerPatchActionRef.current = null;
+    playerPatchChunkActionRef.current = null;
     aimActionRef.current = null;
     aimLastRef.current.clear();
     setRelayedAims({});
@@ -870,8 +876,10 @@ export function MultiplayerProvider({ children }: { children: React.ReactNode })
       const replicaStatusAction = room.makeAction<PlayerCampaignCopyStatusIntent>('replica-status');
       const replicaDeltaAction = room.makeAction<ReplicaDelta>('replica-delta', { roles: 'admin' });
       const replicaChunkAction = room.makeAction<import('@/data/replicaTransfer').ReplicaTransferChunk>('replica-transfer', { roles: 'admin' });
+      const replicaDeltaChunkAction = room.makeAction<import('@/data/replicaTransfer').ReplicaTransferChunk>('replica-delta-transfer', { roles: 'admin' });
       const replicaTransferErrorAction = room.makeAction<{ message: string }>('replica-transfer-error', { roles: 'admin' });
       const playerPatchAction = room.makeAction<PlayerStatePatch>('player-state-patch');
+      const playerPatchChunkAction = room.makeAction<WireChunk>('player-state-patch-chunk');
       const endTurnAction = room.makeAction<{ id: string }>('player-end-turn');
       endTurnActionRef.current = endTurnAction;
       const aimAction = room.makeAction<AimLine>('aim-line');
@@ -930,6 +938,7 @@ export function MultiplayerProvider({ children }: { children: React.ReactNode })
       snapshotStateRef.current = snapshotState;
       replicaDeltaActionRef.current = replicaDeltaAction;
       playerPatchActionRef.current = playerPatchAction;
+      playerPatchChunkActionRef.current = playerPatchChunkAction;
       sheetActionRef.current = sheetAction;
       requestActionRef.current = requestAction;
       responseActionRef.current = responseAction;
@@ -993,6 +1002,16 @@ export function MultiplayerProvider({ children }: { children: React.ReactNode })
         const activeTransfers = new Set<string>();
         const lastTransferByPeer = new Map<string, number>();
         let transferSequence = 0;
+        const sendReplicaDelta = async (delta: ReplicaDelta, peerId: string) => {
+          if (replicaJsonUtf8Size(delta) <= MAX_MULTIPLAYER_PACKET_BYTES) {
+            await replicaDeltaAction.send(delta, { target: peerId }).catch(() => {});
+            return;
+          }
+          const chunks = chunkReplicaData(`delta-${delta.revision}-${++transferSequence}`, JSON.stringify(delta));
+          for (const chunk of chunks) {
+            await replicaDeltaChunkAction.send(chunk, { target: peerId }).catch(() => {});
+          }
+        };
         unsubsRef.current.push(replicaRequestAction.onMessage(async (request, ctx) => {
           if (!isHostRef.current || ctx.roles.includes('admin') || request?.request !== true
             || !latestAppRef.current.loaded || activeTransfers.has(ctx.peerId)) return;
@@ -1012,13 +1031,13 @@ export function MultiplayerProvider({ children }: { children: React.ReactNode })
                 hostReplicaRevisionRef.current = delta.revision;
                 for (const [peerId, peer] of Object.entries(room.getPeers())) {
                   if (peerId !== ctx.peerId && !peer.roles.includes('admin')) {
-                    replicaDeltaAction.send(delta, { target: peerId }).catch(() => {});
+                    void sendReplicaDelta(delta, peerId).catch(() => {});
                   }
                 }
               }
             }
             const envelope: ReplicaEnvelope = { revision: hostReplicaRevisionRef.current, data: replica };
-            if (replicaJsonUtf8Size(envelope) > MAX_REPLICA_TRANSFER_CHARS) {
+            if (replicaJsonUtf8Size(envelope) > MAX_REPLICA_TRANSFER_BYTES) {
               replicaTransferErrorAction.send({
                 message: 'Campaign copy exceeds the 16 MB transfer limit.',
               }, { target: ctx.peerId }).catch(() => {});
@@ -1038,6 +1057,7 @@ export function MultiplayerProvider({ children }: { children: React.ReactNode })
         }));
       } else {
         const assembler = new ReplicaTransferAssembler();
+        const deltaAssembler = new ReplicaTransferAssembler();
         const requestCampaignCopy = (force = false) => {
           if (isHostRef.current || (replicaEnvelopeRef.current && !force) || (replicaRetrySuspendedRef.current && !force)) return;
           replicaRequestAction.send({ request: true }).catch(() => {});
@@ -1069,15 +1089,15 @@ export function MultiplayerProvider({ children }: { children: React.ReactNode })
             assembler.clear();
           }
         }));
-        unsubsRef.current.push(replicaDeltaAction.onMessage((delta, ctx) => {
-          if (!ctx.roles.includes('admin')) return;
+        const applyIncomingReplicaDelta = (delta: unknown) => {
+          if (!delta || typeof delta !== 'object' || Array.isArray(delta)) return;
           const current = replicaEnvelopeRef.current;
           if (!current) {
             replicaStatusAction.send({ status: 'desynced' }).catch(() => {});
             requestCampaignCopy(true);
             return;
           }
-          const applied = applyReplicaDelta(current, delta);
+          const applied = applyReplicaDelta(current, delta as ReplicaDelta);
           if (!applied.ok) {
             if (applied.reason === 'stale') return;
             replicaStatusAction.send({ status: 'desynced', revision: current.revision }).catch(() => {});
@@ -1088,6 +1108,21 @@ export function MultiplayerProvider({ children }: { children: React.ReactNode })
           replicaDataRef.current = applied.envelope.data;
           setReplicaData(applied.envelope.data);
           replicaStatusAction.send({ status: 'received', revision: applied.envelope.revision }).catch(() => {});
+        };
+        unsubsRef.current.push(replicaDeltaAction.onMessage((delta, ctx) => {
+          if (!ctx.roles.includes('admin')) return;
+          applyIncomingReplicaDelta(delta);
+        }));
+        unsubsRef.current.push(replicaDeltaChunkAction.onMessage((chunk, ctx) => {
+          if (!ctx.roles.includes('admin') || !isReplicaTransferChunk(chunk)) return;
+          const result = deltaAssembler.accept(chunk);
+          if (result.status !== 'complete') return;
+          try {
+            applyIncomingReplicaDelta(JSON.parse(result.data));
+          } catch {
+            replicaStatusAction.send({ status: 'desynced' }).catch(() => {});
+            requestCampaignCopy(true);
+          }
         }));
         unsubsRef.current.push(replicaTransferErrorAction.onMessage((message, ctx) => {
           if (ctx.roles.includes('admin') && typeof message?.message === 'string' && message.message.length <= 160) {
@@ -1108,6 +1143,7 @@ export function MultiplayerProvider({ children }: { children: React.ReactNode })
         unsubsRef.current.push(() => {
           clearInterval(retryCampaignCopy);
           assembler.clear();
+          deltaAssembler.clear();
         });
       }
       unsubsRef.current.push(endTurnAction.onMessage((_message, ctx) => {
@@ -1130,15 +1166,49 @@ export function MultiplayerProvider({ children }: { children: React.ReactNode })
         current.nextTurn();
         setReplicaNonce(value => value + 1);
       }));
-      unsubsRef.current.push(playerPatchAction.onMessage((patch, ctx) => {
-        if (!isHostRef.current || ctx.roles.includes('admin') || !patch || typeof patch.id !== 'string') return;
-        const peer = room.getPeers()[ctx.peerId];
+      const patchAssemblers = new Map<string, WireChunkAssembler>();
+      const receivePlayerPatch = (patch: unknown, peerId: string, roles: string[]) => {
+        if (!isHostRef.current || roles.includes('admin') || !patch || typeof patch !== 'object'
+          || Array.isArray(patch) || jsonUtf8ByteLength(patch) > MAX_REPLICA_TRANSFER_BYTES
+          || typeof (patch as Partial<PlayerStatePatch>).id !== 'string') return;
+        const peer = room.getPeers()[peerId];
         const selfId = peer?.userId ? assignmentsRef.current[peer.userId] ?? null : null;
-        const error = latestAppRef.current.applyPlayerPatch(patch, selfId, restrictPlayersRef.current);
+        const error = latestAppRef.current.applyPlayerPatch(patch as PlayerStatePatch, selfId, restrictPlayersRef.current);
         if (error) setError(error);
         // Always resync so a rejected change snaps back on the player's screen.
         setReplicaNonce(value => value + 1);
+      };
+      unsubsRef.current.push(playerPatchAction.onMessage((patch, ctx) => {
+        if (jsonUtf8ByteLength(patch) > MAX_MULTIPLAYER_PACKET_BYTES) return;
+        receivePlayerPatch(patch, ctx.peerId, ctx.roles);
       }));
+      unsubsRef.current.push(playerPatchChunkAction.onMessage((chunk, ctx) => {
+        if (!isHostRef.current || ctx.roles.includes('admin') || !isWireChunk(chunk)) return;
+        let assembler = patchAssemblers.get(ctx.peerId);
+        if (!assembler) {
+          if (patchAssemblers.size >= 64) {
+            const oldestPeer = patchAssemblers.keys().next().value;
+            if (oldestPeer) {
+              patchAssemblers.get(oldestPeer)?.clear();
+              patchAssemblers.delete(oldestPeer);
+            }
+          }
+          assembler = new WireChunkAssembler(8);
+          patchAssemblers.set(ctx.peerId, assembler);
+        }
+        const result = assembler.accept(chunk);
+        if (result.status === 'rejected') return;
+        if (result.status !== 'complete') return;
+        try {
+          receivePlayerPatch(JSON.parse(result.data), ctx.peerId, ctx.roles);
+        } catch {
+          // Invalid or incomplete player patches are ignored and resynced by the next host update.
+        }
+      }));
+      unsubsRef.current.push(() => {
+        patchAssemblers.forEach(assembler => assembler.clear());
+        patchAssemblers.clear();
+      });
       unsubsRef.current.push(snapshotState.onChange((next, ctx) => {
         if (next && isSessionSnapshot(next) && ctx.roles.includes('admin')) setSnapshot(next);
       }, { replay: true }));
@@ -2461,7 +2531,29 @@ export function MultiplayerProvider({ children }: { children: React.ReactNode })
       publishReplica({ type: 'exit' });
       return undefined;
     }
-    setReplicaUploader(patch => { playerPatchActionRef.current?.send(patch).catch(() => {}); });
+    setReplicaUploader(patch => {
+      const directAction = playerPatchActionRef.current;
+      if (!directAction) return;
+      if (jsonUtf8ByteLength(patch) <= MAX_MULTIPLAYER_PACKET_BYTES) {
+        directAction.send(patch).catch(() => {});
+        return;
+      }
+      const chunkAction = playerPatchChunkActionRef.current;
+      if (!chunkAction) return;
+      const patchKey = patch.id.replace(/[^a-zA-Z0-9_-]/g, '').slice(0, 40) || 'state';
+      const transferId = `patch-${patchKey}-${(++playerPatchTransferSequenceRef.current).toString(36)}`;
+      let chunks: WireChunk[];
+      try {
+        const serialized = JSON.stringify(patch);
+        if (jsonUtf8ByteLength(serialized) > MAX_REPLICA_TRANSFER_BYTES) return;
+        chunks = splitIntoWireChunks(transferId, serialized);
+      } catch {
+        return;
+      }
+      void (async () => {
+        for (const chunk of chunks) await chunkAction.send(chunk).catch(() => {});
+      })();
+    });
     setReplicaEndTurn(() => {
       // Let any pending state patch reach the host first.
       setTimeout(() => { endTurnActionRef.current?.send({ id: String(Date.now()) }).catch(() => {}); }, 200);

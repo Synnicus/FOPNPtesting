@@ -904,6 +904,19 @@ export interface VehicleWeaponSlot {
   quantity: number;
 }
 
+/** Local-only vehicle mesh recipe; the game files stay on the player's device. */
+export interface Fo3VehicleModel {
+  /** Static/object record that supplies the model, when selected from a plugin. */
+  formId?: number;
+  /** Normalized path inside the locally loaded FO3/FNV archives. */
+  meshPath: string;
+  displayName: string;
+  /** Multiplier applied after fitting the mesh to the vehicle footprint. */
+  scale: number;
+  /** Local yaw correction in degrees, applied before the token's facing. */
+  rotationOffset: number;
+}
+
 export type PortraitFitMode = 'cover' | 'contain';
 
 export interface PortraitOffset {
@@ -932,6 +945,8 @@ export interface VehicleProfile {
   builtInCatalogId?: string;
   /** Optional combat-audio override; unset vehicles use their category's default profile. */
   combatSoundProfileId?: VehicleCombatSoundProfileId;
+  /** Optional local FO3/FNV vehicle prop; never embeds or uploads game files. */
+  fo3VehicleModel?: Fo3VehicleModel;
   description: string;
   isCustom?: boolean;
   portrait?: string;

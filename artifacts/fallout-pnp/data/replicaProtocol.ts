@@ -25,6 +25,7 @@ const ID_COLLECTIONS = new Set([
   'campaignStatuses',
   'lootTables',
   'encounterTables',
+  'encounterPresets',
   'campaignMaps',
 ]);
 

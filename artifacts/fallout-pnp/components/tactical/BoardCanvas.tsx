@@ -21,9 +21,10 @@ import {
 } from '@/data/combatShotVisuals';
 import { sampleCombatFloatingText, type CombatFloatingText } from '@/data/combatFx';
 import { useStaticArtworkUri } from '@/components/useStaticArtworkUri';
+import { buildingMaterialUri } from '@/data/buildingMaterials';
 import type { Character } from '@/context/types';
 import {
-  DEFAULT_TACTICAL_GRID_LINE_WIDTH, boardPlaneDimensions, cellPoint, footprint, obstacleArtworkBounds,
+  DEFAULT_TACTICAL_GRID_LINE_WIDTH, boardPlaneDimensions, boardPositionFromWorld, cellPoint, footprint, obstacleArtworkBounds,
   obstacleImageDataUri, obstacleLibraryItemFor, obstacleOccupiedCells, obstacleWallEdgeSegment, pointCell,
   type BoardBurstCone, type BoardCell, type BoardPath, type BoardToken, type BuildingWallSide,
   type ObstacleLibrary, type TacticalBoard,
@@ -59,7 +60,10 @@ interface Props {
   activeId: string | null;
   movementRangeCells?: BoardCell[];
   pathCells?: BoardCell[] | null;
+  movementPoints?: BoardCell[] | null;
   pathColor?: string;
+  freeMovementEnabled?: boolean;
+  freeMovementActive?: boolean;
   sightlineCells?: BoardCell[] | null;
   sightlineColor?: string;
   impact?: BoardCell | null;
@@ -82,9 +86,10 @@ interface Props {
   dragTokenId?: string | null;
   cameraControlsEnabled: boolean;
   centerRef: React.MutableRefObject<BoardCell>;
-  onTap: (cell: BoardCell, hit: BoardHit | null, point?: { x: number; y: number }) => void;
-  onDrop: (characterId: string, cell: BoardCell) => void;
-  onHover?: (cell: BoardCell | null, hit: BoardHit | null) => void;
+  onTap: (cell: BoardCell, hit: BoardHit | null, point?: { x: number; y: number }, position?: BoardCell) => void;
+  onDrop: (characterId: string, cell: BoardCell, position?: BoardCell) => void;
+  onHover?: (cell: BoardCell | null, hit: BoardHit | null, position?: BoardCell) => void;
+  onFreeMoveStart?: (characterId: string) => void;
 }
 
 const hexPoints = (cx: number, cy: number, r = HEX_R) =>
@@ -197,7 +202,7 @@ const BoardCanvas = forwardRef<BoardCanvasHandle, Props>(function BoardCanvas(pr
     if (focusTransitionRaf.current !== null) cancelAnimationFrame(focusTransitionRaf.current);
     focusTransitionRaf.current = null;
   };
-  const g = useRef({ sx: 0, sy: 0, start: view, moved: false, hit: null as BoardHit | null, pinch: null as null | { d: number; z: number } }).current;
+  const g = useRef({ sx: 0, sy: 0, start: view, moved: false, freeMoveStarted: false, hit: null as BoardHit | null, pinch: null as null | { d: number; z: number } }).current;
 
   useEffect(() => {
     const subscription = AppState.addEventListener('change', state => {
@@ -282,6 +287,16 @@ const BoardCanvas = forwardRef<BoardCanvasHandle, Props>(function BoardCanvas(pr
     const v = viewRef.current;
     return pointCell((px - v.x) / v.z, (py - v.y) / v.z, propsRef.current.board.grid, CELL);
   };
+  const toFreePosition = (px: number, py: number) => {
+    const v = viewRef.current;
+    const b = propsRef.current.board;
+    return boardPositionFromWorld(
+      (px - v.x) / v.z / CELL * b.metersPerCell,
+      (py - v.y) / v.z / CELL * b.metersPerCell,
+      b.grid,
+      b.metersPerCell,
+    );
+  };
   const hitAt = (cell: BoardCell, px: number, py: number): BoardHit | null => {
     const b = propsRef.current.board;
     const vis = visibleTokens(b, propsRef.current.characters);
@@ -355,7 +370,7 @@ const BoardCanvas = forwardRef<BoardCanvasHandle, Props>(function BoardCanvas(pr
     onPanResponderTerminationRequest: () => false,
     onPanResponderGrant: e => {
       cancelFocusTransition();
-      g.sx = e.nativeEvent.locationX; g.sy = e.nativeEvent.locationY; g.start = viewRef.current; g.moved = false; g.pinch = null;
+      g.sx = e.nativeEvent.locationX; g.sy = e.nativeEvent.locationY; g.start = viewRef.current; g.moved = false; g.freeMoveStarted = false; g.pinch = null;
       g.hit = hitAt(toCell(g.sx, g.sy), g.sx, g.sy);
     },
     onPanResponderMove: (e, gs) => {
@@ -373,7 +388,18 @@ const BoardCanvas = forwardRef<BoardCanvasHandle, Props>(function BoardCanvas(pr
       if (!g.moved || g.pinch) return;
       if (g.hit?.kind === 'token' && propsRef.current.dragEnabled
         && (propsRef.current.dragTokenId == null || propsRef.current.dragTokenId === g.hit.id)) {
-        setDrag({ kind: 'token', id: g.hit.id, cell: toCell(g.sx + gs.dx, g.sy + gs.dy) });
+        if (propsRef.current.freeMovementEnabled && !g.freeMoveStarted) {
+          g.freeMoveStarted = true;
+          propsRef.current.onFreeMoveStart?.(g.hit.id);
+        }
+        const position = propsRef.current.freeMovementEnabled
+          ? toFreePosition(g.sx + gs.dx, g.sy + gs.dy)
+          : toCell(g.sx + gs.dx, g.sy + gs.dy);
+        setDrag({ kind: 'token', id: g.hit.id, cell: position });
+        if (propsRef.current.freeMovementEnabled) {
+          const hoverCell = toCell(g.sx + gs.dx, g.sy + gs.dy);
+          propsRef.current.onHover?.(hoverCell, hitAt(hoverCell, g.sx + gs.dx, g.sy + gs.dy), position);
+        }
       } else if (propsRef.current.cameraControlsEnabled) {
         setView({ ...g.start, x: g.start.x + gs.dx, y: g.start.y + gs.dy });
       }
@@ -382,18 +408,31 @@ const BoardCanvas = forwardRef<BoardCanvasHandle, Props>(function BoardCanvas(pr
       const p = propsRef.current;
       if (!g.moved) {
         const view = viewRef.current;
-        p.onTap(toCell(g.sx, g.sy), g.hit, {
-          x: (g.sx - view.x) / view.z / CELL,
-          y: (g.sy - view.y) / view.z / CELL,
-        });
+        if (p.freeMovementActive) {
+          const position = toFreePosition(g.sx, g.sy);
+          p.onTap(position, g.hit, {
+            x: (g.sx - view.x) / view.z / CELL,
+            y: (g.sy - view.y) / view.z / CELL,
+          }, position);
+        } else {
+          p.onTap(toCell(g.sx, g.sy), g.hit, {
+            x: (g.sx - view.x) / view.z / CELL,
+            y: (g.sy - view.y) / view.z / CELL,
+          });
+        }
       }
       else if (g.hit?.kind === 'token' && p.dragEnabled
         && (p.dragTokenId == null || p.dragTokenId === g.hit.id) && !g.pinch) {
-        p.onDrop(g.hit.id, toCell(g.sx + gs.dx, g.sy + gs.dy));
+        if (p.freeMovementEnabled) {
+          const position = toFreePosition(g.sx + gs.dx, g.sy + gs.dy);
+          p.onDrop(g.hit.id, position, position);
+        } else {
+          p.onDrop(g.hit.id, toCell(g.sx + gs.dx, g.sy + gs.dy));
+        }
       }
-      g.moved = false; g.pinch = null; setDrag(null);
+      g.moved = false; g.freeMoveStarted = false; g.pinch = null; setDrag(null);
     },
-    onPanResponderTerminate: () => { g.moved = false; g.pinch = null; setDrag(null); },
+    onPanResponderTerminate: () => { g.moved = false; g.freeMoveStarted = false; g.pinch = null; setDrag(null); },
   })).current;
 
   // Smooth token moves: eased interpolation of a display offset; skipped under reduced motion.
@@ -1022,7 +1061,8 @@ const BoardCanvas = forwardRef<BoardCanvasHandle, Props>(function BoardCanvas(pr
       const py = e.nativeEvent.locationY ?? e.nativeEvent.offsetY;
       if (px === undefined || py === undefined) return;
       const cell = toCell(px, py);
-      propsRef.current.onHover(cell, hitAt(cell, px, py));
+      const position = propsRef.current.freeMovementActive ? toFreePosition(px, py) : cell;
+      propsRef.current.onHover(cell, hitAt(cell, px, py), position);
     },
   } : {};
 
@@ -1139,8 +1179,71 @@ const BoardCanvas = forwardRef<BoardCanvasHandle, Props>(function BoardCanvas(pr
               const depth = o.length * CELL;
               const wallThickness = Math.max(3, CELL * 0.12);
               const bounds = { left: -width / 2, top: -depth / 2 };
-              const roofUri = building?.roofTextureDataUri ?? item?.imageDataUri;
+              const gridMaterialUri = (materialId: string | undefined) => {
+                const material = building?.gridLayout?.materials.find(entry => entry.id === materialId);
+                return material?.textureDataUri ?? buildingMaterialUri(material?.builtinId);
+              };
+              const roofUri = building?.roofTextureDataUri
+                ?? gridMaterialUri(building?.roofMaterialId) ?? item?.imageDataUri;
               const selected = props.selectedObstacleId === o.id;
+              if (building?.gridLayout) {
+                const layout = building.gridLayout;
+                const cellWidth = width / layout.width;
+                const cellDepth = depth / layout.depth;
+                const wallPath = (wall: typeof layout.walls[number]) => {
+                  const x = bounds.left + wall.x * cellWidth;
+                  const y = bounds.top + wall.z * cellDepth;
+                  const edge = wall.side === 'north'
+                    ? `M${x} ${y}h${cellWidth}`
+                    : wall.side === 'south'
+                      ? `M${x} ${y + cellDepth}h${cellWidth}`
+                      : wall.side === 'west'
+                        ? `M${x} ${y}v${cellDepth}`
+                        : `M${x + cellWidth} ${y}v${cellDepth}`;
+                  return edge;
+                };
+                return (
+                  <G key={o.id} transform={`translate(${p.x} ${p.y}) rotate(${o.facing})`} testID={`obstacle-building-${o.id}`}>
+                    {layout.floors.filter(floor => floor.level === 0).map(floor => {
+                      const uri = gridMaterialUri(floor.materialId);
+                      const x = bounds.left + floor.x * cellWidth;
+                      const y = bounds.top + floor.z * cellDepth;
+                      return uri
+                        ? <RecoverableSvgImage key={`floor-${floor.x}-${floor.z}`} reloadKey={assetReloadKey}
+                          href={uri} x={x} y={y} width={cellWidth} height={cellDepth}
+                          preserveAspectRatio="xMidYMid slice" />
+                        : <Rect key={`floor-${floor.x}-${floor.z}`} x={x} y={y} width={cellWidth}
+                          height={cellDepth} fill={c.background} />;
+                    })}
+                    {!board.roofsHidden && building.roofStyle !== 'none'
+                      ? roofUri
+                        ? <RecoverableSvgImage reloadKey={assetReloadKey} href={roofUri}
+                          x={bounds.left} y={bounds.top} width={width} height={depth}
+                          preserveAspectRatio="xMidYMid slice" />
+                        : <Rect x={bounds.left} y={bounds.top} width={width} height={depth}
+                          fill={c.muted} opacity={0.85} />
+                      : null}
+                    {layout.walls.map((wall, index) => (
+                      <Path key={`layout-wall-${index}`} d={wallPath(wall)}
+                        stroke={wall.kind === 'window' ? '#8dc8bc' : wall.kind === 'door' ? c.primary : c.foreground}
+                        strokeWidth={wall.kind === 'railing' ? 2 : wall.kind === 'window' ? 3 : 4}
+                        strokeDasharray={wall.level > 0 ? '4 3' : undefined}
+                        opacity={wall.level > 0 ? 0.65 : 0.95} fill="none" />
+                    ))}
+                    {layout.parts.map(part => (
+                      <SvgText key={part.id}
+                        x={bounds.left + (part.x + 0.5) * cellWidth}
+                        y={bounds.top + (part.z + 0.5) * cellDepth}
+                        fill={c.primary} fontSize={Math.min(cellWidth, cellDepth) * 0.55}
+                        fontWeight="bold" textAnchor="middle" alignmentBaseline="central">
+                        {part.kind === 'stairs' ? '↗' : part.kind === 'bridge' ? 'B' : part.kind === 'overhang' ? 'O' : 'R'}
+                      </SvgText>
+                    ))}
+                    <Path d={`M${bounds.left} ${bounds.top}h${width}v${depth}h${-width}z`}
+                      stroke={selected ? c.primary : c.border} strokeWidth={selected ? 2 : 1} fill="none" />
+                  </G>
+                );
+              }
               const wallPiece = (side: BuildingWallSide, x: number, y: number, w: number, h: number, key: string) => {
                 const uri = building?.walls[side].textureDataUri ?? item?.imageDataUri;
                 return uri
@@ -1242,6 +1345,23 @@ const BoardCanvas = forwardRef<BoardCanvasHandle, Props>(function BoardCanvas(pr
             />
           ) : null}
           {(props.pathCells ?? []).map((cl, i) => shape(cl, props.pathColor ?? c.primary, props.pathColor ?? c.primary, `pp${i}`, 0.38))}
+          {props.movementPoints && props.movementPoints.length > 1 ? (() => {
+            const points = props.movementPoints!.map(point => cellPoint(point, board.grid, CELL));
+            return (
+              <G testID="tactical-free-movement-ribbon" pointerEvents="none">
+                <Path
+                  d={points.map((point, index) => `${index ? 'L' : 'M'}${point.x} ${point.y}`).join('')}
+                  stroke={props.pathColor ?? c.primary}
+                  strokeWidth={4 / Math.max(0.6, view.z)}
+                  strokeDasharray="6 4"
+                  strokeLinecap="round"
+                  fill="none"
+                />
+                <Circle cx={points[points.length - 1].x} cy={points[points.length - 1].y}
+                  r={5 / Math.max(0.6, view.z)} fill={props.pathColor ?? c.primary} />
+              </G>
+            );
+          })() : null}
           {visibleTokens(board, props.characters).map(renderToken)}
           {(props.shotAnimations ?? []).map(shot => {
             const sample = sampleShotAnimation(shot, frameNow);

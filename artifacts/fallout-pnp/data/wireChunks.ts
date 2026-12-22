@@ -1,4 +1,7 @@
 import { assetIdFor } from './multiplayerSync.ts';
+import {
+  jsonUtf8ByteLength, splitJsonStringToPackets, utf8ByteLength,
+} from './utf8Chunks.ts';
 
 /**
  * Transport-free helpers that keep every Trystero message below its 16,384-byte ceiling:
@@ -21,48 +24,18 @@ export interface WireChunk {
 }
 
 export function utf8Bytes(text: string): number {
-  let bytes = 0;
-  for (let index = 0; index < text.length; index += 1) {
-    const code = text.charCodeAt(index);
-    if (code <= 0x7f) bytes += 1;
-    else if (code <= 0x7ff) bytes += 2;
-    else if (code >= 0xd800 && code <= 0xdbff && index + 1 < text.length
-      && text.charCodeAt(index + 1) >= 0xdc00 && text.charCodeAt(index + 1) <= 0xdfff) {
-      bytes += 4;
-      index += 1;
-    } else bytes += 3;
-  }
-  return bytes;
+  return utf8ByteLength(text);
 }
 
 export function wireChunkBytes(chunk: WireChunk): number {
-  return utf8Bytes(JSON.stringify(chunk));
+  return jsonUtf8ByteLength(chunk);
 }
 
 /** Splits `data` so every serialized envelope is at most WIRE_CHUNK_BYTES bytes. */
 export function splitIntoWireChunks(transferId: string, data: string): WireChunk[] {
   if (!transferId || transferId.length > 64) throw new Error('Invalid transfer ID.');
   if (data.length > MAX_WIRE_TRANSFER_CHARS) throw new Error('The payload exceeds the multiplayer transfer limit.');
-  const slices: string[] = [];
-  let offset = 0;
-  while (offset < data.length || slices.length === 0) {
-    let size = Math.min(data.length - offset, 11_000);
-    // Shrink until the whole JSON envelope (escapes and multi-byte characters included) fits.
-    for (;;) {
-      let end = offset + size;
-      // Never split a surrogate pair.
-      if (end < data.length && data.charCodeAt(end - 1) >= 0xd800 && data.charCodeAt(end - 1) <= 0xdbff) end -= 1;
-      const piece = data.slice(offset, end);
-      if (wireChunkBytes({ t: transferId, i: 99999, n: 99999, d: piece }) <= WIRE_CHUNK_BYTES || piece.length <= 1) {
-        slices.push(piece);
-        offset = end;
-        break;
-      }
-      size = Math.max(1, Math.floor(size * 0.8));
-    }
-    if (offset >= data.length) break;
-  }
-  return slices.map((d, i) => ({ t: transferId, i, n: slices.length, d }));
+  return splitJsonStringToPackets(data, (i, n, d) => ({ t: transferId, i, n, d }), WIRE_CHUNK_BYTES);
 }
 
 export function isWireChunk(value: unknown): value is WireChunk {

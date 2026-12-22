@@ -18,7 +18,7 @@ export const REPLICA_KEYS = [
   'bestiaryPortraitSettings', 'vehicleCatalogPortraitSettings', 'customWeaponMods', 'customPerks',
   'deletedCustomPerks', 'customCombatVoiceProfiles', 'customCombatWeaponSoundProfiles',
   'customRaces', 'campaignRaceTags', 'campaignRuleTags', 'campaignChemTags', 'campaignStatuses',
-  'lootTables', 'encounterTables', 'campaignMaps', 'areaProfileRangeOverrides', 'hardcoreRadiationRules',
+  'lootTables', 'encounterTables', 'encounterPresets', 'campaignMaps', 'areaProfileRangeOverrides', 'hardcoreRadiationRules',
   'aimingSpendsAP', 'floatingCombatTextEnabled', 'visualTheme', 'missingExplosiveBlastZoneHouseRule',
   'automaticInventoryTrackingEnabled', 'ammoWeightEnabled', 'mutantGhoulRadiationRules',
   'ghoulRadiationHealingOption', 'vehicleCrashExitMode', 'fo3LocalAssetsEnabled', 'musicEnabled',

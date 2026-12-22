@@ -83,7 +83,8 @@ test('DM message history is scoped to the sender for player clients', () => {
 
 test('player intents validate moves, AP declarations, appearance recipes, and image references', () => {
   assert.equal(validatePlayerTokenMove({ id: 'move-1', characterId: 'pc-1', cell: { q: -4, r: 2 } }), true);
-  assert.equal(validatePlayerTokenMove({ id: 'move-2', characterId: 'pc-1', cell: { q: 1.5, r: 2 } }), false);
+  assert.equal(validatePlayerTokenMove({ id: 'move-2', characterId: 'pc-1', cell: { q: 1.5, r: 2 } }), true);
+  assert.equal(validatePlayerTokenMove({ id: 'move-3', characterId: 'pc-1', cell: { q: Number.NaN, r: 2 } }), false);
   assert.equal(validatePlayerCombatAction({
     id: 'action-1', characterId: 'pc-1', kind: 'attack', summary: 'Fire at raider', apCost: 2, targetCharacterId: 'npc-1',
   }), true);

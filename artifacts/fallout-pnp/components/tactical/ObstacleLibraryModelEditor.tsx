@@ -2,6 +2,7 @@ import React, { useMemo, useRef, useState } from 'react';
 import { Modal, ScrollView, useWindowDimensions, View } from 'react-native';
 import { LocalizedText as Text } from '@/components/LocalizedText';
 import { useColors } from '@/hooks/useColors';
+import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import {
   createTacticalBoard,
   DEFAULT_OBSTACLE_EXTRUSION_HEIGHT_METERS,
@@ -23,14 +24,17 @@ export default function ObstacleLibraryModelEditor({
   metersPerCell,
   onClose,
   onSave,
+  fullScreen = false,
 }: {
   item: ObstacleLibraryItem;
   grid: TacticalBoard['grid'];
   metersPerCell: number;
   onClose: () => void;
   onSave: (item: ObstacleLibraryItem) => string | undefined;
+  fullScreen?: boolean;
 }) {
   const colors = useColors();
+  const insets = useSafeAreaInsets();
   const { height } = useWindowDimensions();
   const [modelDataUri, setModelDataUri] = useState(item.modelDataUri);
   const [modelFormat, setModelFormat] = useState<'glb' | 'stl'>(item.modelFormat ?? 'stl');
@@ -113,21 +117,26 @@ export default function ObstacleLibraryModelEditor({
   };
 
   return (
-    <Modal visible transparent animationType="fade" onRequestClose={onClose}>
+    <Modal visible transparent={!fullScreen}
+      presentationStyle={fullScreen ? 'fullScreen' : 'overFullScreen'}
+      animationType={fullScreen ? 'slide' : 'fade'} onRequestClose={onClose}>
       <View style={{
         flex: 1,
-        alignItems: 'center',
-        justifyContent: 'center',
-        padding: 12,
-        backgroundColor: 'rgba(0,0,0,0.72)',
+        alignItems: fullScreen ? 'stretch' : 'center',
+        justifyContent: fullScreen ? 'flex-start' : 'center',
+        padding: fullScreen ? 0 : 12,
+        paddingTop: fullScreen ? insets.top : 12,
+        paddingBottom: fullScreen ? insets.bottom : 12,
+        backgroundColor: fullScreen ? colors.background : 'rgba(0,0,0,0.72)',
       }}>
         <View style={{
           width: '100%',
-          maxWidth: 580,
-          maxHeight: '95%',
-          borderWidth: 1,
+          maxWidth: fullScreen ? undefined : 580,
+          flex: fullScreen ? 1 : undefined,
+          maxHeight: fullScreen ? undefined : '95%',
+          borderWidth: fullScreen ? 0 : 1,
           borderColor: colors.border,
-          borderRadius: 12,
+          borderRadius: fullScreen ? 0 : 12,
           backgroundColor: colors.background,
           overflow: 'hidden',
         }}>
@@ -151,8 +160,8 @@ export default function ObstacleLibraryModelEditor({
               label="" onPress={onClose} />
           </View>
           <ScrollView
-            style={{ maxHeight: Math.min(height * 0.82, 760) }}
-            contentContainerStyle={{ padding: 12, gap: 10 }}
+            style={fullScreen ? { flex: 1 } : { maxHeight: Math.min(height * 0.82, 760) }}
+            contentContainerStyle={{ padding: 12, gap: 10, paddingBottom: fullScreen ? 24 : 12 }}
             keyboardShouldPersistTaps="handled"
           >
             <Section title="MODEL PREVIEW">

@@ -20,6 +20,7 @@ import ObstacleLibraryModelEditor from './ObstacleLibraryModelEditor';
 import BuildingLibraryItemEditor from './BuildingLibraryItemEditor';
 import Fo3ObjectBrowser from './Fo3ObjectBrowser';
 import { useFo3Assets } from '@/hooks/useFo3Assets';
+import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
 export const DEFAULT_OBSTACLE_PRESETS = [
   { id: 'preset-cracked-boulder', name: 'Cracked boulder', image: require('../../assets/images/obstacle-rock-boulder.png'), width: 2, length: 2, blocksMovement: false, blocksSight: true, providesCover: true, difficultTerrain: true },
@@ -106,8 +107,10 @@ export function ObstacleLibraryManager(props: {
   referencedItemIds: ReadonlySet<string>;
   updateLibrary: (update: (library: ObstacleLibrary) => ObstacleLibrary) => void;
   onClose: () => void;
+  fullScreen?: boolean;
 }) {
   const colors = useColors();
+  const insets = useSafeAreaInsets();
   const [message, setMessage] = useState('');
   const [editingItem, setEditingItem] = useState<ObstacleLibraryItem | null>(null);
   const [editingModelItem, setEditingModelItem] = useState<ObstacleLibraryItem | null>(null);
@@ -187,6 +190,7 @@ export function ObstacleLibraryManager(props: {
       const updatedItem = { ...baseItem, imageDataUri: result.uri, modelPreviewDataUri: undefined };
       const error = saveLibraryItem(updatedItem);
       if (error) setMessage(error);
+      else if (!item && !preset) setEditingItem(updatedItem);
     } catch (error) {
       setMessage(error instanceof Error ? error.message : 'Could not upload this obstacle image.');
     }
@@ -380,14 +384,36 @@ export function ObstacleLibraryManager(props: {
   return (
     <>
       <Modal visible={props.visible && !editingItem && !editingModelItem && !editingBuildingItem && !newObstaclePrompt}
-      transparent animationType="fade" onRequestClose={closeLibrary}>
-      <View style={{ flex: 1, justifyContent: 'center', alignItems: 'center', padding: 16, backgroundColor: 'rgba(0,0,0,0.72)' }}>
-        <View style={{ width: '100%', maxWidth: 520, maxHeight: '88%', borderWidth: 1, borderColor: colors.border, borderRadius: 14, backgroundColor: colors.card, overflow: 'hidden' }}>
+      transparent={!props.fullScreen} presentationStyle={props.fullScreen ? 'fullScreen' : 'overFullScreen'}
+      animationType={props.fullScreen ? 'slide' : 'fade'} onRequestClose={closeLibrary}>
+      <View style={{
+        flex: 1,
+        justifyContent: props.fullScreen ? 'flex-start' : 'center',
+        alignItems: props.fullScreen ? 'stretch' : 'center',
+        padding: props.fullScreen ? 0 : 16,
+        paddingTop: props.fullScreen ? insets.top : 16,
+        paddingBottom: props.fullScreen ? insets.bottom : 16,
+        backgroundColor: props.fullScreen ? colors.background : 'rgba(0,0,0,0.72)',
+      }}>
+        <View style={{
+          width: '100%',
+          maxWidth: props.fullScreen ? undefined : 520,
+          maxHeight: props.fullScreen ? undefined : '88%',
+          flex: props.fullScreen ? 1 : undefined,
+          borderWidth: props.fullScreen ? 0 : 1,
+          borderColor: colors.border,
+          borderRadius: props.fullScreen ? 0 : 14,
+          backgroundColor: colors.card,
+          overflow: 'hidden',
+        }}>
           <View style={{ paddingHorizontal: 14, paddingVertical: 12, borderBottomWidth: 1, borderBottomColor: colors.border, flexDirection: 'row', alignItems: 'center', gap: 10 }}>
-            <Text style={{ flex: 1, color: colors.primary, fontSize: 12, fontFamily: 'Inter_700Bold', letterSpacing: 1.2 }}>BUILDINGS / PROPS / OBSTACLES</Text>
+            <Text style={{ flex: 1, color: colors.primary, fontSize: 12, fontFamily: 'Inter_700Bold', letterSpacing: 1.2 }}>
+              {props.fullScreen ? 'PROPS / BUILDINGS LIBRARY' : 'BUILDINGS / PROPS / OBSTACLES'}
+            </Text>
             <Btn compact icon="x" label="CLOSE" onPress={closeLibrary} />
           </View>
-          <ScrollView contentContainerStyle={{ padding: 12, gap: 10 }}>
+          <ScrollView style={props.fullScreen ? { flex: 1 } : undefined}
+            contentContainerStyle={{ padding: 12, gap: 10, paddingBottom: props.fullScreen ? 24 : 12 }}>
             <Note>Buildings, textures, and 3D models are shared across this campaign’s maps. Hiding a used item keeps it available to existing placements.</Note>
             <Row>
               <Btn icon="plus" label="NEW OBSTACLE" testID="obstacle-library-new"
@@ -471,6 +497,7 @@ export function ObstacleLibraryManager(props: {
         metersPerCell={props.metersPerCell}
         onClose={() => setEditingItem(null)}
         onSave={saveDefaults}
+        fullScreen={props.fullScreen}
         onOpenBuildingEditor={draft => {
           setEditingItem(null);
           setEditingBuildingItem(draft);
@@ -482,6 +509,7 @@ export function ObstacleLibraryManager(props: {
         item={editingBuildingItem}
         onClose={() => setEditingBuildingItem(null)}
         onSave={saveBuilding}
+        fullScreen={props.fullScreen}
       />
     ) : null}
     {editingModelItem ? (
@@ -491,6 +519,7 @@ export function ObstacleLibraryManager(props: {
         metersPerCell={props.metersPerCell}
         onClose={() => setEditingModelItem(null)}
         onSave={saveModelItem}
+        fullScreen={props.fullScreen}
       />
     ) : null}
     <Modal
@@ -517,7 +546,12 @@ export function ObstacleLibraryManager(props: {
     <Fo3ObjectBrowser
       visible={fo3BrowserOpen}
       metersPerCell={props.metersPerCell}
-      onImport={item => saveLibraryItem({ ...item, id: `obslib-${Date.now()}-${Math.random().toString(36).slice(2, 8)}` })}
+      onImport={item => {
+        const imported = { ...item, id: `obslib-${Date.now()}-${Math.random().toString(36).slice(2, 8)}` };
+        const error = saveLibraryItem(imported);
+        if (!error) setEditingItem(imported);
+        return error;
+      }}
       onClose={() => setFo3BrowserOpen(false)}
     />
     </>

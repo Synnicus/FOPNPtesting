@@ -17,6 +17,7 @@ import {
 
 export interface BoardCell { q: number; r: number }
 export type BoardGrid = 'hex' | 'square';
+export type BoardMovementMode = 'grid-snap' | 'free';
 export interface BoardPath {
   round: number;
   speedKph: number;
@@ -121,6 +122,10 @@ export interface BoardToken extends BoardCell {
   lastMovedRound?: number;
   movementTurn?: string;
   movedMeters?: number;
+  /** Fractional AP movement burden accumulated this turn before threshold rounding. */
+  movementApProgress?: number;
+  /** Whole AP already charged for movement this turn. */
+  movementApCharged?: number;
   driverAttackedRound?: number;
 }
 
@@ -215,9 +220,52 @@ export function mergeBoardTokenPatch(token: BoardToken, patch: Partial<BoardToke
 }
 
 export type BuildingWallSide = 'north' | 'east' | 'south' | 'west';
-export type BuildingRoofStyle = 'none' | 'flat' | 'gable' | 'pyramid';
+export type BuildingRoofStyle = 'none' | 'flat' | 'gable' | 'pyramid' | 'corrugated' | 'ruined';
+export type BuildingMaterialId = 'wasteland-wood' | 'wasteland-metal';
+export type BuildingWallKind = 'wall' | 'door' | 'window' | 'railing';
+export type BuildingPartKind = 'stairs' | 'railing' | 'overhang' | 'bridge';
+export interface BuildingGridWall {
+  x: number;
+  z: number;
+  level: number;
+  side: BuildingWallSide;
+  kind: BuildingWallKind;
+  materialId?: string;
+}
+export interface BuildingGridFloor {
+  x: number;
+  z: number;
+  level: number;
+  materialId?: string;
+}
+export interface BuildingGridPart {
+  id: string;
+  kind: BuildingPartKind;
+  x: number;
+  z: number;
+  level: number;
+  rotation: 0 | 90 | 180 | 270;
+  materialId?: string;
+}
+export interface BuildingGridMaterial {
+  id: string;
+  name: string;
+  builtinId?: BuildingMaterialId;
+  textureDataUri?: string;
+}
+export interface BuildingGridLayout {
+  width: number;
+  depth: number;
+  levels: number;
+  levelHeight: number;
+  walls: BuildingGridWall[];
+  floors: BuildingGridFloor[];
+  parts: BuildingGridPart[];
+  materials: BuildingGridMaterial[];
+}
 export interface BuildingWallTexture {
   textureDataUri?: string;
+  materialId?: string;
   repeatX: number;
   repeatY: number;
   /** When false, keep one stretched image instead of repeating it across the face. */
@@ -234,6 +282,9 @@ export interface BuildingRoofTransform {
 }
 export interface BuildingDefinition {
   walls: Record<BuildingWallSide, BuildingWallTexture>;
+  /** Optional square-grid architecture; absent on older saved buildings. */
+  gridLayout?: BuildingGridLayout;
+  roofMaterialId?: string;
   roofStyle: BuildingRoofStyle;
   /** Vertical corner beams cover wall seams. Missing values default to enabled. */
   cornerBeams?: boolean;
@@ -293,6 +344,8 @@ export interface BoardObstacle extends BoardCell {
   /** All obstacle rules are opt-in so legacy sticker records remain visual only. */
   blocksMovement?: boolean;
   blocksSight?: boolean;
+  /** Lets a token scale the structure and stand on its upper surface. */
+  climbable?: boolean;
   /** Game-asset objects: when on, the model's collision footprint blocks movement and sight. */
   collisionEnabled?: boolean;
   /** Explicit doorway geometry copied from a building definition at placement. */
@@ -326,6 +379,7 @@ export interface ObstacleLibraryItem {
   /** Rule defaults copied to each new map placement from this item. */
   blocksMovement?: boolean;
   blocksSight?: boolean;
+  climbable?: boolean;
   providesCover?: boolean;
   difficultTerrain?: boolean;
   /** Archive path of a building/object mesh imported from the GM's own game files (never stored). */
@@ -340,6 +394,7 @@ export function obstacleLibraryItemAssetBytes(item: Pick<ObstacleLibraryItem, 'i
   const buildingBytes = item.building
     ? Object.values(item.building.walls).reduce((total, wall) => total + (wall.textureDataUri?.length ?? 0), 0)
       + (item.building.roofTextureDataUri?.length ?? 0)
+      + (item.building.gridLayout?.materials.reduce((total, material) => total + (material.textureDataUri?.length ?? 0), 0) ?? 0)
     : 0;
   return (item.imageDataUri?.length ?? 0) + (item.modelPreviewDataUri?.length ?? 0) + buildingBytes;
 }
@@ -367,6 +422,8 @@ export const BOARD_SIGHT_EYE_HEIGHT_METERS = 1.5;
 export interface TacticalBoard {
   version: 1;
   grid: BoardGrid;
+  /** Omitted legacy saves use grid-snap. */
+  movementMode?: BoardMovementMode;
   /** Visual outline width; older campaigns omit it and use the default. */
   gridLineWidth?: number;
   /** Optional campaign/map-specific grid color; omitted follows the active theme. */
@@ -507,7 +564,7 @@ export const DEFAULT_TACTICAL_GRID_LINE_WIDTH = 0.7;
 export const MIN_TACTICAL_GRID_LINE_WIDTH = 0.25;
 export const MAX_TACTICAL_GRID_LINE_WIDTH = 3;
 export const createTacticalBoard = (): TacticalBoard => ({
-  version: 1, grid: 'hex', metersPerCell: 1, columns: 80, rows: 60,
+  version: 1, grid: 'hex', movementMode: 'grid-snap', metersPerCell: 1, columns: 80, rows: 60,
   gridLineWidth: DEFAULT_TACTICAL_GRID_LINE_WIDTH,
   backgroundScale: 1, tokens: [], obstacles: [], movementTerrain: 1,
   pilotTerrainId: DEFAULT_PILOT_TERRAIN_ID,
@@ -598,10 +655,12 @@ export function isCharacterBoardAppearance(value: unknown): value is CharacterBo
 }
 const finite = (n: unknown, min: number, max: number) => typeof n === 'number' && Number.isFinite(n) && n >= min && n <= max;
 const cellValid = (v: BoardCell) => v && Number.isInteger(v.q) && Number.isInteger(v.r) && finite(v.q, -4096, 4096) && finite(v.r, -4096, 4096);
+const positionValid = (v: BoardCell) => v && finite(v.q, -4096, 4096) && finite(v.r, -4096, 4096);
 export function isTacticalBoard(value: unknown): value is TacticalBoard {
   if (!value || typeof value !== 'object') return false;
   const b = value as TacticalBoard;
   if (b.version !== 1 || !['hex', 'square'].includes(b.grid)
+    || (b.movementMode !== undefined && !['grid-snap', 'free'].includes(b.movementMode))
     || !finite(b.metersPerCell, 0.25, 100) || !finite(b.columns, 10, 200) || !finite(b.rows, 10, 200)
     || !Number.isInteger(b.columns) || !Number.isInteger(b.rows)
     || (b.removeBases !== undefined && typeof b.removeBases !== 'boolean')
@@ -622,11 +681,15 @@ export function isTacticalBoard(value: unknown): value is TacticalBoard {
     || (b.backgroundDataUri !== undefined && !isBoardImage(b.backgroundDataUri))
     || !Array.isArray(b.tokens) || b.tokens.length > 200
     || !Array.isArray(b.obstacles) || b.obstacles.length > 100) return false;
-  const shape = (t: BoardToken | BoardObstacle, imageValidator = isBoardImage) => cellValid(t)
+  const shape = (
+    t: BoardToken | BoardObstacle,
+    imageValidator = isBoardImage,
+    allowFreePosition = false,
+  ) => (allowFreePosition ? positionValid(t) : cellValid(t))
     && finite(t.width, 1, 20) && finite(t.length, 1, 20)
     && Number.isInteger(t.width) && Number.isInteger(t.length) && finite(t.facing, -3600, 3600)
     && (t.imageDataUri === undefined || imageValidator(t.imageDataUri));
-  if (!b.tokens.every(t => t && shape(t) && typeof t.characterId === 'string' && t.characterId.length > 0
+  if (!b.tokens.every(t => t && shape(t, isBoardImage, b.movementMode === 'free') && typeof t.characterId === 'string' && t.characterId.length > 0
     && (t.boardArtworkSource === undefined
       || t.boardArtworkSource === 'boardArtwork'
       || t.boardArtworkSource === 'characterPortrait')
@@ -647,6 +710,9 @@ export function isTacticalBoard(value: unknown): value is TacticalBoard {
     && finite(t.speedKph, 0, 2000) && (t.lastMovedRound === undefined || (Number.isInteger(t.lastMovedRound) && t.lastMovedRound >= 0))
     && (t.movementTurn === undefined || typeof t.movementTurn === 'string')
     && (t.movedMeters === undefined || finite(t.movedMeters, 0, 100000))
+    && (t.movementApProgress === undefined || finite(t.movementApProgress, 0, 100000))
+    && (t.movementApCharged === undefined
+      || (Number.isInteger(t.movementApCharged) && finite(t.movementApCharged, 0, 100000)))
     && (t.driverAttackedRound === undefined || (Number.isInteger(t.driverAttackedRound) && t.driverAttackedRound >= 0))
     && (t.imageScale === undefined || finite(t.imageScale, 0.25, 4))
     && (t.iconZoom === undefined || finite(t.iconZoom, 0.25, 4))
@@ -687,6 +753,7 @@ export function isTacticalBoard(value: unknown): value is TacticalBoard {
       && new Set(o.occupiedCells.map(c => `${c.q}:${c.r}`)).size === o.occupiedCells.length))
     && (o.blocksMovement === undefined || typeof o.blocksMovement === 'boolean')
     && (o.blocksSight === undefined || typeof o.blocksSight === 'boolean')
+    && (o.climbable === undefined || typeof o.climbable === 'boolean')
     && (o.collisionEnabled === undefined || typeof o.collisionEnabled === 'boolean')
     && (o.buildingRulesVersion === undefined || o.buildingRulesVersion === 1)
     && (o.doorwaySide === undefined || BUILDING_WALL_SIDES.includes(o.doorwaySide))
@@ -727,14 +794,57 @@ export function isBuildingDefinition(value: unknown): value is BuildingDefinitio
     && finite(building.roofTransform.rotationY, -3600, 3600)
     && finite(building.roofTransform.rotationZ, -3600, 3600)
     && finite(building.roofTransform.scale, 0.1, 10));
+  const layout = building.gridLayout;
+  const validLayout = layout === undefined || (!!layout
+    && Number.isInteger(layout.width) && finite(layout.width, 1, 20)
+    && Number.isInteger(layout.depth) && finite(layout.depth, 1, 20)
+    && Number.isInteger(layout.levels) && finite(layout.levels, 1, 8)
+    && finite(layout.levelHeight, 0.5, 10)
+    && Array.isArray(layout.walls) && layout.walls.length <= 3200
+    && Array.isArray(layout.floors) && layout.floors.length <= 3200
+    && Array.isArray(layout.parts) && layout.parts.length <= 1600
+    && Array.isArray(layout.materials) && layout.materials.length <= 32
+    && layout.materials.every(material => material && typeof material.id === 'string'
+      && material.id.length > 0 && material.id.length <= 80
+      && typeof material.name === 'string' && material.name.length > 0 && material.name.length <= 60
+      && (material.builtinId === undefined || material.builtinId === 'wasteland-wood' || material.builtinId === 'wasteland-metal')
+      && (material.textureDataUri === undefined || isObstacleImage(material.textureDataUri))
+      && (material.builtinId !== undefined || material.textureDataUri !== undefined))
+    && new Set(layout.materials.map(material => material.id)).size === layout.materials.length
+    && layout.walls.every(wall => wall && Number.isInteger(wall.x) && finite(wall.x, 0, 19)
+      && Number.isInteger(wall.z) && finite(wall.z, 0, layout.depth - 1)
+      && finite(wall.x, 0, layout.width - 1)
+      && Number.isInteger(wall.level) && finite(wall.level, 0, layout.levels - 1)
+      && BUILDING_WALL_SIDES.includes(wall.side)
+      && ['wall', 'door', 'window', 'railing'].includes(wall.kind)
+      && (wall.materialId === undefined || layout.materials.some(material => material.id === wall.materialId)))
+    && new Set(layout.walls.map(wall => `${wall.level}:${wall.x}:${wall.z}:${wall.side}`)).size === layout.walls.length
+    && layout.floors.every(floor => floor && Number.isInteger(floor.x) && finite(floor.x, 0, 19)
+      && Number.isInteger(floor.z) && finite(floor.z, 0, layout.depth - 1)
+      && finite(floor.x, 0, layout.width - 1)
+      && Number.isInteger(floor.level) && finite(floor.level, 0, layout.levels - 1)
+      && (floor.materialId === undefined || layout.materials.some(material => material.id === floor.materialId)))
+    && new Set(layout.floors.map(floor => `${floor.level}:${floor.x}:${floor.z}`)).size === layout.floors.length
+    && layout.parts.every(part => part && typeof part.id === 'string' && part.id.length > 0 && part.id.length <= 80
+      && ['stairs', 'railing', 'overhang', 'bridge'].includes(part.kind)
+      && Number.isInteger(part.x) && finite(part.x, 0, 19)
+      && Number.isInteger(part.z) && finite(part.z, 0, layout.depth - 1)
+      && finite(part.x, 0, layout.width - 1)
+      && Number.isInteger(part.level) && finite(part.level, 0, layout.levels - 1)
+      && [0, 90, 180, 270].includes(part.rotation)
+      && (part.materialId === undefined || layout.materials.some(material => material.id === part.materialId)))
+    && new Set(layout.parts.map(part => part.id)).size === layout.parts.length);
   return !!building.walls && typeof building.walls === 'object'
     && BUILDING_WALL_SIDES.every(side => {
       const wall = building.walls[side];
       return !!wall && (wall.textureDataUri === undefined || isObstacleImage(wall.textureDataUri))
+        && (wall.materialId === undefined || typeof wall.materialId === 'string' && wall.materialId.length <= 80)
         && validRepeat(wall.repeatX) && validRepeat(wall.repeatY)
         && typeof wall.repeatAtEnds === 'boolean';
     })
-    && ['none', 'flat', 'gable', 'pyramid'].includes(building.roofStyle)
+    && ['none', 'flat', 'gable', 'pyramid', 'corrugated', 'ruined'].includes(building.roofStyle)
+    && validLayout
+    && (building.roofMaterialId === undefined || typeof building.roofMaterialId === 'string' && building.roofMaterialId.length <= 80)
     && (building.cornerBeams === undefined || typeof building.cornerBeams === 'boolean')
     && (building.cornerBeamColor === undefined
       || (typeof building.cornerBeamColor === 'string' && /^#[0-9a-f]{6}$/i.test(building.cornerBeamColor)))
@@ -790,12 +900,15 @@ export function isObstacleLibrary(value: unknown): value is ObstacleLibrary {
     && (item.customSupportHeight === undefined || typeof item.customSupportHeight === 'boolean')
     && (item.blocksMovement === undefined || typeof item.blocksMovement === 'boolean')
     && (item.blocksSight === undefined || typeof item.blocksSight === 'boolean')
+    && (item.climbable === undefined || typeof item.climbable === 'boolean')
     && (item.providesCover === undefined || typeof item.providesCover === 'boolean')
     && (item.difficultTerrain === undefined || typeof item.difficultTerrain === 'boolean')
     && (item.occupiedCells === undefined || (Array.isArray(item.occupiedCells) && item.occupiedCells.length > 0
       && item.occupiedCells.length <= 100 && item.occupiedCells.every(cellValid)
       && new Set(item.occupiedCells.map(cell => `${cell.q}:${cell.r}`)).size === item.occupiedCells.length))
-     && (item.building === undefined || isBuildingDefinition(item.building))
+     && (item.building === undefined || (isBuildingDefinition(item.building)
+       && (!item.building.gridLayout
+         || (item.building.gridLayout.width === item.width && item.building.gridLayout.depth === item.length))))
      && (item.displayMode !== 'building' || item.building !== undefined)
      && (item.modelDataUri === undefined
        ? item.modelFormat === undefined && item.modelName === undefined
@@ -879,6 +992,12 @@ export function pointCell(x: number, y: number, grid: BoardGrid, size = 1): Boar
   if (dq > dr && dq > ds) rq = -rr - rs;
   else if (dr > ds) rr = -rq - rs;
   return { q: rq || 0, r: rr || 0 };
+}
+/** Convert board-world meters to continuous grid coordinates without snapping. */
+export function boardPositionFromWorld(x: number, y: number, grid: BoardGrid, size = 1): BoardCell {
+  if (grid === 'square') return { q: x / size, r: y / size };
+  const r = y / size * 2 / Math.sqrt(3);
+  return { q: x / size - r / 2, r };
 }
 /** Square-grid movement uses adjacent diagonals (Chebyshev); UI states this explicitly. */
 export function cellDistance(a: BoardCell, b: BoardCell, grid: BoardGrid): number {
@@ -1159,6 +1278,7 @@ function buildingWallCrossings(
   to: BoardCell,
   grid: BoardGrid,
   metersPerCell: number,
+  clearance = 0,
 ): BuildingWallCrossing[] {
   const center = cellPoint(obstacle, grid, metersPerCell);
   const aWorld = cellPoint(from, grid, metersPerCell);
@@ -1184,7 +1304,7 @@ function buildingWallCrossings(
       || !((start <= boundary && end > boundary) || (start >= boundary && end < boundary))) return;
     const t = (boundary - start) / delta;
     const along = a.x + (b.x - a.x) * t;
-    if (along < -extent - epsilon || along > extent + epsilon) return;
+    if (along < -extent - clearance - epsilon || along > extent + clearance + epsilon) return;
     const offset = side === 'north' || side === 'south'
       ? along + halfWidth
       : a.y + (b.y - a.y) * t + halfDepth;
@@ -1201,13 +1321,14 @@ function buildingDoorwayContains(
   crossing: BuildingWallCrossing,
   metersPerCell: number,
   rayHeight?: number,
+  clearance = 0,
 ): boolean {
   if (obstacle.doorwaySide !== crossing.side) return false;
   const run = crossing.side === 'north' || crossing.side === 'south'
     ? obstacle.width * metersPerCell
     : obstacle.length * metersPerCell;
-  const width = Math.min(run, obstacle.doorwayWidth ?? 1);
-  const start = Math.max(0, Math.min(run - width, obstacle.doorwayOffset ?? (run - width) / 2));
+  const width = Math.max(0, Math.min(run, (obstacle.doorwayWidth ?? 1) - clearance * 2));
+  const start = Math.max(0, Math.min(run - width, (obstacle.doorwayOffset ?? (run - width) / 2) + clearance));
   if (crossing.offset < start - 1e-7 || crossing.offset > start + width + 1e-7) return false;
   if (rayHeight === undefined) return true;
   return rayHeight <= (obstacle.elevation ?? 0) + (obstacle.doorwayHeight ?? 2);
@@ -1216,8 +1337,10 @@ function buildingCrossingBlocksMovement(
   obstacle: BoardObstacle,
   crossing: BuildingWallCrossing,
   metersPerCell: number,
+  clearance = 0,
 ): boolean {
-  if (buildingDoorwayContains(obstacle, crossing, metersPerCell)) return obstacle.doorwayBlocksMovement === true;
+  if (obstacle.climbable === true) return false;
+  if (buildingDoorwayContains(obstacle, crossing, metersPerCell, undefined, clearance)) return obstacle.doorwayBlocksMovement === true;
   return obstacle.blocksMovement === true;
 }
 /** Use the clicked object's world-space hit for picking; the ground projection shifts under raised art. */
@@ -1248,19 +1371,58 @@ export function resolveBoardPickCell(
   const point = hit ? surfacePoint : groundPoint;
   return pointCell(point.x, point.y, board.grid, size);
 }
-/** Visual ground elevation for a token, raised to the highest occupied obstacle surface. */
+function obstacleContainsPosition(
+  position: BoardCell,
+  obstacle: BoardObstacle,
+  grid: BoardGrid,
+  metersPerCell: number,
+): boolean {
+  const world = cellPoint(position, grid, metersPerCell);
+  const center = cellPoint(obstacle, grid, metersPerCell);
+  if (obstacle.displayMode === 'building') {
+    const angle = obstacle.facing * Math.PI / 180;
+    const dx = world.x - center.x;
+    const dy = world.y - center.y;
+    const localX = dx * Math.cos(angle) + dy * Math.sin(angle);
+    const localY = -dx * Math.sin(angle) + dy * Math.cos(angle);
+    return Math.abs(localX) <= obstacle.width * metersPerCell / 2
+      && Math.abs(localY) <= obstacle.length * metersPerCell / 2;
+  }
+  const cell = pointCell(world.x, world.y, grid, metersPerCell);
+  return obstacleOccupiedCells(obstacle, grid).some(occupied => sameCell(occupied, cell));
+}
+
+/** Ground elevation contributed only by explicit climbable surfaces. */
+export function movementSupportElevationAt(
+  position: BoardCell,
+  obstacles: readonly BoardObstacle[],
+  grid: BoardGrid,
+  metersPerCell = 1,
+  baseElevation = 0,
+): number {
+  return obstacles.reduce((highest, obstacle) => {
+    if (obstacle.climbable === false || obstacle.displayMode === 'vertical'
+      || obstacle.height === undefined || obstacle.height <= 0) return highest;
+    return obstacleContainsPosition(position, obstacle, grid, metersPerCell)
+      ? Math.max(highest, (obstacle.elevation ?? 0) + obstacle.height)
+      : highest;
+  }, baseElevation);
+}
+
+/** Visual ground elevation for a token, raised to the highest climbable surface. */
 export function tokenObstacleSupportElevation(
   token: BoardToken,
   obstacles: readonly BoardObstacle[],
   grid: BoardGrid,
+  metersPerCell = 1,
 ): number {
-  const tokenCells = footprint(token, grid);
-  return obstacles.reduce((highest, obstacle) => {
-    if (obstacle.displayMode === 'vertical' || obstacle.height === undefined || obstacle.height <= 0) return highest;
-    const overlaps = obstacleOccupiedCells(obstacle, grid).some(obstacleCell =>
-      tokenCells.some(tokenCell => tokenCell.q === obstacleCell.q && tokenCell.r === obstacleCell.r));
-    return overlaps ? Math.max(highest, (obstacle.elevation ?? 0) + obstacle.height) : highest;
-  }, token.elevation ?? 0);
+  return movementSupportElevationAt(
+    token,
+    obstacles,
+    grid,
+    metersPerCell,
+    token.elevation ?? 0,
+  );
 }
 function sameCell(a: BoardCell, b: BoardCell) { return a.q === b.q && a.r === b.r; }
 function cellKey(cell: BoardCell) { return `${cell.q}:${cell.r}`; }
@@ -1271,7 +1433,7 @@ export function movementObstacleOnPath(
   board: TacticalBoard,
   finalFacing = token.facing,
 ): BoardObstacle | undefined {
-  const obstacles = board.obstacles.filter(obstacle => obstacle.blocksMovement === true
+  const obstacles = board.obstacles.filter(obstacle => (obstacle.blocksMovement === true && obstacle.climbable !== true)
     || (obstacle.displayMode === 'building' && obstacle.doorwayBlocksMovement === true));
   if (!obstacles.length) return undefined;
   const occupied = new Map<string, BoardObstacle>();
@@ -1471,25 +1633,482 @@ export function previewWalking(character: Character, token: BoardToken, cell: Bo
   const difficultCells = cells.filter(pathCell => board.obstacles.some(obstacle => obstacle.difficultTerrain
     && obstacleAffectedCells(obstacle, board.grid).some(occupied => sameCell(pathCell, occupied)))).length;
   const terrainMeters = meters + difficultCells * board.metersPerCell;
-  const alreadyMoved = token.movementTurn === turn ? token.movedMeters ?? 0 : 0;
+  const sameTurn = token.movementTurn === turn;
+  const alreadyMoved = sameTurn ? token.movedMeters ?? 0 : 0;
   const injury = computeInjuryEffects(character);
   const free = (character.perks?.find(p => p.perkId === 'bonus_move')?.rank ?? 0) * 2;
   const freeRemaining = Math.max(0, free - alreadyMoved);
   const posture = character.position === 'prone' ? 4 : character.position === 'crouching' ? 2 : 1;
-  const cost = Math.ceil(Math.max(0, terrainMeters - freeRemaining) * posture * board.movementTerrain * injury.movementApMultiplier * (character.isSwimming ? 3 : 1));
+  const multiplier = posture * board.movementTerrain * injury.movementApMultiplier * (character.isSwimming ? 3 : 1);
+  const previousProgress = sameTurn
+    ? token.movementApProgress ?? Math.max(0, alreadyMoved - free) * multiplier
+    : 0;
+  const previousCharged = sameTurn
+    ? token.movementApCharged ?? Math.floor(previousProgress + 1e-9)
+    : 0;
+  const movementApProgress = previousProgress + Math.max(0, terrainMeters - freeRemaining) * multiplier;
+  const movementApCharged = Math.floor(movementApProgress + 1e-9);
+  const cost = Math.max(0, movementApCharged - previousCharged);
   const blockingObstacle = movementObstacleOnPath(token, cells, board);
   const error = blockingObstacle
     ? `Movement is blocked by ${blockingObstacle.name}.`
     : injury.oneHexPerRound && alreadyMoved + meters > 1
     ? 'Both legs are crippled: maximum movement is one meter per turn.'
+    : character.currentAP <= 0 && freeRemaining <= 1e-9 && meters > 0
+      ? 'No AP remain for movement this turn.'
     : cost > character.currentAP ? `Movement requires ${cost} AP; only ${character.currentAP} remain.` : null;
   return {
     cost,
-    token: { ...token, ...cell, movementTurn: turn, movedMeters: alreadyMoved + meters },
+    token: {
+      ...token,
+      ...cell,
+      movementTurn: turn,
+      movedMeters: alreadyMoved + meters,
+      movementApProgress,
+      movementApCharged,
+    },
     cells,
     error,
   };
 }
+export interface FreeMovementPreview {
+  cost: number;
+  cumulativeCost: number;
+  token: BoardToken;
+  points: BoardCell[];
+  cells: BoardCell[];
+  distanceMeters: number;
+  horizontalMeters: number;
+  verticalMeters: number;
+  warning: string | null;
+  error: string | null;
+  cappedByAp: boolean;
+}
+
+type FreeMovementBlocker =
+  | { kind: 'obstacle'; id: string; name: string }
+  | { kind: 'vehicle'; characterId: string };
+
+interface FreeMovementCollisionField {
+  walls: BoardObstacle[];
+  buildings: BoardObstacle[];
+  occupied: { obstacle: BoardObstacle; center: { x: number; y: number } }[];
+  vehicles: BoardToken[];
+}
+
+function clampFreeBoardPosition(position: BoardCell, board: TacticalBoard): BoardCell {
+  const r = Math.max(0, Math.min(board.rows - 1, position.r));
+  if (board.grid === 'square') {
+    return { q: Math.max(0, Math.min(board.columns - 1, position.q)), r };
+  }
+  const rowOffset = Math.floor(r / 2);
+  const column = Math.max(0, Math.min(board.columns - 1, position.q + rowOffset));
+  return { q: column - rowOffset, r };
+}
+
+function makeFreeMovementCollisionField(token: BoardToken, board: TacticalBoard): FreeMovementCollisionField {
+  const obstacles = board.obstacles.filter(obstacle => obstacle.climbable !== true);
+  const walls = obstacles.filter(obstacle => obstacle.displayMode === 'vertical' && obstacle.blocksMovement === true);
+  const buildings = obstacles.filter(obstacle => obstacle.displayMode === 'building'
+    && (obstacle.blocksMovement === true || obstacle.doorwayBlocksMovement === true));
+  const occupied = obstacles
+    .filter(obstacle => obstacle.displayMode !== 'vertical' && obstacle.displayMode !== 'building'
+      && obstacle.blocksMovement === true)
+    .flatMap(obstacle => obstacleOccupiedCells(obstacle, board.grid).map(cell => ({
+      obstacle,
+      center: cellPoint(cell, board.grid, board.metersPerCell),
+    })));
+  const vehicles = board.tokens.filter(other => other.characterId !== token.characterId
+    && (other.width > 1 || other.length > 1));
+  return { walls, buildings, occupied, vehicles };
+}
+
+function pointSegmentDistance(
+  point: { x: number; y: number },
+  start: { x: number; y: number },
+  end: { x: number; y: number },
+): number {
+  const dx = end.x - start.x;
+  const dy = end.y - start.y;
+  const lengthSquared = dx * dx + dy * dy;
+  const t = lengthSquared <= 1e-12 ? 0 : Math.max(0, Math.min(1,
+    ((point.x - start.x) * dx + (point.y - start.y) * dy) / lengthSquared,
+  ));
+  return Math.hypot(point.x - (start.x + dx * t), point.y - (start.y + dy * t));
+}
+
+function freeMovementBlockerOnSegment(
+  from: BoardCell,
+  to: BoardCell,
+  token: BoardToken,
+  board: TacticalBoard,
+  field: FreeMovementCollisionField,
+): FreeMovementBlocker | undefined {
+  const size = board.metersPerCell;
+  const clearance = size * (token.width > 1 || token.length > 1 ? 0.35 : 0.22);
+  const fromWorld = cellPoint(from, board.grid, size);
+  const toWorld = cellPoint(to, board.grid, size);
+  const fromCell = pointCell(fromWorld.x, fromWorld.y, board.grid, size);
+  const toCell = pointCell(toWorld.x, toWorld.y, board.grid, size);
+
+  for (const wall of field.walls) {
+    const segment = obstacleWallEdgeSegment(wall, board.grid, size);
+    const start = {
+      x: segment.center.x - segment.tangent.x * segment.length / 2,
+      y: segment.center.y - segment.tangent.y * segment.length / 2,
+    };
+    const end = {
+      x: segment.center.x + segment.tangent.x * segment.length / 2,
+      y: segment.center.y + segment.tangent.y * segment.length / 2,
+    };
+    if (obstacleWallBetweenCells(wall, fromCell, toCell, board.grid)
+      || pointSegmentDistance(toWorld, start, end) <= clearance + (wall.thickness ?? 0.15) / 2) {
+      return { kind: 'obstacle', id: wall.id, name: wall.name };
+    }
+  }
+
+  for (const building of field.buildings) {
+    const crossing = buildingWallCrossings(building, from, to, board.grid, size, clearance)
+      .find(item => buildingCrossingBlocksMovement(building, item, size, clearance));
+    if (crossing) return { kind: 'obstacle', id: building.id, name: building.name };
+  }
+
+  for (const item of field.occupied) {
+    const dx = toWorld.x - item.center.x;
+    const dy = toWorld.y - item.center.y;
+    const collision = board.grid === 'square'
+      ? Math.abs(dx) <= size / 2 + clearance && Math.abs(dy) <= size / 2 + clearance
+      : Math.hypot(dx, dy) <= size / Math.sqrt(3) + clearance;
+    if (collision) return { kind: 'obstacle', id: item.obstacle.id, name: item.obstacle.name };
+  }
+
+  for (const vehicle of field.vehicles) {
+    const center = cellPoint(vehicle, board.grid, size);
+    const dx = toWorld.x - center.x;
+    const dy = toWorld.y - center.y;
+    const angle = vehicle.facing * Math.PI / 180;
+    const localX = dx * Math.cos(angle) + dy * Math.sin(angle);
+    const localY = -dx * Math.sin(angle) + dy * Math.cos(angle);
+    if (Math.abs(localX) <= vehicle.width * size / 2 + clearance
+      && Math.abs(localY) <= vehicle.length * size / 2 + clearance) {
+      return { kind: 'vehicle', characterId: vehicle.characterId };
+    }
+  }
+  return undefined;
+}
+
+function traceFreeMovementRoute(
+  token: BoardToken,
+  points: readonly BoardCell[],
+  board: TacticalBoard,
+  field: FreeMovementCollisionField,
+): { points: BoardCell[]; blocker?: FreeMovementBlocker } {
+  const path: BoardCell[] = [{ q: token.q, r: token.r }];
+  const maxStep = Math.max(0.05, board.metersPerCell / 8);
+  for (let segmentIndex = 1; segmentIndex < points.length; segmentIndex++) {
+    const start = path[path.length - 1];
+    const target = clampFreeBoardPosition(points[segmentIndex], board);
+    const startWorld = cellPoint(start, board.grid, board.metersPerCell);
+    const endWorld = cellPoint(target, board.grid, board.metersPerCell);
+    const length = Math.hypot(endWorld.x - startWorld.x, endWorld.y - startWorld.y);
+    if (length < 1e-7) continue;
+    const steps = Math.min(2048, Math.max(1, Math.ceil(length / maxStep)));
+    let safe = start;
+    for (let step = 1; step <= steps; step++) {
+      const t = step / steps;
+      const next = boardPositionFromWorld(
+        startWorld.x + (endWorld.x - startWorld.x) * t,
+        startWorld.y + (endWorld.y - startWorld.y) * t,
+        board.grid,
+        board.metersPerCell,
+      );
+      const blocker = freeMovementBlockerOnSegment(safe, next, token, board, field);
+      if (blocker) {
+        if (Math.hypot(safe.q - path[path.length - 1].q, safe.r - path[path.length - 1].r) > 1e-7) path.push(safe);
+        return { points: path, blocker };
+      }
+      safe = next;
+    }
+    path.push(target);
+  }
+  return { points: path };
+}
+
+function freeRouteDistance(points: readonly BoardCell[], board: TacticalBoard): number {
+  return points.slice(1).reduce((distance, point, index) => {
+    const from = cellPoint(points[index], board.grid, board.metersPerCell);
+    const to = cellPoint(point, board.grid, board.metersPerCell);
+    return distance + Math.hypot(to.x - from.x, to.y - from.y);
+  }, 0);
+}
+
+function trimFreeRoute(points: readonly BoardCell[], fraction: number, board: TacticalBoard): BoardCell[] {
+  if (points.length < 2 || fraction >= 1) return [...points];
+  const total = freeRouteDistance(points, board);
+  if (total <= 1e-9 || fraction <= 0) return [points[0]];
+  let remaining = total * Math.max(0, fraction);
+  const result = [points[0]];
+  for (let index = 1; index < points.length; index++) {
+    const from = cellPoint(points[index - 1], board.grid, board.metersPerCell);
+    const to = cellPoint(points[index], board.grid, board.metersPerCell);
+    const length = Math.hypot(to.x - from.x, to.y - from.y);
+    if (length <= 1e-9) continue;
+    if (remaining >= length - 1e-9) {
+      result.push(points[index]);
+      remaining -= length;
+      continue;
+    }
+    const ratio = remaining / length;
+    result.push(boardPositionFromWorld(
+      from.x + (to.x - from.x) * ratio,
+      from.y + (to.y - from.y) * ratio,
+      board.grid,
+      board.metersPerCell,
+    ));
+    break;
+  }
+  return result;
+}
+
+function movementCellKey(cell: BoardCell): string {
+  return `${cell.q},${cell.r}`;
+}
+
+function makeFreeMovementCostField(board: TacticalBoard, baseElevation: number) {
+  const surfaces = board.obstacles
+    .filter(obstacle => obstacle.climbable !== false && obstacle.displayMode !== 'vertical'
+      && obstacle.height !== undefined && obstacle.height > 0)
+    .map(obstacle => ({
+      obstacle,
+      top: (obstacle.elevation ?? 0) + obstacle.height!,
+      center: cellPoint(obstacle, board.grid, board.metersPerCell),
+      occupied: obstacle.displayMode === 'building'
+        ? null
+        : new Set(obstacleOccupiedCells(obstacle, board.grid).map(movementCellKey)),
+      angle: obstacle.facing * Math.PI / 180,
+    }));
+  const difficult = new Set(board.obstacles
+    .filter(obstacle => obstacle.difficultTerrain)
+    .flatMap(obstacle => obstacleAffectedCells(obstacle, board.grid).map(movementCellKey)));
+  const supportAt = (position: BoardCell) => {
+    const world = cellPoint(position, board.grid, board.metersPerCell);
+    let highest = baseElevation;
+    for (const surface of surfaces) {
+      const { obstacle } = surface;
+      let overlaps: boolean;
+      if (obstacle.displayMode === 'building') {
+        const dx = world.x - surface.center.x;
+        const dy = world.y - surface.center.y;
+        const localX = dx * Math.cos(surface.angle) + dy * Math.sin(surface.angle);
+        const localY = -dx * Math.sin(surface.angle) + dy * Math.cos(surface.angle);
+        overlaps = Math.abs(localX) <= obstacle.width * board.metersPerCell / 2
+          && Math.abs(localY) <= obstacle.length * board.metersPerCell / 2;
+      } else {
+        const cell = pointCell(world.x, world.y, board.grid, board.metersPerCell);
+        overlaps = surface.occupied?.has(movementCellKey(cell)) ?? false;
+      }
+      if (overlaps) highest = Math.max(highest, surface.top);
+    }
+    return highest;
+  };
+  return { supportAt, difficult };
+}
+
+function measureFreeRoute(
+  points: readonly BoardCell[],
+  token: BoardToken,
+  board: TacticalBoard,
+  costField: ReturnType<typeof makeFreeMovementCostField>,
+): { distanceMeters: number; horizontalMeters: number; verticalMeters: number; weightedMeters: number } {
+  let distanceMeters = 0;
+  let horizontalMeters = 0;
+  let verticalMeters = 0;
+  let weightedMeters = 0;
+  let previousPosition = points[0] ?? token;
+  let previousWorld = cellPoint(previousPosition, board.grid, board.metersPerCell);
+  let previousElevation = costField.supportAt(previousPosition);
+  const maxStep = Math.max(0.05, board.metersPerCell / 8);
+
+  for (const target of points.slice(1)) {
+    const end = cellPoint(target, board.grid, board.metersPerCell);
+    const span = Math.hypot(end.x - previousWorld.x, end.y - previousWorld.y);
+    const steps = Math.min(2048, Math.max(1, Math.ceil(span / maxStep)));
+    const startWorld = { ...previousWorld };
+    for (let step = 1; step <= steps; step++) {
+      const t = step / steps;
+      const world = {
+        x: startWorld.x + (end.x - startWorld.x) * t,
+        y: startWorld.y + (end.y - startWorld.y) * t,
+      };
+      const position = boardPositionFromWorld(world.x, world.y, board.grid, board.metersPerCell);
+      const elevation = costField.supportAt(position);
+      const horizontal = Math.hypot(world.x - previousWorld.x, world.y - previousWorld.y);
+      const vertical = Math.abs(elevation - previousElevation);
+      const segmentDistance = Math.hypot(horizontal, vertical);
+      const cell = pointCell(world.x, world.y, board.grid, board.metersPerCell);
+      const difficult = costField.difficult.has(movementCellKey(cell));
+      distanceMeters += segmentDistance;
+      horizontalMeters += horizontal;
+      verticalMeters += vertical;
+      weightedMeters += segmentDistance * (difficult ? 2 : 1);
+      previousWorld = world;
+      previousElevation = elevation;
+    }
+    previousWorld = end;
+    previousPosition = target;
+  }
+  return { distanceMeters, horizontalMeters, verticalMeters, weightedMeters };
+}
+
+function freeMovementCells(points: readonly BoardCell[], board: TacticalBoard): BoardCell[] {
+  const cells: BoardCell[] = [];
+  const maxStep = Math.max(0.05, board.metersPerCell / 3);
+  for (let index = 1; index < points.length; index++) {
+    const from = cellPoint(points[index - 1], board.grid, board.metersPerCell);
+    const to = cellPoint(points[index], board.grid, board.metersPerCell);
+    const span = Math.hypot(to.x - from.x, to.y - from.y);
+    const steps = Math.min(2048, Math.max(1, Math.ceil(span / maxStep)));
+    for (let step = 1; step <= steps; step++) {
+      const t = step / steps;
+      const cell = pointCell(
+        from.x + (to.x - from.x) * t,
+        from.y + (to.y - from.y) * t,
+        board.grid,
+        board.metersPerCell,
+      );
+      if (!cells.some(existing => sameCell(existing, cell))) cells.push(cell);
+    }
+  }
+  return cells;
+}
+
+/** Continuous movement with collision, cumulative AP thresholds, and climbable elevations. */
+export function previewFreeWalking(
+  character: Character,
+  token: BoardToken,
+  target: BoardCell,
+  board: TacticalBoard,
+  turn: string,
+  gmOverride = false,
+): FreeMovementPreview {
+  const start = { q: token.q, r: token.r };
+  const zero = (error: string): FreeMovementPreview => ({
+    cost: 0, cumulativeCost: 0, token: { ...token }, points: [start], cells: [],
+    distanceMeters: 0, horizontalMeters: 0, verticalMeters: 0, warning: null, error, cappedByAp: false,
+  });
+  if (character.vehicle || character.combatDevice || character.currentHp <= 0 || character.isKnockedOut) {
+    return zero('This combatant cannot walk.');
+  }
+
+  const targetPosition = clampFreeBoardPosition(target, board);
+  const targetWorld = cellPoint(targetPosition, board.grid, board.metersPerCell);
+  const startWorld = cellPoint(token, board.grid, board.metersPerCell);
+  const candidates = [
+    [start, targetPosition],
+    [start, boardPositionFromWorld(targetWorld.x, startWorld.y, board.grid, board.metersPerCell), targetPosition],
+    [start, boardPositionFromWorld(startWorld.x, targetWorld.y, board.grid, board.metersPerCell), targetPosition],
+  ];
+  const field = makeFreeMovementCollisionField(token, board);
+  const traced = candidates.map(points => traceFreeMovementRoute(token, points, board, field));
+  const clearRoutes = traced.filter(route => !route.blocker);
+  const chosen = (clearRoutes.length ? clearRoutes : traced).sort((a, b) => {
+    const aEnd = cellPoint(a.points[a.points.length - 1] ?? start, board.grid, board.metersPerCell);
+    const bEnd = cellPoint(b.points[b.points.length - 1] ?? start, board.grid, board.metersPerCell);
+    const aGap = Math.hypot(targetWorld.x - aEnd.x, targetWorld.y - aEnd.y);
+    const bGap = Math.hypot(targetWorld.x - bEnd.x, targetWorld.y - bEnd.y);
+    return aGap - bGap || freeRouteDistance(b.points, board) - freeRouteDistance(a.points, board);
+  })[0] ?? { points: [start] };
+  let points = chosen.points;
+  const sameTurn = token.movementTurn === turn;
+  const alreadyMoved = sameTurn ? token.movedMeters ?? 0 : 0;
+  const injury = computeInjuryEffects(character);
+  const bonusMove = (character.perks?.find(perk => perk.perkId === 'bonus_move')?.rank ?? 0) * 2;
+  const freeRemaining = Math.max(0, bonusMove - alreadyMoved);
+  const posture = character.position === 'prone' ? 4 : character.position === 'crouching' ? 2 : 1;
+  const multiplier = posture * board.movementTerrain * injury.movementApMultiplier * (character.isSwimming ? 3 : 1);
+  const previousProgress = sameTurn
+    ? token.movementApProgress ?? Math.max(0, alreadyMoved - bonusMove) * multiplier
+    : 0;
+  const previousCharged = sameTurn
+    ? token.movementApCharged ?? Math.floor(previousProgress + 1e-9)
+    : 0;
+  const costField = makeFreeMovementCostField(board, token.elevation ?? 0);
+  let metrics = measureFreeRoute(points, token, board, costField);
+  let cappedByAp = false;
+  if (!gmOverride) {
+    const availableUnits = character.currentAP > 0
+      ? Math.max(0, previousCharged + character.currentAP - previousProgress)
+      : 0;
+    const maxWeightedMeters = freeRemaining + availableUnits / Math.max(0.01, multiplier);
+    if (metrics.weightedMeters > maxWeightedMeters + 1e-7) {
+      let low = 0;
+      let high = 1;
+      let best = [points[0] ?? start];
+      for (let iteration = 0; iteration < 24; iteration++) {
+        const middle = (low + high) / 2;
+        const candidate = trimFreeRoute(points, middle, board);
+        if (measureFreeRoute(candidate, token, board, costField).weightedMeters <= maxWeightedMeters + 1e-7) {
+          low = middle;
+          best = candidate;
+        } else {
+          high = middle;
+        }
+      }
+      points = best;
+      metrics = measureFreeRoute(points, token, board, costField);
+      cappedByAp = true;
+    }
+  }
+
+  const movementProgress = previousProgress
+    + Math.max(0, metrics.weightedMeters - freeRemaining) * multiplier;
+  const movementCharged = Math.floor(movementProgress + 1e-9);
+  const cost = gmOverride ? 0 : Math.max(0, movementCharged - previousCharged);
+  const cells = freeMovementCells(points, board);
+  const finalPosition = points[points.length - 1] ?? start;
+  const movedMeters = alreadyMoved + metrics.distanceMeters;
+  const blockingReached = !!chosen.blocker && Math.hypot(
+    finalPosition.q - chosen.points[chosen.points.length - 1].q,
+    finalPosition.r - chosen.points[chosen.points.length - 1].r,
+  ) < 1e-6;
+  const blockingName = chosen.blocker?.kind === 'vehicle'
+    ? chosen.blocker.characterId
+    : chosen.blocker?.name;
+  let error: string | null = null;
+  if (injury.oneHexPerRound && movedMeters > 1 + 1e-7) {
+    error = 'Both legs are crippled: maximum movement is one meter per turn.';
+  } else if (metrics.distanceMeters < 0.001) {
+    error = blockingReached ? `Movement is blocked by ${blockingName}.` : 'Choose a different destination.';
+  }
+  const warning = blockingReached && metrics.distanceMeters >= 0.001
+    ? `Stopped at ${blockingName} collision.`
+    : cappedByAp && metrics.distanceMeters >= 0.001
+      ? 'Stopped at the available AP limit.'
+      : null;
+  return {
+    cost,
+    cumulativeCost: movementCharged,
+    token: {
+      ...token,
+      ...finalPosition,
+      ...(gmOverride ? {} : {
+        movementTurn: turn,
+        movedMeters,
+        movementApProgress: movementProgress,
+        movementApCharged: movementCharged,
+      }),
+    },
+    points,
+    cells,
+    distanceMeters: metrics.distanceMeters,
+    horizontalMeters: metrics.horizontalMeters,
+    verticalMeters: metrics.verticalMeters,
+    warning,
+    error,
+    cappedByAp,
+  };
+}
+
 /** List in-bounds cells reachable with the character's current AP and movement rules. */
 export function reachableWalkingCells(
   character: Character,

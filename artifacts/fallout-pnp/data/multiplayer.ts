@@ -245,8 +245,8 @@ export function validatePlayerTokenMove(value: unknown): value is PlayerTokenMov
   if (!value || typeof value !== 'object') return false;
   const intent = value as Partial<PlayerTokenMoveIntent>;
   return safeId(intent.id) && safeId(intent.characterId)
-    && !!intent.cell && Number.isInteger(intent.cell.q) && Math.abs(intent.cell.q) <= 5000
-    && Number.isInteger(intent.cell.r) && Math.abs(intent.cell.r) <= 5000;
+    && !!intent.cell && typeof intent.cell.q === 'number' && Number.isFinite(intent.cell.q) && Math.abs(intent.cell.q) <= 5000
+    && typeof intent.cell.r === 'number' && Number.isFinite(intent.cell.r) && Math.abs(intent.cell.r) <= 5000;
 }
 
 /** Mounted-weapon effects are displayed on the vehicle token but spend the gunner's AP. */

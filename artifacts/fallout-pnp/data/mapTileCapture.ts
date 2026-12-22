@@ -1,12 +1,14 @@
 import { Platform } from 'react-native';
 import type { GoogleMapGeoBounds, GoogleMapMosaic } from '@/context/types';
 import {
-  type ImageryLayer, type MosaicPlan, TILE_SIZE, planMosaic, tileProxyUrl,
+  type ImageryLayer, type MosaicPlan, TILE_SIZE, planMosaic, tileDirectUrl, tileProxyUrl,
 } from '@/data/mapTiles';
+import { optionalApiBase } from '@/data/optionalApi';
+
+const CORS_PROXY = 'https://corsproxy.io/?url=';
 
 export function mapApiBase(): string {
-  const domain = process.env.EXPO_PUBLIC_DOMAIN?.trim();
-  return domain ? `https://${domain}` : '';
+  return optionalApiBase() ?? '';
 }
 
 export const canCacheImagery = () => Platform.OS === 'web' && typeof document !== 'undefined';
@@ -31,9 +33,22 @@ async function stitchLayer(plan: MosaicPlan, layer: ImageryLayer): Promise<strin
   const ctx = canvas.getContext('2d');
   if (!ctx) throw new Error('Canvas is not available in this browser.');
   const jobs: Array<() => Promise<void>> = [];
+  const apiBase = mapApiBase();
   for (let y = plan.y0; y <= plan.y1; y += 1) for (let x = plan.x0; x <= plan.x1; x += 1) {
     jobs.push(async () => {
-      const img = await loadTile(tileProxyUrl(mapApiBase(), layer, plan.z, x, y));
+      const directUrl = tileDirectUrl(layer, plan.z, x, y);
+      const urls = [
+        ...(apiBase ? [tileProxyUrl(apiBase, layer, plan.z, x, y)] : []),
+        `${CORS_PROXY}${encodeURIComponent(directUrl)}`,
+      ];
+      let img: HTMLImageElement | undefined;
+      for (const url of urls) {
+        try {
+          img = await loadTile(url);
+          break;
+        } catch { /* try the next offline-compatible source */ }
+      }
+      if (!img) throw new Error('Map imagery is currently unavailable.');
       ctx.drawImage(img, (x - plan.x0) * TILE_SIZE, (y - plan.y0) * TILE_SIZE, TILE_SIZE, TILE_SIZE);
     });
   }

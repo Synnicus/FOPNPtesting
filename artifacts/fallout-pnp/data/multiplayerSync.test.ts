@@ -1,4 +1,7 @@
 import assert from 'node:assert/strict';
+import { computeReplicaDelta } from './replicaProtocol.ts';
+import { buildReplica } from './replicaState.ts';
+import { chunkReplicaData, ReplicaTransferAssembler, replicaJsonUtf8Size } from './replicaTransfer.ts';
 import {
   WireChunkAssembler, assetMatchesId, collectExternalAssetIds, externalizeDataUris, internalizeAssets, splitIntoWireChunks, wireChunkBytes,
 } from './wireChunks.ts';
@@ -12,6 +15,7 @@ import {
 } from './multiplayerSync.ts';
 import type { TacticalBoard } from './tacticalBoard.ts';
 import type { Character } from '../context/types.ts';
+import { jsonUtf8ByteLength } from './utf8Chunks.ts';
 
 const IMAGE = (() => { const body = 'iVBORw0KGgo' + 'A'.repeat(25_000); return `data:image/png;base64,${body.slice(0, body.length - (body.length % 4))}`; })();
 const OTHER = (() => { const body = 'iVBORw0KGgo' + 'B'.repeat(8_000); return `data:image/png;base64,${body.slice(0, body.length - (body.length % 4))}`; })();
@@ -261,6 +265,7 @@ test('asset chunks reassemble, verify the hash and refuse tampering', () => {
   const id = assetIdFor(IMAGE);
   const chunks = chunkAsset(id, IMAGE);
   assert.equal(chunks.length, Math.ceil(IMAGE.length / SYNC_CHUNK_CHARS));
+  assert.ok(chunks.every(chunk => jsonUtf8ByteLength({ characterId: 'p'.repeat(128), chunk }) <= 12_000));
   const assembler = new AssetAssembler();
   const results = [...chunks].reverse().map(chunk => assembler.accept(chunk, () => true));
   const done = results[results.length - 1];
@@ -295,6 +300,7 @@ test('animation events come from state changes only after a baseline exists', ()
   assert.deepEqual(events.map(event => event.kind).sort(), ['attack', 'damage', 'move', 'stance', 'stance']);
   assert.ok(events.every(isSyncEvent));
   assert.equal(isSyncEvent({ kind: 'move', characterId: 'a', from: { q: 0, r: 0 }, to: { q: 'x', r: 0 } }), false);
+  assert.equal(isSyncEvent({ kind: 'move', characterId: 'a', from: { q: 0, r: 0 }, to: { q: 0.25, r: 1.5 } }), true);
   assert.equal(isSyncEvent({ kind: 'bogus' }), false);
 });
 
@@ -368,4 +374,106 @@ test('a multi-megabyte campaign payload externalizes media, splits into <=12 KB 
   assert.ok(raw.every(chunk => wireChunkBytes(chunk) <= 12_000));
   assert.equal(raw.map(chunk => chunk.d).join(''), originalJson);
   assert.equal(assetMatchesId(assetIdFor('data:text/plain,a'), 'data:text/plain,b'), false);
+});
+
+test('multiplayer full and delta payloads stay within 12,000 UTF-8 bytes with localized board and encounter data', () => {
+  const localized = '外🌵é日本語مكتبة';
+  const characters = Array.from({ length: 180 }, (_, index) => ({
+    id: `pc-${index}`,
+    name: `${localized.repeat(8)}-${index}`,
+    type: 'pc' as const,
+    race: 'human',
+    currentHp: 20,
+    maxHp: 20,
+    currentAP: 6,
+    maxAP: 6,
+    isKnockedOut: false,
+    position: 'standing',
+    inStorage: false,
+  }));
+  const largeBoard = board({
+    tokens: characters.map((character, index) => ({
+      characterId: character.id, q: index % 20, r: Math.floor(index / 20), width: 1, length: 1, facing: 0, speedKph: 0,
+    })),
+    obstacles: Array.from({ length: 100 }, (_, index) => ({
+      id: `ob-${index}`, name: `${localized.repeat(10)} ${index}`,
+      q: index % 20, r: Math.floor(index / 20), width: 1, length: 1, facing: 0,
+    })) as never,
+  });
+  const view = buildSyncBoardView({
+    map: { id: 'm1', name: '荒地🌵', board: largeBoard },
+    library: [],
+    characters: characters as unknown as Character[],
+  }).view;
+  assert.equal(isSyncBoardView(view), true);
+
+  const boardFullJson = JSON.stringify({ kind: 'full', seq: 12, view });
+  const boardFullChunks = splitIntoWireChunks('board-full-unicode', boardFullJson);
+  const boardAssembler = new WireChunkAssembler();
+  let restoredBoard = '';
+  for (const chunk of [...boardFullChunks].reverse()) {
+    assert.ok(wireChunkBytes(chunk) <= 12_000);
+    const result = boardAssembler.accept(chunk);
+    if (result.status === 'complete') restoredBoard = result.data;
+  }
+  assert.equal(restoredBoard, boardFullJson);
+
+  const baseView = buildSyncBoardView(source(board())).view;
+  const boardDelta = diffBoardView(baseView, view, 2);
+  assert.ok(boardDelta && isSyncDelta(boardDelta));
+  const boardDeltaJson = JSON.stringify({ kind: 'delta', delta: boardDelta });
+  const boardDeltaChunks = splitIntoWireChunks('board-delta-unicode', boardDeltaJson);
+  let restoredDelta = '';
+  const deltaAssembler = new WireChunkAssembler();
+  for (const chunk of boardDeltaChunks) {
+    assert.ok(wireChunkBytes(chunk) <= 12_000);
+    const result = deltaAssembler.accept(chunk);
+    if (result.status === 'complete') restoredDelta = result.data;
+  }
+  assert.equal(restoredDelta, boardDeltaJson);
+
+  const encounterPresets = Array.from({ length: 32 }, (_, index) => ({
+    id: `encounter-${index}`,
+    name: `${localized.repeat(12)} ${index}`,
+    map: {
+      id: `encounter-map-${index}`,
+      name: `${localized.repeat(8)} ${index}`,
+      board: {
+        tokens: characters.slice(0, 12).map(character => ({ ...character })),
+        obstacles: largeBoard.obstacles.slice(0, 30).map(obstacle => ({ ...obstacle })),
+      },
+    },
+    characters: characters.slice(0, 8).map(character => ({ ...character, notes: localized.repeat(24) })),
+  }));
+  const replica = buildReplica({
+    characters: [],
+    initiativeEntries: [],
+    combatLogEntries: [],
+    currentRound: 1,
+    combatActive: false,
+    encounterPresets,
+  });
+  assert.equal((replica.encounterPresets as unknown[]).length, encounterPresets.length);
+  const replicaJson = JSON.stringify({ revision: 7, data: replica });
+  const replicaChunks = chunkReplicaData('localized-campaign', replicaJson);
+  const replicaAssembler = new ReplicaTransferAssembler();
+  let restoredReplica = '';
+  for (const chunk of [...replicaChunks].reverse()) {
+    assert.ok(replicaJsonUtf8Size(chunk) <= 12_000);
+    const result = replicaAssembler.accept(chunk);
+    if (result.status === 'complete') restoredReplica = result.data;
+  }
+  assert.equal(restoredReplica, replicaJson);
+
+  const replicaDelta = computeReplicaDelta({ ...replica, encounterPresets: [] }, replica, 7);
+  assert.ok(replicaDelta?.collections?.encounterPresets);
+  const replicaDeltaChunks = chunkReplicaData('localized-encounter-delta', JSON.stringify(replicaDelta));
+  const replicaDeltaAssembler = new ReplicaTransferAssembler();
+  let restoredReplicaDelta = '';
+  for (const chunk of replicaDeltaChunks) {
+    assert.ok(replicaJsonUtf8Size(chunk) <= 12_000);
+    const result = replicaDeltaAssembler.accept(chunk);
+    if (result.status === 'complete') restoredReplicaDelta = result.data;
+  }
+  assert.equal(restoredReplicaDelta, JSON.stringify(replicaDelta));
 });

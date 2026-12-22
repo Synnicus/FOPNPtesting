@@ -2,12 +2,12 @@ import { unzipSync, strFromU8 } from 'fflate';
 import type { GoogleMyMapData } from '@/context/types';
 import { MAX_GOOGLE_ICON_URI_LENGTH, parseKml } from '@/data/googleMyMaps';
 import { computeRegionBounds } from '@/data/mapTiles';
+import { optionalApiBase } from '@/data/optionalApi';
 
 export type ParsedGoogleMap = ReturnType<typeof parseKml>;
 
 function apiBase(): string {
-  const domain = process.env.EXPO_PUBLIC_DOMAIN?.trim();
-  return domain ? `https://${domain}` : '';
+  return optionalApiBase() ?? '';
 }
 
 const CORS_PROXY = 'https://corsproxy.io/?url=';
@@ -28,12 +28,15 @@ async function fetchText(url: string): Promise<string> {
 /** Fetch KML via the API server, falling back to a public CORS proxy when it is unavailable. */
 export async function fetchMyMapsKml(mid: string): Promise<string> {
   let apiError = 'API server unavailable';
-  try {
-    const kml = await fetchText(`${apiBase()}/api/maps/fetch-mymaps?mid=${encodeURIComponent(mid)}`);
-    if (kml.includes('<kml')) return kml;
-    apiError = 'API server returned unexpected data';
-  } catch (cause) {
-    apiError = cause instanceof Error ? cause.message : apiError;
+  const base = apiBase();
+  if (base) {
+    try {
+      const kml = await fetchText(`${base}/api/maps/fetch-mymaps?mid=${encodeURIComponent(mid)}`);
+      if (kml.includes('<kml')) return kml;
+      apiError = 'API server returned unexpected data';
+    } catch (cause) {
+      apiError = cause instanceof Error ? cause.message : apiError;
+    }
   }
   try {
     const kml = await fetchText(`${CORS_PROXY}${encodeURIComponent(googleKmlUrl(mid))}`);
@@ -61,7 +64,12 @@ function toBase64(bytes: Uint8Array): string {
 }
 
 async function fetchIconDataUri(href: string): Promise<string | undefined> {
-  const urls = [`${apiBase()}/api/maps/fetch-icon?url=${encodeURIComponent(href)}`, href];
+  const base = apiBase();
+  const urls = [
+    ...(base ? [`${base}/api/maps/fetch-icon?url=${encodeURIComponent(href)}`] : []),
+    `${CORS_PROXY}${encodeURIComponent(href)}`,
+    href,
+  ];
   for (const url of urls) {
     try {
       const res = await fetch(url);

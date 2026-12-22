@@ -17,7 +17,7 @@ import {
   planWalking, boardTokenFor, makeBoardToken, facingToward,
   clearPendingVehicleCollisionForStoredVehicle,
   movementObstacleOnPath, resolveDrivingVehicleTurn, walkingPathCells, isCharacterBoardAppearance,
-  nextVehiclePathCollision, isObstacleLibrary, type ObstacleLibrary, type TacticalBoard, type TacticalMap,
+  nextVehiclePathCollision, isObstacleLibrary, previewFreeWalking, type ObstacleLibrary, type TacticalBoard, type TacticalMap,
   type BoardCell, type VehicleCollisionEvent,
 } from '@/data/tacticalBoard';
 import { Platform } from 'react-native';
@@ -1957,9 +1957,23 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
     if (!gm && hasActiveInitiative && !isActiveTurn && !allowOutOfTurn) throw new Error('Rules-based movement requires this character’s active turn.');
     const facing = facingToward(token, cell, s.tacticalBoard.grid);
     const destination = { ...token, ...cell, ...(facing === null ? {} : { facing }) };
-    const blockingObstacle = movementObstacleOnPath(token, walkingPathCells(token, cell, s.tacticalBoard.grid), s.tacticalBoard);
-    if (blockingObstacle) throw new Error(`Movement is blocked by ${blockingObstacle.name}.`);
-    const movement = gm ? { cost: 0, token: destination } : planWalking(character, token, cell, s.tacticalBoard, `${s.currentRound}:${s.activeEntryId}`);
+    let movement: { cost: number; token: typeof destination };
+    if (s.tacticalBoard.movementMode === 'free') {
+      const preview = previewFreeWalking(
+        character,
+        token,
+        cell,
+        s.tacticalBoard,
+        `${s.currentRound}:${s.activeEntryId}`,
+        gm,
+      );
+      if (preview.error) throw new Error(preview.error);
+      movement = { cost: preview.cost, token: preview.token };
+    } else {
+      const blockingObstacle = movementObstacleOnPath(token, walkingPathCells(token, cell, s.tacticalBoard.grid), s.tacticalBoard);
+      if (blockingObstacle) throw new Error(`Movement is blocked by ${blockingObstacle.name}.`);
+      movement = gm ? { cost: 0, token: destination } : planWalking(character, token, cell, s.tacticalBoard, `${s.currentRound}:${s.activeEntryId}`);
+    }
     const movedToken = facing === null ? movement.token : { ...movement.token, facing };
     const tacticalBoard = { ...s.tacticalBoard, tokens: s.tacticalBoard.tokens.map(t => t.characterId === characterId ? movedToken : t) };
     if (!isTacticalBoard(tacticalBoard)) throw new Error('Position is outside the supported board coordinates.');
@@ -3781,7 +3795,16 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
         ? { ...character, vehicleTurnSpentRound: undefined }
         : character),
       initiativeEntries: sorted.map((e, i) => ({ ...e, isActive: i === 0, hasActed: false })),
-      tacticalBoard: { ...s.tacticalBoard, tokens: s.tacticalBoard.tokens.map(t => ({ ...t, path: undefined, lastMovedRound: undefined, movementTurn: undefined, movedMeters: 0, driverAttackedRound: undefined })) },
+      tacticalBoard: { ...s.tacticalBoard, tokens: s.tacticalBoard.tokens.map(t => ({
+        ...t,
+        path: undefined,
+        lastMovedRound: undefined,
+        movementTurn: undefined,
+        movedMeters: 0,
+        movementApProgress: undefined,
+        movementApCharged: undefined,
+        driverAttackedRound: undefined,
+      })) },
       tacticalError: null,
       currentRound: 1,
       combatActive: true,

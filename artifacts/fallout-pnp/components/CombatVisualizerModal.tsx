@@ -33,7 +33,7 @@ import {
   DEFAULT_OBSTACLE_EXTRUSION_HEIGHT_METERS, DEFAULT_OBSTACLE_THICKNESS_METERS,
   DEFAULT_OBSTACLE_HEIGHT_METERS, facingToward, footprint, makeBoardToken, migratePremadeObstacleHeights,
   mergeBoardTokenPatch, mergeCharacterBoardAppearance, movementObstacleOnPath,
-  nearestObstacleWallEdge, obstacleLibraryItemFor, obstacleLocalOffsetAtCell, obstacleOccupiedCells, previewWalking,
+   nearestObstacleWallEdge, obstacleLibraryItemFor, obstacleLocalOffsetAtCell, obstacleOccupiedCells, previewFreeWalking, previewWalking,
   reachableWalkingCells, tokenDistance, walkingPathCells,
   type BoardCell, type BoardToken, type ObstacleLibraryItem, type TacticalBoard,
 } from '@/data/tacticalBoard';
@@ -488,10 +488,12 @@ function LocalCombatVisualizerModal(p: CombatVisualizerModalProps) {
     }
     try {
       const token = board.tokens.find(item => item.characterId === id);
-      const blocker = token && movementObstacleOnPath(token, walkingPathCells(token, cell, board.grid), board);
-      if (blocker) { setNotice(`Movement is blocked by ${blocker.name}.`); return false; }
-      const destinationBlocker = token && boardPlacementBlocker({ ...token, ...cell }, board);
-      if (destinationBlocker) { setNotice(explainBlocker(destinationBlocker, 'Movement')); return false; }
+      if (board.movementMode !== 'free') {
+        const blocker = token && movementObstacleOnPath(token, walkingPathCells(token, cell, board.grid), board);
+        if (blocker) { setNotice(`Movement is blocked by ${blocker.name}.`); return false; }
+        const destinationBlocker = token && boardPlacementBlocker({ ...token, ...cell }, board);
+        if (destinationBlocker) { setNotice(explainBlocker(destinationBlocker, 'Movement')); return false; }
+      }
       if (isVehicle(id)) {
         if (!gm) { setNotice('Vehicles move by queued driving paths. Turn on GM placement to reposition freely.'); return false; }
         patch(id, cell);
@@ -689,6 +691,21 @@ function LocalCombatVisualizerModal(p: CombatVisualizerModalProps) {
   const movementTarget = movementMode ? movementDestination ?? movementHoverCell : null;
   const movementPreview = useMemo(() => {
     if (!movementMode || !movementActor || !movementToken || !movementTarget) return null;
+    if (board.movementMode === 'free') {
+      const preview = previewFreeWalking(
+        { ...movementActor, currentAP: hudCurrentAP },
+        movementToken,
+        movementTarget,
+        board,
+        `${app.currentRound}:${activeTurnEntry?.id ?? ''}`,
+        gm,
+      );
+      let error = preview.error;
+      if (initiativeOrderActive && activeId !== movementActor.id && outOfTurnApprovedId !== movementActor.id) {
+        error = 'Rules-based movement requires this character’s active turn.';
+      }
+      return { ...preview, error, cumulativeCost: preview.cumulativeCost };
+    }
     const destinationToken = { ...movementToken, ...movementTarget };
     const destinationBlocker = boardPlacementBlocker(destinationToken, board);
     const cells = walkingPathCells(movementToken, movementTarget, board.grid);
@@ -697,7 +714,18 @@ function LocalCombatVisualizerModal(p: CombatVisualizerModalProps) {
       const blocker = blockingObstacle
         ? { kind: 'obstacle' as const, id: blockingObstacle.id, name: blockingObstacle.name }
         : destinationBlocker;
-      return { cost: 0, cells, error: blocker ? explainBlocker(blocker, 'Movement') : null as string | null };
+      return {
+        cost: 0,
+        cumulativeCost: movementToken.movementApCharged ?? 0,
+        token: { ...movementToken, ...movementTarget },
+        cells,
+        distanceMeters: cells.length * board.metersPerCell,
+        horizontalMeters: cells.length * board.metersPerCell,
+        verticalMeters: 0,
+        warning: null,
+        points: [movementToken, movementTarget],
+        error: blocker ? explainBlocker(blocker, 'Movement') : null as string | null,
+      };
     }
     const preview = previewWalking(
       { ...movementActor, currentAP: hudCurrentAP },
@@ -711,7 +739,18 @@ function LocalCombatVisualizerModal(p: CombatVisualizerModalProps) {
       error = 'Rules-based movement requires this character’s active turn.';
     }
     if (destinationBlocker) error = explainBlocker(destinationBlocker, 'Movement');
-    return { cost: preview.cost, cells: preview.cells, error };
+    return {
+      cost: preview.cost,
+      cumulativeCost: (movementToken.movementApCharged ?? 0) + preview.cost,
+      token: preview.token,
+      cells: preview.cells,
+      distanceMeters: preview.cells.length * board.metersPerCell,
+      horizontalMeters: preview.cells.length * board.metersPerCell,
+      verticalMeters: 0,
+      warning: null,
+      points: [movementToken, movementTarget],
+      error,
+    };
   }, [movementMode, movementActor, movementToken, movementTarget, gm, board, chars, hudCurrentAP, app.currentRound, initiativeOrderActive, activeId, outOfTurnApprovedId]);
   const movementRangeId = selectedId ?? activeId;
   const movementRangeCharacter = movementRangeId ? chars.find(character => character.id === movementRangeId) : undefined;
@@ -722,7 +761,7 @@ function LocalCombatVisualizerModal(p: CombatVisualizerModalProps) {
     ? app.initiativeEntries.find(entry => entry.characterId === movementRangeId)
     : undefined;
   const movementRangeCells = useMemo(() => {
-    if (!movementRangeCharacter || !movementRangeToken || movementRangeCharacter.vehicle || movementRangeCharacter.combatDevice) return [];
+    if (board.movementMode === 'free' || !movementRangeCharacter || !movementRangeToken || movementRangeCharacter.vehicle || movementRangeCharacter.combatDevice) return [];
     return reachableWalkingCells(
       { ...movementRangeCharacter, currentAP: movementRangeEntry?.currentAP ?? movementRangeCharacter.currentAP },
       movementRangeToken,
@@ -765,7 +804,15 @@ function LocalCombatVisualizerModal(p: CombatVisualizerModalProps) {
         : null;
       const drivingFacing = character?.vehicle && token.path?.check === 'success' ? token.path.facing : null;
       const previewFacing = movementFacing ?? drivingFacing;
-      const previewToken = previewFacing === null ? token : { ...token, facing: previewFacing };
+      const movementPosition = board.movementMode === 'free' && movementMode
+        && token.characterId === movementActor?.id && movementPreview?.distanceMeters
+        ? { q: movementPreview.token.q, r: movementPreview.token.r }
+        : null;
+      const previewToken = {
+        ...token,
+        ...(movementPosition ?? {}),
+        ...(previewFacing === null ? {} : { facing: previewFacing }),
+      };
       return character ? applyCharacterBoardAppearance(previewToken, character) : previewToken;
     });
     if (pendingPlacement) {
@@ -777,12 +824,13 @@ function LocalCombatVisualizerModal(p: CombatVisualizerModalProps) {
       };
     }
     return tokens.some((token, index) => token !== board.tokens[index]) ? { ...board, tokens } : board;
-  }, [board, boardCharacters, pendingPlacement, movementMode, movementTarget, movementActor]);
+  }, [board, boardCharacters, pendingPlacement, movementMode, movementTarget, movementActor, movementPreview]);
   const cameraControlsEnabled = !gmTokenMoveId && !movementMode;
   const tokenDragEnabled = pendingPlacement
     ? true
-    : !!selectedId && !gm && !gmTokenMoveId && !movementMode && !targetingStep
-      && tab !== 'blast' && tab !== 'place' && tab !== 'spawn' && tab !== 'obstacles';
+    : ((!!selectedId && !gm && !gmTokenMoveId && !movementMode && !targetingStep
+      && tab !== 'blast' && tab !== 'place' && tab !== 'spawn' && tab !== 'obstacles')
+      || (board.movementMode === 'free' && movementMode && !!movementActor));
   const recordHudLog = useCallback((entry: string, persist = true, apSpent?: number) => {
     const loggedEntry = appendApSpentToCombatLog(entry, apSpent);
     setHudLogEntries(current => [...current, loggedEntry].slice(-4));
@@ -956,7 +1004,7 @@ function LocalCombatVisualizerModal(p: CombatVisualizerModalProps) {
     : -1;
   const nextStrayTarget = burst?.inside[p.burstFollowupActive ? followupTargetIndex + 1 : 0];
 
-  const onTap = (cell: BoardCell, hit: BoardHit | null, point?: { x: number; y: number }) => {
+  const onTap = (cell: BoardCell, hit: BoardHit | null, point?: { x: number; y: number }, position: BoardCell = cell) => {
     if (targetingStep && hit?.kind !== 'token' && hit?.kind !== 'crew') return;
     if (pendingPlacement) {
       const destination = { ...pendingPlacement, q: cell.q, r: cell.r };
@@ -966,12 +1014,16 @@ function LocalCombatVisualizerModal(p: CombatVisualizerModalProps) {
       setNotice('');
       return;
     }
+    if (gmTokenMoveId && board.movementMode === 'free') {
+      moveSelectedGmToken(position);
+      return;
+    }
     if (gmTokenMoveId) {
       moveSelectedGmToken(cell);
       return;
     }
     if (movementMode) {
-      setMovementDestination(cell);
+      setMovementDestination(board.movementMode === 'free' ? position : cell);
       setMovementHoverCell(null);
       setNotice('');
       return;
@@ -1011,6 +1063,7 @@ function LocalCombatVisualizerModal(p: CombatVisualizerModalProps) {
             elevation: 0,
             blocksMovement: pendingObstaclePlacement.blocksMovement ?? false,
             blocksSight: pendingObstaclePlacement.blocksSight ?? false,
+            climbable: pendingObstaclePlacement.climbable ?? false,
             ...(pendingObstaclePlacement.fo3ModelPath ? { collisionEnabled: pendingObstaclePlacement.collisionEnabled !== false } : {}),
             ...(pendingObstaclePlacement.displayMode === 'building' ? { buildingRulesVersion: 1 as const } : {}),
             ...(pendingObstaclePlacement.displayMode === 'building' && pendingObstaclePlacement.building?.doorwaySide
@@ -1250,17 +1303,56 @@ function LocalCombatVisualizerModal(p: CombatVisualizerModalProps) {
     };
     if (movementActor) withTurnOrderWarning(movementActor.id, startMovement);
   };
+  const beginFreeDragMovement = (characterId: string) => {
+    if (board.movementMode !== 'free' || pendingPlacement || gmTokenMoveId) return;
+    const character = chars.find(item => item.id === characterId);
+    if (!character || character.vehicle || character.combatDevice) return;
+    setMovementCharacterId(characterId);
+    setMovementDestination(null);
+    setMovementHoverCell(null);
+    setMovementMode(true);
+    clearTargetSelection();
+    setPopup(null);
+    setTab(null);
+  };
   const confirmMovement = () => {
     const destination = movementDestination ?? movementHoverCell;
     const characterId = movementCharacterId ?? movementActor?.id;
-    if (!movementMode || !characterId || !destination || !movementPreview || movementPreview.error || !movementPreview.cells.length) return;
+    if (!movementMode || !characterId || !destination || !movementPreview || movementPreview.error || movementPreview.distanceMeters < 0.001) return;
     if (move(characterId, destination, outOfTurnApprovedId === characterId)) {
       const movedMeters = Math.round(movementPreview.cells.length * board.metersPerCell * 100) / 100;
-      recordHudLog(tr('{0} moves {1} meters.', nameOf(characterId), movedMeters), true, movementPreview.cost);
+      const loggedMeters = board.movementMode === 'free'
+        ? Math.round(movementPreview.distanceMeters * 100) / 100
+        : movedMeters;
+      recordHudLog(tr('{0} moves {1} meters.', nameOf(characterId), loggedMeters), true, movementPreview.cost);
       cancelMovement();
     }
   };
-  const handleTokenDrop = (characterId: string, cell: BoardCell) => {
+  const setMovementStyle = (style: 'grid-snap' | 'free') => {
+    if (!gm || style === (board.movementMode ?? 'grid-snap')) return;
+    try {
+      app.updateTacticalBoard(current => ({
+        ...current,
+        movementMode: style,
+        tokens: style === 'grid-snap'
+          ? current.tokens.map(token => {
+            const r = Math.max(0, Math.min(current.rows - 1, Math.round(token.r)));
+            if (current.grid === 'square') {
+              return { ...token, q: Math.max(0, Math.min(current.columns - 1, Math.round(token.q))), r };
+            }
+            const rowOffset = Math.floor(r / 2);
+            const column = Math.max(0, Math.min(current.columns - 1, Math.round(token.q) + rowOffset));
+            return { ...token, q: column - rowOffset, r };
+          })
+          : current.tokens,
+      }));
+      cancelMovement();
+      setNotice('');
+    } catch (error) {
+      setNotice(error instanceof Error ? error.message : 'Movement mode could not be changed.');
+    }
+  };
+  const handleTokenDrop = (characterId: string, cell: BoardCell, position: BoardCell = cell) => {
     setSelectedId(characterId);
     if (pendingPlacement?.characterId === characterId) {
       move(characterId, cell);
@@ -1268,7 +1360,8 @@ function LocalCombatVisualizerModal(p: CombatVisualizerModalProps) {
     }
     if (pendingPlacement) return;
     const token = board.tokens.find(item => item.characterId === characterId);
-    if (!token || (token.q === cell.q && token.r === cell.r)) return;
+    const destination = board.movementMode === 'free' ? position : cell;
+    if (!token || (token.q === destination.q && token.r === destination.r)) return;
     if (isVehicle(characterId)) {
       setNotice(tr('Vehicles move by queued driving paths. Turn on GM placement to reposition freely.'));
       return;
@@ -1277,10 +1370,17 @@ function LocalCombatVisualizerModal(p: CombatVisualizerModalProps) {
       setObstacleId(null);
       setMovingObstacleId(null);
       setEditingObstacleFootprint(false);
-      setMovementCharacterId(characterId);
-      setMovementDestination(cell);
-      setMovementHoverCell(null);
-      setMovementMode(true);
+      if (board.movementMode === 'free') {
+        setMovementCharacterId(characterId);
+        setMovementDestination(destination);
+        setMovementHoverCell(null);
+        setMovementMode(true);
+      } else {
+        setMovementCharacterId(characterId);
+        setMovementDestination(cell);
+        setMovementHoverCell(null);
+        setMovementMode(true);
+      }
       clearTargetSelection();
       setPopup(null);
       setTab(null);
@@ -1872,68 +1972,76 @@ function LocalCombatVisualizerModal(p: CombatVisualizerModalProps) {
             >
               <View style={{ flexDirection: 'row', alignItems: 'center', gap: 8 }}>
                 <Text style={{ flex: 1, color: c.primary, fontSize: 10, fontWeight: '900', letterSpacing: 1 }}>
-                  {tr('MAP SETTINGS')}
+                  {tr('ENCOUNTER SETTINGS')}
                 </Text>
-                <Touch accessibilityLabel={tr('Close map menu')} onPress={() => { setMapMenuOpen(false); setMapEditor(null); }} style={{ padding: 4 }}>
+                <Touch accessibilityLabel={tr('Close encounter settings')} onPress={() => { setMapMenuOpen(false); setMapEditor(null); }} style={{ padding: 4 }}>
                   <Feather name="x" size={17} color={c.primary} />
                 </Touch>
               </View>
-              <View style={{ gap: 5 }}>
-                <Text style={{ color: c.mutedForeground, fontSize: 9, fontWeight: '900', letterSpacing: 0.8 }}>{tr('LOAD MAP')}</Text>
+              <View style={{
+                padding: 9,
+                gap: 8,
+                borderWidth: 1,
+                borderColor: c.border,
+                borderRadius: 9,
+                backgroundColor: c.card,
+              }}>
+                <Text style={{ color: c.primary, fontSize: 9, fontWeight: '900', letterSpacing: 0.8 }}>{tr('LOAD ENCOUNTER')}</Text>
                 <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={{ gap: 5, alignItems: 'center' }}>
                   {app.tacticalMaps.map(map => (
                     <Btn
                       key={map.id}
                       compact
                       testID={`combat-visualizer-load-map-${map.id}`}
-                      label={map.id === app.activeTacticalMapId ? `${tr('CURRENT')}: ${map.name}` : `${tr('LOAD')}: ${map.name}`}
+                      label={map.id === app.activeTacticalMapId ? `${tr('CURRENT')}: ${map.name}` : `${tr('LOAD ENCOUNTER')}: ${map.name}`}
                       active={map.id === app.activeTacticalMapId}
-                      a11y={tr('Load map {0}', map.name)}
+                      a11y={tr('Load encounter {0}', map.name)}
                       onPress={() => selectMap(map.id)}
                     />
                   ))}
                 </ScrollView>
-              </View>
-              <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: 5 }}>
-                <Btn compact icon="save" label={tr('SAVE MAP')} a11y={tr('Save current map')} onPress={saveCurrentMap} />
-                <Btn compact icon="plus" label={tr('NEW')} a11y={tr('Create a map')}
-                  onPress={() => { setMapNameDraft(''); setMapEditor('create'); setMapSaveNotice(''); }} />
-                <Btn compact icon="edit-2" label={tr('RENAME')} a11y={tr('Rename current map')}
-                  onPress={() => { setMapNameDraft(app.tacticalMaps.find(map => map.id === app.activeTacticalMapId)?.name ?? ''); setMapEditor('rename'); }} />
-                <Btn compact icon="copy" label={tr('DUPLICATE')} a11y={tr('Duplicate current map')}
-                  testID="combat-visualizer-map-duplicate" onPress={duplicateMap} />
-                <Btn compact icon="trash-2" label={tr('DELETE')} a11y={tr('Delete current map')}
-                  danger onPress={() => setMapEditor('delete')} disabled={app.tacticalMaps.length <= 1} />
-              </View>
-              {mapEditor === 'create' || mapEditor === 'rename' ? (
-                <View style={{ flexDirection: 'row', gap: 6, alignItems: 'center' }}>
-                  <TextInput
-                    value={mapNameDraft}
-                    onChangeText={setMapNameDraft}
-                    onSubmitEditing={saveMapName}
-                    autoFocus
-                    maxLength={80}
-                    returnKeyType="done"
-                    accessibilityLabel={tr('Map name')}
-                    placeholder={tr('Enter map name')}
-                    style={{ flex: 1, minWidth: 80, color: c.text, borderWidth: 1, borderColor: c.border, borderRadius: 7, paddingHorizontal: 8, paddingVertical: 6, backgroundColor: c.card }}
-                  />
-                  <Btn compact icon="check" label={tr('SAVE')} active onPress={saveMapName} />
-                  <Btn compact icon="x" label={tr('CANCEL')} onPress={() => setMapEditor(null)} />
+                <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: 5 }}>
+                  <Btn compact icon="save" label={tr('UPDATE ENCOUNTER')} a11y={tr('Update current encounter')} onPress={saveCurrentMap} />
+                  <Btn compact icon="plus" label={tr('NEW')} a11y={tr('Create an encounter')}
+                    onPress={() => { setMapNameDraft(''); setMapEditor('create'); setMapSaveNotice(''); }} />
+                  <Btn compact icon="edit-2" label={tr('RENAME')} a11y={tr('Rename current encounter')}
+                    onPress={() => { setMapNameDraft(app.tacticalMaps.find(map => map.id === app.activeTacticalMapId)?.name ?? ''); setMapEditor('rename'); }} />
+                  <Btn compact icon="copy" label={tr('DUPLICATE')} a11y={tr('Duplicate current encounter')}
+                    testID="combat-visualizer-map-duplicate" onPress={duplicateMap} />
+                  <Btn compact icon="trash-2" label={tr('DELETE')} a11y={tr('Delete current encounter')}
+                    danger onPress={() => setMapEditor('delete')} disabled={app.tacticalMaps.length <= 1} />
                 </View>
-              ) : null}
-              {mapEditor === 'delete' ? (
-                <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: 6, alignItems: 'center' }}>
-                  <Text style={{ flex: 1, minWidth: 150, color: c.text, fontSize: 10 }}>
-                    {tr('Delete {0} and its board setup?', app.tacticalMaps.find(map => map.id === app.activeTacticalMapId)?.name ?? '')}
-                  </Text>
-                  <Btn compact icon="trash-2" label={tr('DELETE')} danger onPress={deleteMap} />
-                  <Btn compact icon="x" label={tr('CANCEL')} onPress={() => setMapEditor(null)} />
-                </View>
-              ) : null}
-              {mapSaveNotice ? <Note>{mapSaveNotice}</Note> : null}
-              <Note>{tr('Map changes also save automatically with this campaign.')}</Note>
-              <EncounterPresetControls compact />
+                {mapEditor === 'create' || mapEditor === 'rename' ? (
+                  <View style={{ flexDirection: 'row', gap: 6, alignItems: 'center' }}>
+                    <TextInput
+                      value={mapNameDraft}
+                      onChangeText={setMapNameDraft}
+                      onSubmitEditing={saveMapName}
+                      autoFocus
+                      maxLength={80}
+                      returnKeyType="done"
+                      accessibilityLabel={tr('Encounter name')}
+                      placeholder={tr('Enter encounter name')}
+                      style={{ flex: 1, minWidth: 80, color: c.text, borderWidth: 1, borderColor: c.border, borderRadius: 7, paddingHorizontal: 8, paddingVertical: 6, backgroundColor: c.card }}
+                    />
+                    <Btn compact icon="check" label={tr('SAVE')} active onPress={saveMapName} />
+                    <Btn compact icon="x" label={tr('CANCEL')} onPress={() => setMapEditor(null)} />
+                  </View>
+                ) : null}
+                {mapEditor === 'delete' ? (
+                  <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: 6, alignItems: 'center' }}>
+                    <Text style={{ flex: 1, minWidth: 150, color: c.text, fontSize: 10 }}>
+                      {tr('Delete encounter {0} and its board setup?', app.tacticalMaps.find(map => map.id === app.activeTacticalMapId)?.name ?? '')}
+                    </Text>
+                    <Btn compact icon="trash-2" label={tr('DELETE')} danger onPress={deleteMap} />
+                    <Btn compact icon="x" label={tr('CANCEL')} onPress={() => setMapEditor(null)} />
+                  </View>
+                ) : null}
+                {mapSaveNotice ? <Note>{mapSaveNotice}</Note> : null}
+                <Note>{tr('Encounter changes also save automatically with this campaign.')}</Note>
+                <Text style={{ color: c.primary, fontSize: 9, fontWeight: '900', letterSpacing: 0.8 }}>{tr('SAVED ENCOUNTERS')}</Text>
+                <EncounterPresetControls compact embedded />
+              </View>
               <SettingsPanel
                 board={board}
                 update={fn => {
@@ -2168,6 +2276,7 @@ function LocalCombatVisualizerModal(p: CombatVisualizerModalProps) {
               showFacingIndicator
               activeId={activeId} movementRangeCells={movementRangeCells}
               pathCells={movementMode ? movementPreview?.cells ?? null : visibleDrivePathCells}
+              movementPoints={board.movementMode === 'free' && movementMode ? movementPreview?.points ?? null : null}
               pathColor={movementMode ? (movementPreview?.error ? c.destructive : '#39c96a') : visibleDrivePathBlocked ? c.destructive : undefined}
               sightlineCells={sightline?.cells} sightlineColor={sightline?.clear ? c.primary : c.destructive}
               sightAttackerId={visualAim?.attackerId} sightDefenderId={visualAim?.defenderId}
@@ -2176,8 +2285,14 @@ function LocalCombatVisualizerModal(p: CombatVisualizerModalProps) {
               burstCone={burst?.cone} burstTargetIds={burstTargetIds} selectedObstacleId={obstacleId}
               editingObstacleFootprint={editingObstacleFootprint}
               centerRef={centerRef} panMode={cameraPan} cameraControlsEnabled={cameraControlsEnabled} dragEnabled={tokenDragEnabled}
-              dragTokenId={pendingPlacement?.characterId ?? selectedId} onTap={onTap}
-              onHover={movementMode ? cell => setMovementHoverCell(current => current?.q === cell?.q && current?.r === cell?.r ? current : cell) : undefined}
+              freeMovementEnabled={board.movementMode === 'free' && !pendingPlacement}
+              freeMovementActive={board.movementMode === 'free' && movementMode}
+              dragTokenId={pendingPlacement?.characterId ?? (movementMode ? movementCharacterId ?? movementActor?.id : selectedId)} onTap={onTap}
+              onFreeMoveStart={beginFreeDragMovement}
+              onHover={movementMode ? (cell, _hit, position) => {
+                const next = board.movementMode === 'free' ? position ?? cell : cell;
+                setMovementHoverCell(current => current?.q === next?.q && current?.r === next?.r ? current : next);
+              } : undefined}
               onDrop={handleTokenDrop}
               onFallback={message => { setNotice(message); setThreeD(false); setCameraPan(false); }}
               onCameraPoseChange={p.onCameraPoseChange} />
@@ -2197,14 +2312,21 @@ function LocalCombatVisualizerModal(p: CombatVisualizerModalProps) {
               showFacingIndicator
               activeId={activeId} movementRangeCells={movementRangeCells}
               pathCells={movementMode ? movementPreview?.cells ?? null : visibleDrivePathCells}
+              movementPoints={board.movementMode === 'free' && movementMode ? movementPreview?.points ?? null : null}
               pathColor={movementMode ? (movementPreview?.error ? c.destructive : '#39c96a') : visibleDrivePathBlocked ? c.destructive : undefined}
               sightlineCells={sightline?.cells} sightlineColor={sightline?.clear ? c.primary : c.destructive}
               impact={tab === 'blast' ? impact : null} blastZoneCells={displayedBlastZoneCellHighlights}
               rings={tab === 'blast' ? rings : EMPTY_AREA_RINGS}
               burstCone={burst?.cone} burstTargetIds={burstTargetIds} selectedObstacleId={obstacleId}
-              dragEnabled={tokenDragEnabled} dragTokenId={pendingPlacement?.characterId ?? selectedId}
+              dragEnabled={tokenDragEnabled} dragTokenId={pendingPlacement?.characterId ?? (movementMode ? movementCharacterId ?? movementActor?.id : selectedId)}
+              freeMovementEnabled={board.movementMode === 'free' && !pendingPlacement}
+              freeMovementActive={board.movementMode === 'free' && movementMode}
+              onFreeMoveStart={beginFreeDragMovement}
               cameraControlsEnabled={cameraControlsEnabled} centerRef={centerRef} onTap={onTap}
-              onHover={movementMode ? cell => setMovementHoverCell(current => current?.q === cell?.q && current?.r === cell?.r ? current : cell) : undefined}
+              onHover={movementMode ? (cell, _hit, position) => {
+                const next = board.movementMode === 'free' ? position ?? cell : cell;
+                setMovementHoverCell(current => current?.q === next?.q && current?.r === next?.r ? current : next);
+              } : undefined}
               onDrop={handleTokenDrop}
               />
           )}
@@ -2605,9 +2727,26 @@ function LocalCombatVisualizerModal(p: CombatVisualizerModalProps) {
                   {movementPreview ? (
                     <>
                       <Text numberOfLines={1} style={{ width: '100%', color: c.text, fontSize: 9, textAlign: 'center' }}>
-                        {tr('MOVE COST {0} AP · AP AFTER {1}', movementPreview.cost, Math.max(0, hudCurrentAP - movementPreview.cost))}
+                        {board.grid === 'hex'
+                          ? tr('MOVE {0} M · {1} HEX · CUMULATIVE {2} AP · THIS MOVE {3} AP · AP AFTER {4}',
+                            movementPreview.distanceMeters.toFixed(2),
+                            (movementPreview.horizontalMeters / board.metersPerCell).toFixed(2),
+                            movementPreview.cumulativeCost,
+                            movementPreview.cost,
+                            Math.max(0, hudCurrentAP - movementPreview.cost))
+                          : tr('MOVE {0} M · CUMULATIVE {1} AP · THIS MOVE {2} AP · AP AFTER {3}',
+                            movementPreview.distanceMeters.toFixed(2),
+                            movementPreview.cumulativeCost,
+                            movementPreview.cost,
+                            Math.max(0, hudCurrentAP - movementPreview.cost))}
                       </Text>
+                      {board.movementMode === 'free' ? (
+                        <Text numberOfLines={1} style={{ width: '100%', color: c.mutedForeground, fontSize: 8, textAlign: 'center' }}>
+                          {tr('HORIZONTAL {0} M · CLIMB {1} M', movementPreview.horizontalMeters.toFixed(2), movementPreview.verticalMeters.toFixed(2))}
+                        </Text>
+                      ) : null}
                       {movementPreview.error ? <Text numberOfLines={2} style={{ width: '100%', color: c.destructive, fontSize: 9, textAlign: 'center' }}>{tr(movementPreview.error)}</Text> : null}
+                      {movementPreview.warning ? <Text numberOfLines={2} style={{ width: '100%', color: c.mutedForeground, fontSize: 9, textAlign: 'center' }}>{tr(movementPreview.warning)}</Text> : null}
                     </>
                   ) : (
                     <Text numberOfLines={2} style={{ width: '100%', color: c.mutedForeground, fontSize: 9, textAlign: 'center' }}>
@@ -2617,7 +2756,7 @@ function LocalCombatVisualizerModal(p: CombatVisualizerModalProps) {
                 </View>
                 <View style={{ flexDirection: 'row', alignItems: 'center', justifyContent: 'center', gap: 8 }}>
                   <Btn compact icon="check" label={tr('CONFIRM')} active
-                    disabled={!movementPreview || !!movementPreview.error || !movementPreview.cells.length}
+                    disabled={!movementPreview || !!movementPreview.error || movementPreview.distanceMeters < 0.001}
                     onPress={confirmMovement} />
                   <Btn compact icon="x" label={tr('CANCEL')} onPress={cancelMovement} />
                 </View>
@@ -2826,6 +2965,9 @@ function LocalCombatVisualizerModal(p: CombatVisualizerModalProps) {
               canMove={canMove}
               movementPreviewAP={movementPreview ? hudCurrentAP - movementPreview.cost : null}
               movementPreviewInvalid={!!movementPreview?.error}
+              movementStyle={board.movementMode ?? 'grid-snap'}
+              canChangeMovementStyle={gm}
+              onMovementStyleChange={setMovementStyle}
               onToggleMove={() => movementMode ? cancelMovement() : beginMovement()}
               onAttack={() => {
                 const characterId = hudCharacter?.id;

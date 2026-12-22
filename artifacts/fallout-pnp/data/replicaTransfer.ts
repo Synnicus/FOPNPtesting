@@ -1,6 +1,12 @@
-export const REPLICA_TRANSFER_CHUNK_CHARS = 8_000;
-export const MAX_REPLICA_TRANSFER_CHARS = 16_000_000;
-const MAX_REPLICA_TRANSFER_CHUNKS = Math.ceil(MAX_REPLICA_TRANSFER_CHARS / REPLICA_TRANSFER_CHUNK_CHARS);
+import {
+  MAX_MULTIPLAYER_PACKET_BYTES, jsonUtf8ByteLength, splitJsonStringToPackets, utf8ByteLength,
+} from './utf8Chunks.ts';
+
+export const REPLICA_TRANSFER_CHUNK_CHARS = 11_000;
+export const MAX_REPLICA_TRANSFER_BYTES = 16_000_000;
+/** @deprecated This limit is measured in UTF-8 bytes, not JavaScript characters. */
+export const MAX_REPLICA_TRANSFER_CHARS = MAX_REPLICA_TRANSFER_BYTES;
+const MAX_REPLICA_TRANSFER_CHUNKS = Math.ceil(MAX_REPLICA_TRANSFER_BYTES / 1_000);
 
 export interface ReplicaTransferChunk {
   transferId: string;
@@ -10,21 +16,7 @@ export interface ReplicaTransferChunk {
 }
 
 export function replicaJsonUtf8Size(value: unknown): number {
-  const json = JSON.stringify(value);
-  let bytes = 0;
-  for (let index = 0; index < json.length; index += 1) {
-    const code = json.charCodeAt(index);
-    if (code <= 0x7f) bytes += 1;
-    else if (code <= 0x7ff) bytes += 2;
-    else if (code >= 0xd800 && code <= 0xdbff
-      && index + 1 < json.length
-      && json.charCodeAt(index + 1) >= 0xdc00
-      && json.charCodeAt(index + 1) <= 0xdfff) {
-      bytes += 4;
-      index += 1;
-    } else bytes += 3;
-  }
-  return bytes;
+  return jsonUtf8ByteLength(value);
 }
 
 export type ReplicaTransferResult =
@@ -37,70 +29,66 @@ export function isReplicaTransferChunk(value: unknown): value is ReplicaTransfer
   const chunk = value as Partial<ReplicaTransferChunk>;
   return typeof chunk.transferId === 'string' && chunk.transferId.length > 0 && chunk.transferId.length <= 128
     && Number.isSafeInteger(chunk.index) && Number.isSafeInteger(chunk.count)
-    && typeof chunk.data === 'string';
+    && (chunk.count as number) >= 1 && (chunk.count as number) <= MAX_REPLICA_TRANSFER_CHUNKS
+    && (chunk.index as number) >= 0 && (chunk.index as number) < (chunk.count as number)
+    && typeof chunk.data === 'string' && chunk.data.length >= 1 && chunk.data.length <= REPLICA_TRANSFER_CHUNK_CHARS
+    && jsonUtf8ByteLength(value) <= MAX_MULTIPLAYER_PACKET_BYTES;
 }
 
 export function chunkReplicaData(transferId: string, data: string): ReplicaTransferChunk[] {
   if (!transferId || transferId.length > 128) throw new Error('Invalid campaign-copy transfer ID.');
-  if (!data || data.length > MAX_REPLICA_TRANSFER_CHARS) {
+  if (!data || utf8ByteLength(data) > MAX_REPLICA_TRANSFER_BYTES) {
     throw new Error('The campaign copy exceeds the multiplayer transfer limit.');
   }
-  const count = Math.ceil(data.length / REPLICA_TRANSFER_CHUNK_CHARS);
-  return Array.from({ length: count }, (_, index) => ({
-    transferId,
-    index,
-    count,
-    data: data.slice(index * REPLICA_TRANSFER_CHUNK_CHARS, (index + 1) * REPLICA_TRANSFER_CHUNK_CHARS),
-  }));
+  return splitJsonStringToPackets(
+    data,
+    (index, count, slice) => ({ transferId, index, count, data: slice }),
+    MAX_MULTIPLAYER_PACKET_BYTES,
+  );
 }
 
 /** Reassembles the host's explicitly requested campaign copy from bounded-size packets. */
 export class ReplicaTransferAssembler {
-  private transferId: string | null = null;
-  private count = 0;
-  private received = 0;
-  private chars = 0;
-  private chunks: (string | undefined)[] = [];
+  private partial = new Map<string, {
+    count: number;
+    received: number;
+    bytes: number;
+    chunks: (string | undefined)[];
+  }>();
 
   accept(chunk: ReplicaTransferChunk): ReplicaTransferResult {
     const reject = (reason: string): ReplicaTransferResult => {
-      this.clear();
+      if (typeof chunk?.transferId === 'string') this.partial.delete(chunk.transferId);
       return { status: 'rejected', reason };
     };
-    if (!isReplicaTransferChunk(chunk) || chunk.count < 1 || chunk.count > MAX_REPLICA_TRANSFER_CHUNKS
-      || chunk.index < 0 || chunk.index >= chunk.count || chunk.data.length < 1
-      || chunk.data.length > REPLICA_TRANSFER_CHUNK_CHARS
-      || (chunk.index < chunk.count - 1 && chunk.data.length !== REPLICA_TRANSFER_CHUNK_CHARS)) {
+    if (!isReplicaTransferChunk(chunk)) {
       return reject('Invalid campaign-copy chunk.');
     }
-    if (this.transferId !== chunk.transferId) {
-      this.transferId = chunk.transferId;
-      this.count = chunk.count;
-      this.received = 0;
-      this.chars = 0;
-      this.chunks = new Array(chunk.count);
-    } else if (this.count !== chunk.count) {
+    let entry = this.partial.get(chunk.transferId);
+    if (!entry) {
+      if (this.partial.size >= 8) this.partial.delete(this.partial.keys().next().value as string);
+      entry = { count: chunk.count, received: 0, bytes: 0, chunks: new Array(chunk.count) };
+      this.partial.set(chunk.transferId, entry);
+    } else if (entry.count !== chunk.count) {
       return reject('Campaign-copy chunk count changed during transfer.');
     }
-    const previous = this.chunks[chunk.index];
+    const previous = entry.chunks[chunk.index];
     if (previous !== undefined && previous !== chunk.data) return reject('Conflicting campaign-copy chunk.');
     if (previous === undefined) {
-      this.chunks[chunk.index] = chunk.data;
-      this.received += 1;
-      this.chars += chunk.data.length;
-      if (this.chars > MAX_REPLICA_TRANSFER_CHARS) return reject('Campaign copy exceeds the transfer limit.');
+      entry.chunks[chunk.index] = chunk.data;
+      entry.received += 1;
+      entry.bytes += utf8ByteLength(chunk.data);
+      if (entry.bytes > MAX_REPLICA_TRANSFER_BYTES) return reject('Campaign copy exceeds the transfer limit.');
     }
-    if (this.received < this.count) return { status: 'partial', received: this.received, count: this.count };
-    const data = this.chunks.join('');
-    this.clear();
+    if (entry.received < entry.count) {
+      return { status: 'partial', received: entry.received, count: entry.count };
+    }
+    const data = entry.chunks.join('');
+    this.partial.delete(chunk.transferId);
     return { status: 'complete', data };
   }
 
   clear() {
-    this.transferId = null;
-    this.count = 0;
-    this.received = 0;
-    this.chars = 0;
-    this.chunks = [];
+    this.partial.clear();
   }
 }

@@ -2,6 +2,7 @@ import React, { useEffect, useMemo, useRef, useState } from 'react';
 import { Image, Modal, ScrollView, View, useWindowDimensions, type ViewStyle } from 'react-native';
 import { LocalizedText as Text, LocalizedTouchableOpacity as Touch } from '@/components/LocalizedText';
 import { useColors } from '@/hooks/useColors';
+import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import {
   createTacticalBoard,
   MAX_OBSTACLE_IMAGE_LENGTH,
@@ -9,6 +10,11 @@ import {
   isObstacleImage,
   type BoardCell,
   type BuildingDefinition,
+  type BuildingGridLayout,
+  type BuildingGridWall,
+  type BuildingGridPart,
+  type BuildingWallKind,
+  type BuildingPartKind,
   type BuildingRoofStyle,
   type BuildingWallSide,
   type BuildingWallTexture,
@@ -23,6 +29,7 @@ import { pickBoardModel } from './modelAssetPicker';
 import Board3DCanvas from './Board3DCanvas';
 import { ColorControl } from './ModelColorPicker';
 import { sampleBuildingCornerBeamColor, sampleBuildingCornerBeamColorAsync } from '@/data/buildingGeometry';
+import { BUILDING_MATERIAL_CHOICES, buildingMaterialUri } from '@/data/buildingMaterials';
 
 const SIDES: BuildingWallSide[] = ['north', 'east', 'south', 'west'];
 const SIDE_LABELS: Record<BuildingWallSide, string> = {
@@ -31,7 +38,7 @@ const SIDE_LABELS: Record<BuildingWallSide, string> = {
   south: 'SOUTH',
   west: 'WEST',
 };
-const ROOFS: BuildingRoofStyle[] = ['none', 'flat', 'gable', 'pyramid'];
+const ROOFS: BuildingRoofStyle[] = ['none', 'flat', 'gable', 'pyramid', 'corrugated', 'ruined'];
 const DEFAULT_WALL: BuildingWallTexture = { repeatX: 1, repeatY: 1, repeatAtEnds: false };
 const clamp = (value: number, min: number, max: number) => Math.min(max, Math.max(min, value));
 const validDimension = (value: number) => Number.isInteger(value) && value >= 1 && value <= 20;
@@ -52,8 +59,16 @@ function initialBuilding(item: ObstacleLibraryItem): BuildingDefinition {
       repeatAtEnds: wall?.repeatAtEnds ?? DEFAULT_WALL.repeatAtEnds,
     };
   }
+  const gridLayout = existing?.gridLayout ?? makeDefaultGridLayout(item.width, item.length);
   return {
     walls,
+    gridLayout: {
+      ...gridLayout,
+      walls: gridLayout.walls.map(wall => ({ ...wall })),
+      floors: gridLayout.floors.map(floor => ({ ...floor })),
+      parts: gridLayout.parts.map(part => ({ ...part })),
+      materials: gridLayout.materials.map(material => ({ ...material })),
+    },
     roofStyle: existing?.roofStyle ?? 'none',
     cornerBeams: existing?.cornerBeams ?? true,
     cornerBeamColor: existing?.cornerBeamColor,
@@ -81,24 +96,63 @@ function initialBuilding(item: ObstacleLibraryItem): BuildingDefinition {
   };
 }
 
+function makeDefaultGridLayout(width: number, length: number): BuildingGridLayout {
+  const safeWidth = clamp(Math.round(width || 1), 1, 20);
+  const safeLength = clamp(Math.round(length || 1), 1, 20);
+  const walls: BuildingGridWall[] = [];
+  const floors = [];
+  for (let x = 0; x < safeWidth; x += 1) {
+    for (let z = 0; z < safeLength; z += 1) {
+      floors.push({ x, z, level: 0, materialId: 'wasteland-wood' });
+      if (z === 0) walls.push({ x, z, level: 0, side: 'north', kind: 'wall', materialId: 'wasteland-wood' });
+      if (z === safeLength - 1) walls.push({ x, z, level: 0, side: 'south', kind: 'wall', materialId: 'wasteland-wood' });
+      if (x === 0) walls.push({ x, z, level: 0, side: 'west', kind: 'wall', materialId: 'wasteland-wood' });
+      if (x === safeWidth - 1) walls.push({ x, z, level: 0, side: 'east', kind: 'wall', materialId: 'wasteland-wood' });
+    }
+  }
+  return {
+    width: safeWidth,
+    depth: safeLength,
+    levels: 1,
+    levelHeight: 2.6,
+    walls,
+    floors,
+    parts: [],
+    materials: BUILDING_MATERIAL_CHOICES.map(choice => ({
+      id: choice.id, name: choice.name, builtinId: choice.id,
+    })),
+  };
+}
+
 export default function BuildingLibraryItemEditor({
   item,
   onClose,
   onSave,
+  fullScreen = false,
 }: {
   item: ObstacleLibraryItem;
   onClose: () => void;
   onSave: (item: ObstacleLibraryItem) => string | undefined;
+  fullScreen?: boolean;
 }) {
   const colors = useColors();
+  const insets = useSafeAreaInsets();
   const { height: screenHeight } = useWindowDimensions();
   const [width, setWidth] = useState(clamp(Math.round(item.width || 1), 1, 20));
   const [length, setLength] = useState(clamp(Math.round(item.length || 1), 1, 20));
-  const [wallHeight, setWallHeight] = useState(clamp(item.defaultHeight ?? 2.5, 0.1, 10));
+  const [wallHeight, setWallHeight] = useState(clamp(
+    item.building?.gridLayout?.levelHeight ?? item.defaultHeight ?? 2.5, 0.1, 10,
+  ));
   const [blocksMovement, setBlocksMovement] = useState(item.blocksMovement ?? false);
   const [blocksSight, setBlocksSight] = useState(item.blocksSight ?? false);
+  const [climbable, setClimbable] = useState(item.climbable ?? false);
   const [building, setBuilding] = useState<BuildingDefinition>(() => initialBuilding(item));
   const [selectedSide, setSelectedSide] = useState<BuildingWallSide>('north');
+  const [activeFloor, setActiveFloor] = useState(0);
+  const [activeGridTool, setActiveGridTool] = useState<
+    'wall' | 'door' | 'window' | 'stairs' | 'railing' | 'overhang' | 'bridge' | 'floor' | 'erase'
+  >('wall');
+  const [selectedMaterialId, setSelectedMaterialId] = useState('wasteland-wood');
   const [message, setMessage] = useState('');
   const previewCenter = useRef<BoardCell>({ q: 6, r: 6 });
   const previewObstacle = useMemo<BoardObstacle>(() => ({
@@ -111,9 +165,9 @@ export default function BuildingLibraryItemEditor({
     length,
     facing: 0,
     displayMode: 'building',
-    height: wallHeight,
-    extrusionHeight: wallHeight,
-  }), [item.name, width, length, wallHeight]);
+    height: wallHeight * (building.gridLayout?.levels ?? 1),
+    extrusionHeight: wallHeight * (building.gridLayout?.levels ?? 1),
+  }), [item.name, width, length, wallHeight, building.gridLayout?.levels]);
   const [sampledBeamColor, setSampledBeamColor] = useState<string | undefined>(
     () => sampleBuildingCornerBeamColor(building),
   );
@@ -153,6 +207,14 @@ export default function BuildingLibraryItemEditor({
   }), [previewItem]);
 
   const activeWall = building.walls[selectedSide];
+  const wallMaterial = building.gridLayout?.materials.find(material => material.id === activeWall.materialId);
+  const activeWallTextureUri = activeWall.textureDataUri
+    ?? wallMaterial?.textureDataUri
+    ?? (wallMaterial?.builtinId ? buildingMaterialUri(wallMaterial.builtinId) : undefined);
+  const roofMaterial = building.gridLayout?.materials.find(material => material.id === building.roofMaterialId);
+  const roofTextureUri = building.roofTextureDataUri
+    ?? roofMaterial?.textureDataUri
+    ?? (roofMaterial?.builtinId ? buildingMaterialUri(roofMaterial.builtinId) : undefined);
   const setWall = (patch: Partial<BuildingWallTexture>) => {
     setBuilding(current => ({
       ...current,
@@ -161,6 +223,88 @@ export default function BuildingLibraryItemEditor({
   };
   const setRoof = (patch: Partial<BuildingDefinition>) => {
     setBuilding(current => ({ ...current, ...patch }));
+  };
+  const updateGrid = (update: (layout: BuildingGridLayout) => BuildingGridLayout) => {
+    setBuilding(current => current.gridLayout
+      ? { ...current, gridLayout: update(current.gridLayout) }
+      : current);
+  };
+  const chooseMaterial = (materialId: string) => {
+    setSelectedMaterialId(materialId);
+    if (BUILDING_MATERIAL_CHOICES.some(material => material.id === materialId)) {
+      const builtIn = BUILDING_MATERIAL_CHOICES.find(material => material.id === materialId)!;
+      updateGrid(layout => ({
+        ...layout,
+        materials: layout.materials.some(material => material.id === materialId)
+          ? layout.materials
+          : [...layout.materials, { id: builtIn.id, name: builtIn.name, builtinId: builtIn.id }],
+      }));
+    }
+  };
+  const editGridCell = (x: number, z: number) => {
+    updateGrid(layout => {
+      const key = `${activeFloor}:${x}:${z}`;
+      if (activeGridTool === 'erase') {
+        return {
+          ...layout,
+          floors: layout.floors.filter(floor => `${floor.level}:${floor.x}:${floor.z}` !== key),
+          walls: layout.walls.filter(wall =>
+            !(wall.level === activeFloor && wall.x === x && wall.z === z && wall.side === selectedSide)),
+          parts: layout.parts.filter(part => !(part.level === activeFloor && part.x === x && part.z === z)),
+        };
+      }
+      if (activeGridTool === 'floor') {
+        const exists = layout.floors.some(floor => `${floor.level}:${floor.x}:${floor.z}` === key);
+        return {
+          ...layout,
+          floors: exists
+            ? layout.floors.map(floor => `${floor.level}:${floor.x}:${floor.z}` === key
+              ? { ...floor, materialId: selectedMaterialId } : floor)
+            : [...layout.floors, { x, z, level: activeFloor, materialId: selectedMaterialId }],
+        };
+      }
+      if (['wall', 'door', 'window', 'railing'].includes(activeGridTool)) {
+        const kind = activeGridTool as BuildingWallKind;
+        const index = layout.walls.findIndex(wall =>
+          wall.level === activeFloor && wall.x === x && wall.z === z && wall.side === selectedSide);
+        if (index >= 0 && layout.walls[index].kind === kind) {
+          return { ...layout, walls: layout.walls.filter((_, position) => position !== index) };
+        }
+        const nextWall: BuildingGridWall = {
+          x, z, level: activeFloor, side: selectedSide, kind, materialId: selectedMaterialId,
+        };
+        return {
+          ...layout,
+          walls: [...layout.walls.filter(wall =>
+            !(wall.level === activeFloor && wall.x === x && wall.z === z && wall.side === selectedSide)), nextWall],
+        };
+      }
+      const kind = activeGridTool as BuildingPartKind;
+      const existing = layout.parts.find(part =>
+        part.level === activeFloor && part.x === x && part.z === z && part.kind === kind);
+      return {
+        ...layout,
+        parts: existing
+          ? layout.parts.filter(part => part.id !== existing.id)
+          : [...layout.parts, {
+            id: `building-part-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`,
+            kind, x, z, level: activeFloor, rotation: 0, materialId: selectedMaterialId,
+          } as BuildingGridPart],
+      };
+    });
+  };
+  const addBuildingFloor = () => {
+    const layout = building.gridLayout;
+    if (!layout || layout.levels >= 8) return;
+    const level = layout.levels;
+    updateGrid(current => ({
+      ...current,
+      levels: level + 1,
+      floors: [...current.floors, ...Array.from({ length: width * length }, (_, index) => ({
+        x: index % width, z: Math.floor(index / width), level, materialId: selectedMaterialId,
+      }))],
+    }));
+    setActiveFloor(level);
   };
   const setTransform = (
     key: keyof NonNullable<BuildingDefinition['roofTransform']>,
@@ -184,7 +328,13 @@ export default function BuildingLibraryItemEditor({
         setMessage(result.error);
         return;
       }
-      setWall({ textureDataUri: result.uri });
+       const materialId = `custom-wall-${Date.now()}-${Math.random().toString(36).slice(2, 7)}`;
+       updateGrid(layout => ({
+         ...layout,
+         materials: [...layout.materials, { id: materialId, name: result.name, textureDataUri: result.uri }],
+         walls: layout.walls.map(wall => wall.side === selectedSide ? { ...wall, materialId } : wall),
+       }));
+       setWall({ textureDataUri: undefined, materialId });
       setMessage('');
     } catch (error) {
       setMessage(error instanceof Error ? error.message : 'Could not upload this wall texture.');
@@ -203,11 +353,47 @@ export default function BuildingLibraryItemEditor({
         setMessage(result.error);
         return;
       }
-      setRoof({ roofTextureDataUri: result.uri });
+      setRoof({ roofTextureDataUri: result.uri, roofMaterialId: undefined });
       setMessage('');
     } catch (error) {
       setMessage(error instanceof Error ? error.message : 'Could not upload the roof texture.');
     }
+  };
+
+  const uploadGridMaterial = async () => {
+    try {
+      const result = await pickBoardImage(createTacticalBoard(), 0, 1, {
+        maxLength: MAX_OBSTACLE_IMAGE_LENGTH,
+        totalLimit: null,
+        imageValidator: isBuildingTexture,
+      });
+      if (!result) return;
+      if ('error' in result) { setMessage(result.error); return; }
+      const materialId = `custom-material-${Date.now()}-${Math.random().toString(36).slice(2, 7)}`;
+      updateGrid(layout => ({
+        ...layout,
+        materials: [...layout.materials, { id: materialId, name: result.name, textureDataUri: result.uri }],
+      }));
+      setSelectedMaterialId(materialId);
+      setMessage('');
+    } catch (error) {
+      setMessage(error instanceof Error ? error.message : 'Could not upload this surface texture.');
+    }
+  };
+
+  const resizeGrid = (nextWidth: number, nextLength: number) => {
+    const safeWidth = clamp(Math.round(nextWidth), 1, 20);
+    const safeLength = clamp(Math.round(nextLength), 1, 20);
+    setWidth(safeWidth);
+    setLength(safeLength);
+    updateGrid(layout => ({
+      ...layout,
+      width: safeWidth,
+      depth: safeLength,
+      walls: layout.walls.filter(wall => wall.x < safeWidth && wall.z < safeLength),
+      floors: layout.floors.filter(floor => floor.x < safeWidth && floor.z < safeLength),
+      parts: layout.parts.filter(part => part.x < safeWidth && part.z < safeLength),
+    }));
   };
 
   const uploadRoofModel = async () => {
@@ -268,6 +454,17 @@ export default function BuildingLibraryItemEditor({
         return;
       }
     }
+    const gridLayout = building.gridLayout;
+    if (!gridLayout || gridLayout.levels < 1 || gridLayout.levels > 8
+      || gridLayout.width !== width || gridLayout.depth !== length
+      || gridLayout.walls.length > 3200 || gridLayout.floors.length > 3200
+      || gridLayout.parts.length > 1600
+      || gridLayout.walls.some(wall => wall.x >= width || wall.z >= length || wall.level >= gridLayout.levels)
+      || gridLayout.floors.some(floor => floor.x >= width || floor.z >= length || floor.level >= gridLayout.levels)
+      || gridLayout.parts.some(part => part.x >= width || part.z >= length || part.level >= gridLayout.levels)) {
+      setMessage('The grid layout has invalid cells or exceeds the supported size.');
+      return;
+    }
     const transform = building.roofTransform;
     if (transform && (!finiteIn(transform.offsetX, -10, 10)
       || !finiteIn(transform.offsetY, -10, 10)
@@ -284,10 +481,11 @@ export default function BuildingLibraryItemEditor({
       ...item,
       width: Math.round(width),
       length: Math.round(length),
-      defaultHeight: wallHeight,
+      defaultHeight: wallHeight * gridLayout.levels,
       displayMode: 'building',
       blocksMovement,
       blocksSight,
+      climbable,
       building: {
         walls: {
           north: { ...building.walls.north },
@@ -299,6 +497,15 @@ export default function BuildingLibraryItemEditor({
         cornerBeams: building.cornerBeams,
         cornerBeamColor: building.cornerBeamColor,
         roofTextureDataUri: building.roofTextureDataUri,
+        roofMaterialId: building.roofMaterialId,
+        gridLayout: {
+          ...gridLayout,
+          walls: gridLayout.walls.map(wall => ({ ...wall })),
+          floors: gridLayout.floors.map(floor => ({ ...floor })),
+          parts: gridLayout.parts.map(part => ({ ...part })),
+          materials: gridLayout.materials.map(material => ({ ...material })),
+          levelHeight: wallHeight,
+        },
         roofRepeatX: building.roofRepeatX,
         roofRepeatY: building.roofRepeatY,
         roofModelDataUri: building.roofModelDataUri,
@@ -352,23 +559,32 @@ export default function BuildingLibraryItemEditor({
   );
 
   return (
-    <Modal visible transparent animationType="fade" onRequestClose={onClose}>
+    <Modal
+      visible
+      transparent={!fullScreen}
+      presentationStyle={fullScreen ? 'fullScreen' : 'overFullScreen'}
+      animationType={fullScreen ? 'slide' : 'fade'}
+      onRequestClose={onClose}
+    >
       <View style={{
         flex: 1,
-        alignItems: 'center',
-        justifyContent: 'center',
-        padding: 12,
-        backgroundColor: 'rgba(0,0,0,0.72)',
+        alignItems: fullScreen ? 'stretch' : 'center',
+        justifyContent: fullScreen ? 'flex-start' : 'center',
+        padding: fullScreen ? 0 : 12,
+        paddingTop: fullScreen ? insets.top : 12,
+        paddingBottom: fullScreen ? insets.bottom : 12,
+        backgroundColor: fullScreen ? colors.background : 'rgba(0,0,0,0.72)',
       }}>
         <View
           testID="building-library-item-editor"
           style={{
             width: '100%',
-            maxWidth: 580,
-            maxHeight: '95%',
-            borderWidth: 1,
+            maxWidth: fullScreen ? undefined : 580,
+            flex: fullScreen ? 1 : undefined,
+            maxHeight: fullScreen ? undefined : '95%',
+            borderWidth: fullScreen ? 0 : 1,
             borderColor: colors.border,
-            borderRadius: 12,
+            borderRadius: fullScreen ? 0 : 12,
             backgroundColor: colors.background,
             overflow: 'hidden',
           }}
@@ -393,13 +609,13 @@ export default function BuildingLibraryItemEditor({
             <Btn compact icon="x" label="CLOSE" onPress={onClose} />
           </View>
           <ScrollView
-            style={{ maxHeight: Math.min(screenHeight * 0.82, 760) }}
-            contentContainerStyle={{ padding: 12, gap: 10, paddingBottom: 16 }}
+            style={fullScreen ? { flex: 1 } : { maxHeight: Math.min(screenHeight * 0.82, 760) }}
+            contentContainerStyle={{ padding: 12, gap: 10, paddingBottom: fullScreen ? 24 : 16 }}
             keyboardShouldPersistTaps="handled"
           >
             <Section title="LIVE BUILDING PREVIEW">
               <View testID="building-workshop-3d-preview" style={{
-                height: Math.min(240, Math.max(170, screenHeight * 0.24)),
+                height: Math.min(300, Math.max(170, screenHeight * (fullScreen ? 0.3 : 0.24))),
                 overflow: 'hidden',
                 borderWidth: 1,
                 borderColor: colors.border,
@@ -424,20 +640,135 @@ export default function BuildingLibraryItemEditor({
                   onFallback={reason => setMessage(reason)}
                 />
               </View>
-              <Note>Drag to orbit the structure. Select a wall face below to change its texture and repeat settings.</Note>
+              <Note>Drag to orbit the structure. Use the grid below to draw walls and place snapped architectural parts.</Note>
             </Section>
 
             <Section title="FOOTPRINT & WALL HEIGHT">
               <Note>Set the shack’s footprint in grid cells and its wall height in meters.</Note>
               <Row>
                 <Stepper label="WIDTH (CELLS)" value={width} min={1} max={20}
-                  testIDPrefix="building-width" onChange={setWidth} />
+                  testIDPrefix="building-width" onChange={value => resizeGrid(value, length)} />
                 <Stepper label="DEPTH (CELLS)" value={length} min={1} max={20}
-                  testIDPrefix="building-depth" onChange={setLength} />
+                  testIDPrefix="building-depth" onChange={value => resizeGrid(width, value)} />
                 <Stepper label="WALL HEIGHT (M)" value={wallHeight} min={0.1} max={10} step={0.1}
                   fmt={value => `${Number(value.toFixed(1))} m`}
                   testIDPrefix="building-wall-height" onChange={setWallHeight} />
               </Row>
+            </Section>
+
+            <Section title="GRID ARCHITECTURE">
+              <Note>Draw multi-room walls on a selected edge, paint floor cells, and snap doors, windows, stairs, railings, overhangs, or bridges to the grid.</Note>
+              <Row>
+                {(building.gridLayout ? Array.from({ length: building.gridLayout.levels }, (_, index) => index) : [0]).map(level => (
+                  <Btn key={level} compact
+                    icon={activeFloor === level ? 'check-circle' : 'layers'}
+                    label={`FLOOR ${level + 1}`}
+                    active={activeFloor === level}
+                    testID={`building-floor-switch-${level}`}
+                    onPress={() => setActiveFloor(level)} />
+                ))}
+                <Btn compact icon="plus" label="ADD FLOOR" testID="building-floor-add"
+                  disabled={(building.gridLayout?.levels ?? 0) >= 8}
+                  onPress={addBuildingFloor} />
+              </Row>
+              <Row>
+                {([
+                  ['wall', 'WALL'], ['door', 'DOOR'], ['window', 'WINDOW'], ['floor', 'FLOOR PAINT'],
+                  ['stairs', 'STAIRS'], ['railing', 'RAILING'], ['overhang', 'OVERHANG'], ['bridge', 'BRIDGE'], ['erase', 'ERASE'],
+                ] as const).map(([tool, label]) => (
+                  <Btn key={tool} compact
+                    icon={activeGridTool === tool ? 'check-circle' : 'square'}
+                    label={label} active={activeGridTool === tool}
+                    testID={`building-grid-tool-${tool}`}
+                    onPress={() => setActiveGridTool(tool)} />
+                ))}
+              </Row>
+              {['wall', 'door', 'window', 'railing'].includes(activeGridTool) ? (
+                <Row>
+                  {SIDES.map(side => (
+                    <Btn key={side} compact
+                      icon={selectedSide === side ? 'check-circle' : 'circle'}
+                      label={SIDE_LABELS[side]} active={selectedSide === side}
+                      testID={`building-grid-side-${side}`}
+                      onPress={() => setSelectedSide(side)} />
+                  ))}
+                </Row>
+              ) : null}
+              <Row>
+                {BUILDING_MATERIAL_CHOICES.map(material => (
+                  <Btn key={material.id} compact
+                    icon={selectedMaterialId === material.id ? 'check-circle' : 'square'}
+                    label={material.id === 'wasteland-wood' ? 'WEATHERED WOOD' : 'CORRUGATED METAL'}
+                    active={selectedMaterialId === material.id}
+                    testID={`building-material-${material.id}`}
+                    onPress={() => chooseMaterial(material.id)} />
+                ))}
+                <Btn compact icon="upload" label="UPLOAD TEXTURE"
+                  testID="building-grid-material-upload" onPress={() => void uploadGridMaterial()} />
+                <Btn compact icon={building.roofMaterialId === selectedMaterialId ? 'check-circle' : 'circle'}
+                  label="PAINT ROOF" active={building.roofMaterialId === selectedMaterialId}
+                  testID="building-grid-paint-roof"
+                  onPress={() => setRoof({ roofMaterialId: selectedMaterialId })} />
+              </Row>
+              <View
+                testID="building-grid-editor"
+                accessibilityLabel={`Building floor ${activeFloor + 1} grid editor`}
+                style={{
+                  alignSelf: 'center',
+                  width: Math.min(400, width * Math.min(30, 360 / width)),
+                  flexDirection: 'row',
+                  flexWrap: 'wrap',
+                  borderLeftWidth: 1,
+                  borderTopWidth: 1,
+                  borderColor: colors.border,
+                }}
+              >
+                {Array.from({ length: width * length }, (_, index) => {
+                  const x = index % width;
+                  const z = Math.floor(index / width);
+                  const layout = building.gridLayout!;
+                  const floor = layout.floors.find(tile => tile.x === x && tile.z === z && tile.level === activeFloor);
+                  const part = layout.parts.find(tile => tile.x === x && tile.z === z && tile.level === activeFloor);
+                  const wall = layout.walls.find(tile =>
+                    tile.x === x && tile.z === z && tile.level === activeFloor && tile.side === selectedSide);
+                  const sideStyle = selectedSide === 'north'
+                    ? { borderTopColor: wall ? colors.primary : colors.border, borderTopWidth: wall ? 3 : 1 }
+                    : selectedSide === 'south'
+                      ? { borderBottomColor: wall ? colors.primary : colors.border, borderBottomWidth: wall ? 3 : 1 }
+                      : selectedSide === 'east'
+                        ? { borderRightColor: wall ? colors.primary : colors.border, borderRightWidth: wall ? 3 : 1 }
+                        : { borderLeftColor: wall ? colors.primary : colors.border, borderLeftWidth: wall ? 3 : 1 };
+                  const partLabel = part?.kind === 'stairs' ? '↗'
+                    : part?.kind === 'railing' ? 'R'
+                      : part?.kind === 'bridge' ? 'B'
+                        : part?.kind === 'overhang' ? 'O' : '';
+                  return (
+                    <Touch
+                      key={`${activeFloor}:${x}:${z}`}
+                      accessibilityRole="button"
+                      accessibilityLabel={`Edit floor ${activeFloor + 1}, cell ${x + 1}, ${z + 1}`}
+                      testID={`building-grid-cell-${activeFloor}-${x}-${z}`}
+                      onPress={() => editGridCell(x, z)}
+                      style={{
+                        width: Math.min(30, 360 / width),
+                        height: Math.min(30, 360 / width),
+                        alignItems: 'center',
+                        justifyContent: 'center',
+                        backgroundColor: floor ? colors.secondary : colors.background,
+                        borderRightWidth: 1,
+                        borderBottomWidth: 1,
+                        borderColor: colors.border,
+                        ...sideStyle,
+                      }}
+                    >
+                      <Text style={{ color: wall ? colors.primary : colors.mutedForeground, fontSize: 9, fontWeight: '900' }}>
+                        {wall?.kind === 'door' ? 'D' : wall?.kind === 'window' ? 'W' : wall?.kind === 'railing' ? 'R' : partLabel}
+                      </Text>
+                    </Touch>
+                  );
+                })}
+              </View>
+              <Note>Selected edge: {SIDE_LABELS[selectedSide]} · floor {activeFloor + 1} of {building.gridLayout?.levels ?? 1}. Each saved segment and floor can use its own texture.</Note>
             </Section>
 
             <Section title="WALL FACES">
@@ -471,10 +802,10 @@ export default function BuildingLibraryItemEditor({
               <Text style={{ color: colors.text, fontSize: 11, fontWeight: '800' }}>
                 {SIDE_LABELS[selectedSide]} WALL
               </Text>
-              {activeWall.textureDataUri ? (
+              {activeWallTextureUri ? (
                 <View style={{ flexDirection: 'row', alignItems: 'center', gap: 8 }}>
                   <Image
-                    source={{ uri: activeWall.textureDataUri }}
+                    source={{ uri: activeWallTextureUri }}
                     resizeMode="cover"
                     style={{ width: 68, height: 48, borderRadius: 6, backgroundColor: colors.background }}
                   />
@@ -486,11 +817,11 @@ export default function BuildingLibraryItemEditor({
                 <Note>No texture assigned to this face yet.</Note>
               )}
               <Row>
-                <Btn compact icon="image" label={activeWall.textureDataUri ? 'REPLACE TEXTURE' : 'UPLOAD TEXTURE'}
+                <Btn compact icon="image" label={activeWallTextureUri ? 'REPLACE TEXTURE' : 'UPLOAD TEXTURE'}
                   testID={`building-wall-texture-${selectedSide}`} onPress={() => void uploadWallTexture()} />
-                {activeWall.textureDataUri ? (
+                {activeWallTextureUri ? (
                   <Btn compact icon="trash-2" label="REMOVE TEXTURE" danger
-                    onPress={() => setWall({ textureDataUri: undefined })} />
+                    onPress={() => setWall({ textureDataUri: undefined, materialId: undefined })} />
                 ) : null}
               </Row>
               <Row>
@@ -527,6 +858,12 @@ export default function BuildingLibraryItemEditor({
                 active={blocksSight}
                 testID="building-walls-block-sight"
                 onPress={() => setBlocksSight(current => !current)} />
+              <Btn compact
+                icon={climbable ? 'check-square' : 'square'}
+                label="CLIMBABLE · TOKENS CAN SCALE"
+                active={climbable}
+                testID="building-climbable"
+                onPress={() => setClimbable(current => !current)} />
             </Section>
 
             <Section title="ROOF">
@@ -551,9 +888,9 @@ export default function BuildingLibraryItemEditor({
                   {building.roofStyle === 'none' ? (
                     <Note>Roof assets can be prepared here; they remain inactive until a roof style is selected.</Note>
                   ) : null}
-                  {building.roofTextureDataUri ? (
+                  {roofTextureUri ? (
                     <View style={{ flexDirection: 'row', alignItems: 'center', gap: 8 }}>
-                      <Image source={{ uri: building.roofTextureDataUri }} resizeMode="cover"
+                      <Image source={{ uri: roofTextureUri }} resizeMode="cover"
                         style={{ width: 68, height: 48, borderRadius: 6, backgroundColor: colors.background }} />
                       <Text style={{ flex: 1, color: colors.mutedForeground, fontSize: 10 }}>
                         Roof texture assigned
@@ -562,11 +899,11 @@ export default function BuildingLibraryItemEditor({
                   ) : <Note>No roof texture assigned.</Note>}
                   <Row>
                     <Btn compact icon="image"
-                      label={building.roofTextureDataUri ? 'REPLACE TEXTURE' : 'UPLOAD TEXTURE'}
+                      label={roofTextureUri ? 'REPLACE TEXTURE' : 'UPLOAD TEXTURE'}
                       testID="building-roof-texture-upload" onPress={() => void uploadRoofTexture()} />
-                    {building.roofTextureDataUri ? (
+                    {roofTextureUri ? (
                       <Btn compact icon="trash-2" label="REMOVE TEXTURE" danger
-                        onPress={() => setRoof({ roofTextureDataUri: undefined })} />
+                        onPress={() => setRoof({ roofTextureDataUri: undefined, roofMaterialId: undefined })} />
                     ) : null}
                   </Row>
                   <Row>

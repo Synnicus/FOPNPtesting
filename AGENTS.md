@@ -34,10 +34,14 @@ files below that limit. Re-export before deploying after app changes.
 
 - Campaign snapshots persist on the client: IndexedDB on web, with
   AsyncStorage/platform-storage compatibility and migration paths.
+- Campaign time advances through the shared `advanceCampaignTime` action and
+  resolves scheduled campaign-time effects from client-side campaign state.
+- The tactical board supports both Grid Snap and Free Movement; obstacle
+  `blocksMovement` and `climbable` settings govern collision and elevation.
 - P2P multiplayer state and transport are coordinated in
   `artifacts/fallout-pnp/context/MultiplayerContext.tsx` and
-  `artifacts/fallout-pnp/data/multiplayerSync.ts`; this is not a server-backed
-  campaign database.
+  `artifacts/fallout-pnp/data/multiplayerSync.ts`; UTF-8 packets must stay at or
+  below 12,000 bytes. This is not a server-backed campaign database.
 - Discord Activity integration uses `@discord/embedded-app-sdk` from
   `MultiplayerContext.tsx`.
 - Cloudflare Workers serves the static web export. The separate Express API is
@@ -52,4 +56,6 @@ need verification against real FO3/FNV archives on disk. Do not treat synthetic
 fixtures as real-archive validation. Check `NiSkinPartition` embedded triangle
 and strip lists, especially cases where `NiTriShapeData.numTriangles` is `0`
 and the actual triangles live in skin-partition blocks. Also verify
-`BSShaderPPLightingProperty` and FaceGen material flags.
+`BSShaderPPLightingProperty` and FaceGen material flags, plugin FormID remapping,
+and CELL / WRLD / REFR loading for interiors and exterior worldspaces. Test
+against local Steam `Data/` directories when available.

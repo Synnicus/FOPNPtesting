@@ -70,6 +70,11 @@ const stubModules: Record<string, string> = {
   `,
   'test:campaign-map-tour-overlay': `export const AppTourGuideLayer = () => null;`,
   'test:campaign-map-tour-context': `export const useAppTour = () => ({ completeAction: () => {} });`,
+  'test:campaign-map-app-context': `export const useApp = () => ({
+    encounterPresets: [], tacticalBoard: { obstacles: [], grid: 'hex', metersPerCell: 1 },
+    tacticalMaps: [], obstacleLibrary: { items: [], removedPresetIds: [], removedItemIds: [] },
+    updateObstacleLibrary: () => {},
+  });`,
   'test:campaign-map-safe-area': `export const useSafeAreaInsets = () => ({ top: 0, bottom: 0, left: 0, right: 0 });`,
   'test:campaign-map-file-system': `
     export class Directory {}
@@ -87,6 +92,8 @@ const stubModules: Record<string, string> = {
   'test:campaign-map-editor': `export default () => null;`,
   'test:campaign-map-exporter': `export default () => null;`,
   'test:campaign-map-encounter-presets': `export default () => null;`,
+  'test:campaign-map-character-art': `export default () => null;`,
+  'test:campaign-map-obstacle-library': `export const ObstacleLibraryManager = () => null;`,
   'test:campaign-map-google-import': `export default () => null;`,
   'test:campaign-map-google-viewer': `export default () => null;`,
   'test:campaign-map-google-client': `export async function importFromMid() { throw new Error('unused'); }`,
@@ -111,6 +118,9 @@ async function loadPanel() {
         if (specifier === './EncounterPresetControls') {
           return { url: 'test:campaign-map-encounter-presets', shortCircuit: true };
         }
+        if (specifier === './CharacterArtManager') {
+          return { url: 'test:campaign-map-character-art', shortCircuit: true };
+        }
 
         const aliases: Record<string, string> = {
           '@/components/LocalizedText': 'test:campaign-map-localized',
@@ -118,11 +128,13 @@ async function loadPanel() {
           '@/components/AppTourTarget': 'test:campaign-map-tour-target',
           '@/components/AppTourOverlay': 'test:campaign-map-tour-overlay',
           '@/context/AppTourContext': 'test:campaign-map-tour-context',
+          '@/context/AppContext': 'test:campaign-map-app-context',
           '@/data/localization': 'test:campaign-map-localization',
           '@/components/CampaignMapEditorModal': 'test:campaign-map-editor',
           '@/components/CampaignMapPngExporter': 'test:campaign-map-exporter',
           '@/components/GoogleMapImportModal': 'test:campaign-map-google-import',
           '@/components/GoogleMapViewerModal': 'test:campaign-map-google-viewer',
+          '@/components/tactical/ObstacleLibraryManager': 'test:campaign-map-obstacle-library',
           '@/data/googleMyMapsClient': 'test:campaign-map-google-client',
           '@/data/googleMyMaps': 'test:campaign-map-google-data',
         };

@@ -76,6 +76,7 @@ import {
   normalizeCatalogPortraitSettingsMap,
 } from './catalogImages.ts';
 import { isInjuryLocation, isInjurySeverity } from './injuries.ts';
+import { isFo3VehicleModel } from './fo3/vehicleModels.ts';
 
 export const PORTABLE_EXPORT_FORMAT = 'fallout-pnp-portable';
 export const PORTABLE_EXPORT_VERSION = 1;
@@ -1031,7 +1032,8 @@ function isVehicleProfileRecord(value: unknown): value is VehicleProfile {
     && isFiniteNumber(value.terrainPilotModifier)
     && typeof value.inMotion === 'boolean'
     && (value.repairHistory === undefined || Array.isArray(value.repairHistory) && value.repairHistory.every(isVehicleRepairRecord))
-    && (value.portrait === undefined || typeof value.portrait === 'string');
+    && (value.portrait === undefined || typeof value.portrait === 'string')
+    && (value.fo3VehicleModel === undefined || isFo3VehicleModel(value.fo3VehicleModel));
 }
 
 function isVehicleWeaponSlots(value: unknown): value is NonNullable<VehicleProfile['weaponSlots']> {

@@ -8,7 +8,7 @@ import { LocalizedText as Text, LocalizedTextInput as TextInput, LocalizedToucha
 import { useOptionalMultiplayer } from '@/context/MultiplayerContext';
 import { useApp } from '@/context/AppContext';
 import type { Character } from '@/context/types';
-import type { BoardCell } from '@/data/tacticalBoard';
+import { previewFreeWalking, type BoardCell } from '@/data/tacticalBoard';
 import { useFo3Assets } from '@/hooks/useFo3Assets';
 import BoardCanvas, { type BoardCanvasHandle, type BoardHit } from '@/components/tactical/BoardCanvas';
 import Board3DCanvas from '@/components/tactical/Board3DCanvas';
@@ -44,6 +44,7 @@ export default function MultiplayerCombatVisualizer({ visible, onClose }: Props)
   const [apCost, setApCost] = useState('1');
   const [sending, setSending] = useState(false);
   const [creatorOpen, setCreatorOpen] = useState(false);
+  const [movementTarget, setMovementTarget] = useState<BoardCell | null>(null);
 
   const insets = useSafeAreaInsets();
   const { width: windowWidth, height: windowHeight } = useWindowDimensions();
@@ -68,6 +69,17 @@ export default function MultiplayerCombatVisualizer({ visible, onClose }: Props)
   const ownCharacterId = m?.assignedCharacter?.id ?? null;
   const token = ownCharacterId ? view?.board?.tokens?.find(item => item.characterId === ownCharacterId) : undefined;
   const ownCharacter = ownCharacterId ? characters.find(character => character.id === ownCharacterId) : undefined;
+  const movementPreview = useMemo(() => {
+    if (view?.board.movementMode !== 'free' || !token || !ownCharacter || !movementTarget) return null;
+    const activeEntry = m?.snapshot?.initiative?.find(entry => entry.isActive);
+    return previewFreeWalking(
+      ownCharacter,
+      token,
+      movementTarget,
+      view.board,
+      `${m?.snapshot?.round ?? 0}:${activeEntry?.id ?? ''}`,
+    );
+  }, [view?.board, token, ownCharacter, movementTarget, m?.snapshot?.round, m?.snapshot?.initiative]);
   const activeId = m?.snapshot?.initiative?.find(entry => entry.isActive)?.characterId ?? null;
   useEffect(() => {
     const previousActiveId = previousActiveIdRef.current;
@@ -128,6 +140,7 @@ export default function MultiplayerCombatVisualizer({ visible, onClose }: Props)
   };
   const submitMove = async (characterId: string, cell: BoardCell) => {
     if (!ownCharacterId || characterId !== ownCharacterId || sending) return;
+    setMovementTarget(null);
     setSending(true);
     try {
       await m?.submitTokenMove(characterId, { q: cell.q, r: cell.r });
@@ -222,7 +235,7 @@ export default function MultiplayerCombatVisualizer({ visible, onClose }: Props)
             {view?.mapName ?? 'Multiplayer Combat Visualizer'}
           </Text>
           <Text style={{ color: c.mutedForeground, fontSize: 9 }}>
-            {mode.toUpperCase()} · {m?.role === 'player' ? 'PLAYER VIEW' : 'HOST'}
+            {mode.toUpperCase()} · {view?.board.movementMode === 'free' ? 'FREE MOVEMENT' : 'GRID SNAP'} · {m?.role === 'player' ? 'PLAYER VIEW' : 'HOST'}
           </Text>
           <Touch onPress={() => setMode(mode === '2d' ? '3d' : '2d')} accessibilityLabel={`Switch to ${mode === '2d' ? '3D' : '2D'} view`}
             style={{ padding: 8, borderRadius: 7, borderWidth: 1, borderColor: c.border }}>
@@ -246,7 +259,11 @@ export default function MultiplayerCombatVisualizer({ visible, onClose }: Props)
               defenderId={liveDefenderId}
               activeId={activeId}
               dragEnabled={!!ownCharacterId}
-              dragTokenId={selectedId === ownCharacterId ? ownCharacterId : null}
+              dragTokenId={ownCharacterId}
+              freeMovementEnabled={view.board.movementMode === 'free'}
+              freeMovementActive={view.board.movementMode === 'free'}
+              movementPoints={movementPreview?.points}
+              pathColor={movementPreview?.error ? c.destructive : c.primary}
               shotAnimations={shotAnimations}
               meleeAnimations={meleeAnimations}
               rangedMotionAnimations={rangedMotionAnimations}
@@ -255,6 +272,7 @@ export default function MultiplayerCombatVisualizer({ visible, onClose }: Props)
               cameraControlsEnabled
               centerRef={initialCenter}
               onTap={onTap}
+              onHover={(_cell, _hit, position) => setMovementTarget(position ?? null)}
               onDrop={submitMove}
             />
           ) : (
@@ -267,17 +285,22 @@ export default function MultiplayerCombatVisualizer({ visible, onClose }: Props)
               attackerId={liveAttackerId}
               defenderId={liveDefenderId}
               activeId={activeId}
+              freeMovementEnabled={view.board.movementMode === 'free'}
+              freeMovementActive={view.board.movementMode === 'free'}
+              movementPoints={movementPreview?.points}
+              pathColor={movementPreview?.error ? c.destructive : c.primary}
               centerRef={initialCenter}
               panMode={false}
               cameraControlsEnabled
               dragEnabled={!!ownCharacterId}
-              dragTokenId={selectedId === ownCharacterId ? ownCharacterId : null}
+              dragTokenId={ownCharacterId}
               shotAnimations={shotAnimations}
               meleeAnimations={meleeAnimations}
               rangedMotionAnimations={rangedMotionAnimations}
               floatingCombatTexts={floatingCombatTexts}
               initialFocusCell={token ? { q: token.q, r: token.r } : undefined}
               onTap={onTap}
+              onHover={(_cell, _hit, position) => setMovementTarget(position ?? null)}
               onDrop={submitMove}
               onFallback={() => setMode('2d')}
             />
@@ -319,9 +342,20 @@ export default function MultiplayerCombatVisualizer({ visible, onClose }: Props)
                 {m?.assignedCharacter?.name ?? 'Assigned character'}{activeId === ownCharacterId ? ' · YOUR TURN' : ''}
               </Text>
               <Text style={{ color: c.mutedForeground, fontSize: 9 }}>
-                Drag your selected token to move. Host turn and movement rules are checked before changes apply.
+                {view?.board.movementMode === 'free'
+                  ? 'Drag your token for smooth movement. The host checks AP, collision, and elevation before applying it.'
+                  : 'Drag your selected token to move. Host turn and movement rules are checked before changes apply.'}
                 {fo3AssetsActive ? ' Local FO3/FNV assets are available for 3D appearance.' : ''}
               </Text>
+              {movementPreview ? (
+                <Text testID="multiplayer-free-movement-preview" style={{ color: movementPreview.error ? c.destructive : c.primary, fontSize: 9 }}>
+                  {view?.board.grid === 'hex'
+                    ? `${movementPreview.distanceMeters.toFixed(2)} M · ${(movementPreview.horizontalMeters / view.board.metersPerCell).toFixed(2)} HEX · `
+                    : `${movementPreview.distanceMeters.toFixed(2)} M · `}
+                  {movementPreview.cost} AP · {Math.max(0, (ownCharacter?.currentAP ?? 0) - movementPreview.cost)} AP AFTER
+                  {movementPreview.warning ? ` · ${movementPreview.warning}` : ''}
+                </Text>
+              ) : null}
               <View style={{ flexDirection: 'row', gap: 5, alignItems: 'center' }}>
                 {(['attack', 'reload', 'use-item', 'interact'] as const).map(kind => (
                   <Touch key={kind} onPress={() => {

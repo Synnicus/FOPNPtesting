@@ -357,12 +357,15 @@ export default function GoogleMapViewerModal({
   });
   const crtFilter = Platform.OS === 'web' ? ({ filter: 'grayscale(1) contrast(1.6) brightness(1.1)' } as object) : {};
   const bigOverlay = { position: 'absolute' as const, left: -6000, top: -6000, width: mapW + 12000, height: mapH + 12000 };
+  const apiBase = mapApiBase();
 
   const liveTileNodes = liveTiles.map(t => {
     const key = `${imagery}/${tileTheme}/${t.z}/${t.x}/${t.y}`;
     const failed = tileFail[key] ?? 0;
     if (failed >= 2) return null;
-    const uri = failed === 0 ? tileProxyUrl(mapApiBase(), imagery, t.z, t.x, t.y, tileTheme) : tileDirectUrl(imagery, t.z, t.x, t.y, tileTheme);
+    const uri = failed === 0 && apiBase
+      ? tileProxyUrl(apiBase, imagery, t.z, t.x, t.y, tileTheme)
+      : tileDirectUrl(imagery, t.z, t.x, t.y, tileTheme);
     return (
       <Image
         key={`${key}#${failed}`}

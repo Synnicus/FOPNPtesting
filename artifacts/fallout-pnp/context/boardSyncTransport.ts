@@ -1,4 +1,6 @@
 import type { MessageAction, Room } from 'trystero';
+import { WireChunkAssembler, isWireChunk, splitIntoWireChunks, type WireChunk } from '../data/wireChunks.ts';
+import { jsonUtf8ByteLength } from '../data/utf8Chunks.ts';
 import {
   AssetAssembler, MAX_SYNC_ASSET_CHARS, applyValidatedDelta, assetIdFor, assetLengthFromId, buildSyncBoardView, chunkAsset,
   collectAssetRefs, deriveSyncEvents, diffBoardView, isAssetChunk, isAssetWant,
@@ -37,6 +39,15 @@ interface PlayerAssetUploadResult {
 const WANT_RETRY_MS = 8000;
 const RESYNC_MIN_MS = 2000;
 const MAX_CACHE_CHARS = 64_000_000;
+const MAX_DIRECT_MESSAGE_BYTES = 12_000;
+
+type ChunkedBoardMessage =
+  | { kind: 'full'; seq: number; view: SyncBoardView }
+  | { kind: 'delta'; delta: SyncDelta }
+  | { kind: 'events'; events: SyncEvent[] };
+
+const isRecord = (value: unknown): value is Record<string, unknown> =>
+  !!value && typeof value === 'object' && !Array.isArray(value);
 
 /**
  * Host: sends the full board to each joining peer, then deltas, events and requested media chunks.
@@ -50,6 +61,7 @@ export function attachBoardSync(room: Room, asHost: boolean, callbacks: BoardSyn
   const fullAction = action<{ seq: number; view: SyncBoardView }>('board-full', true);
   const deltaAction = action<SyncDelta>('board-delta', true);
   const eventAction = action<{ events: SyncEvent[] }>('sync-events', true);
+  const boardChunkAction = action<WireChunk>('board-payload-chunk', true);
   const chunkAction = action<AssetChunk>('asset-chunk', true);
   const playerAssetAction = action<{ characterId: string; chunk: AssetChunk }>('player-asset-upload', false);
   const playerAssetResultAction = action<PlayerAssetUploadResult>('player-asset-upload-result', true);
@@ -61,6 +73,8 @@ export function attachBoardSync(room: Room, asHost: boolean, callbacks: BoardSyn
   // ── host state ──
   let seq = 0;
   let current: SyncBoardView | null = null;
+  let boardTransferSequence = 0;
+  const boardAssembler = new WireChunkAssembler(8);
   let hostAssets = new Map<string, string>();
   let observed: SyncObservation | null = null;
   const lastResync = new Map<string, number>();
@@ -84,9 +98,33 @@ export function attachBoardSync(room: Room, asHost: boolean, callbacks: BoardSyn
   }>();
   let cacheChars = 0;
 
+  const sendChunkedBoardMessage = (message: ChunkedBoardMessage, target?: string) => {
+    const transferId = `board-${Date.now().toString(36)}-${(++boardTransferSequence).toString(36)}`;
+    const chunks = splitIntoWireChunks(transferId, JSON.stringify(message));
+    void (async () => {
+      for (const chunk of chunks) {
+        if (disposed) return;
+        await boardChunkAction.send(chunk, target ? { target } : undefined).catch(() => {});
+      }
+    })();
+  };
+
   const sendFull = (target?: string) => {
     if (!current) return;
-    fullAction.send({ seq, view: current }, target ? { target } : undefined).catch(() => {});
+    const message = { seq, view: current };
+    if (jsonUtf8ByteLength(message) <= MAX_DIRECT_MESSAGE_BYTES) {
+      fullAction.send(message, target ? { target } : undefined).catch(() => {});
+    } else {
+      sendChunkedBoardMessage({ kind: 'full', ...message }, target);
+    }
+  };
+
+  const sendDelta = (delta: SyncDelta) => {
+    if (jsonUtf8ByteLength(delta) <= MAX_DIRECT_MESSAGE_BYTES) {
+      deltaAction.send(delta).catch(() => {});
+    } else {
+      sendChunkedBoardMessage({ kind: 'delta', delta });
+    }
   };
 
   const stream = (peerId: string, ids: string[]) => {
@@ -216,18 +254,18 @@ export function attachBoardSync(room: Room, asHost: boolean, callbacks: BoardSyn
       }, { target: ctx.peerId }).catch(() => {});
     }));
   } else {
-    unsubs.push(fullAction.onMessage((message, ctx) => {
-      if (!ctx.roles.includes('admin')) return;
-      if (!message || !Number.isSafeInteger(message.seq) || !isSyncBoardView(message.view)) return;
-      hostPeerId = ctx.peerId;
-      seq = message.seq;
+    const applyFull = (message: unknown, peerId: string, roles: string[]) => {
+      if (!roles.includes('admin') || !isRecord(message)
+        || !Number.isSafeInteger(message.seq) || !isSyncBoardView(message.view)) return;
+      hostPeerId = peerId;
+      seq = message.seq as number;
       view = message.view;
       callbacks.onView(view);
       requestMissing();
-    }));
-    unsubs.push(deltaAction.onMessage((delta, ctx) => {
-      if (!ctx.roles.includes('admin') || !isSyncDelta(delta)) return;
-      hostPeerId = ctx.peerId;
+    };
+    const applyDelta = (delta: unknown, peerId: string, roles: string[]) => {
+      if (!roles.includes('admin') || !isSyncDelta(delta)) return;
+      hostPeerId = peerId;
       if (!view || delta.baseSeq !== seq || delta.seq !== seq + 1) { askResync(); return; }
       const next = applyValidatedDelta(view, delta);
       if (!next) { askResync(); return; }
@@ -235,9 +273,33 @@ export function attachBoardSync(room: Room, asHost: boolean, callbacks: BoardSyn
       seq = delta.seq;
       callbacks.onView(view);
       requestMissing();
+    };
+    unsubs.push(fullAction.onMessage((message, ctx) => {
+      applyFull(message, ctx.peerId, ctx.roles);
+    }));
+    unsubs.push(deltaAction.onMessage((delta, ctx) => {
+      applyDelta(delta, ctx.peerId, ctx.roles);
     }));
     unsubs.push(eventAction.onMessage((batch, ctx) => {
       if (ctx.roles.includes('admin') && isSyncEventBatch(batch)) callbacks.onEvents(batch.events);
+    }));
+    unsubs.push(boardChunkAction.onMessage((chunk, ctx) => {
+      if (!ctx.roles.includes('admin') || !isWireChunk(chunk)) return;
+      const result = boardAssembler.accept(chunk);
+      if (result.status !== 'complete') return;
+      try {
+        const message: unknown = JSON.parse(result.data);
+        if (!isRecord(message)) return;
+        if (message.kind === 'full') {
+          applyFull({ seq: message.seq, view: message.view }, ctx.peerId, ctx.roles);
+        } else if (message.kind === 'delta') {
+          applyDelta(message.delta, ctx.peerId, ctx.roles);
+        } else if (message.kind === 'events' && isSyncEventBatch({ events: message.events })) {
+          callbacks.onEvents((message as { events: SyncEvent[] }).events);
+        }
+      } catch {
+        askResync();
+      }
     }));
     unsubs.push(chunkAction.onMessage((chunk, ctx) => {
       if (!ctx.roles.includes('admin') || !isAssetChunk(chunk) || !view) return;
@@ -285,11 +347,15 @@ export function attachBoardSync(room: Room, asHost: boolean, callbacks: BoardSyn
           seq += 1;
           current = built.view;
           if (delta === null) sendFull();
-          else deltaAction.send(delta).catch(() => {});
+          else sendDelta(delta);
         }
       }
       const events = deriveSyncEvents(previousObservation, observation);
-      if (events.length) eventAction.send({ events }).catch(() => {});
+      if (events.length) {
+        const batch = { events };
+        if (jsonUtf8ByteLength(batch) <= MAX_DIRECT_MESSAGE_BYTES) eventAction.send(batch).catch(() => {});
+        else sendChunkedBoardMessage({ kind: 'events', events });
+      }
     },
     asset: id => assets.get(id),
     async uploadAsset(characterId, data) {
@@ -331,6 +397,7 @@ export function attachBoardSync(room: Room, asHost: boolean, callbacks: BoardSyn
       if (retry) clearInterval(retry);
       unsubs.splice(0).forEach(unsubscribe => unsubscribe());
       assembler.clear();
+      boardAssembler.clear();
       uploadAssemblers.forEach(item => item.clear());
       uploadAssemblers.clear();
       uploadRate.clear();

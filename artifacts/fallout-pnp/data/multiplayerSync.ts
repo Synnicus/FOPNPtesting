@@ -4,6 +4,9 @@ import {
 } from './tacticalBoard.ts';
 import { DEFAULT_SKILLS, type Character, type CharacterBoardAppearance } from '../context/types.ts';
 import type { SessionPublicCharacter } from './multiplayer.ts';
+import {
+  MAX_MULTIPLAYER_PACKET_BYTES, jsonUtf8ByteLength, splitJsonStringToPackets,
+} from './utf8Chunks.ts';
 
 /**
  * Wire protocol for live tactical-board sync. Pure and transport-free:
@@ -15,9 +18,10 @@ import type { SessionPublicCharacter } from './multiplayer.ts';
  * game files never leave the host. Unsupported `data:` strings are dropped from the view.
  */
 
-export const SYNC_CHUNK_CHARS = 12_000;
+export const SYNC_CHUNK_CHARS = 11_000;
 export const MAX_SYNC_ASSET_CHARS = 6_000_000;
-const MAX_VIEW_JSON_CHARS = 2_000_000;
+const MAX_VIEW_JSON_BYTES = 2_000_000;
+const MAX_ASSET_CHUNKS = 10_000;
 const MAX_TOKENS = 500;
 const MAX_OBSTACLES = 2000;
 const MAX_LIBRARY = 500;
@@ -418,7 +422,7 @@ export function isSyncBoardView(value: unknown): value is SyncBoardView {
     || !value.characters.every(validSyncCharacter)) return false;
   if (hasInlineData(value)) return false;
   if (collectAssetRefs(value).length > MAX_ASSET_REFS) return false;
-  try { return JSON.stringify(value).length <= MAX_VIEW_JSON_CHARS; } catch { return false; }
+  try { return jsonUtf8ByteLength(value) <= MAX_VIEW_JSON_BYTES; } catch { return false; }
 }
 
 // ── deltas ─────────────────────────────────────────────────────────────────
@@ -519,7 +523,7 @@ export function isSyncDelta(value: unknown): value is SyncDelta {
   if (!validKeyed(value.tokens, MAX_TOKENS, 'characterId') || !validKeyed(value.obstacles, MAX_OBSTACLES, 'id')
     || !validKeyed(value.library, MAX_LIBRARY, 'id') || !validKeyed(value.characters, MAX_TOKENS, 'id')) return false;
   if (hasInlineData(value)) return false;
-  try { return JSON.stringify(value).length <= MAX_VIEW_JSON_CHARS; } catch { return false; }
+  try { return jsonUtf8ByteLength(value) <= MAX_VIEW_JSON_BYTES; } catch { return false; }
 }
 
 /** A patched view must still be a valid view before it replaces what a player sees. */
@@ -533,10 +537,11 @@ export function applyValidatedDelta(view: SyncBoardView, delta: SyncDelta): Sync
 export interface AssetChunk { id: string; index: number; count: number; data: string }
 
 export function chunkAsset(id: string, data: string): AssetChunk[] {
-  const count = Math.ceil(data.length / SYNC_CHUNK_CHARS);
-  return Array.from({ length: count }, (_, index) => ({
-    id, index, count, data: data.slice(index * SYNC_CHUNK_CHARS, (index + 1) * SYNC_CHUNK_CHARS),
-  }));
+  return splitJsonStringToPackets(
+    data,
+    (index, count, slice) => ({ id, index, count, data: slice }),
+    10_500,
+  );
 }
 
 export type ChunkResult =
@@ -546,7 +551,7 @@ export type ChunkResult =
 
 /** Reassembles chunked images and refuses anything that does not match its content-addressed id. */
 export class AssetAssembler {
-  private partial = new Map<string, { chunks: (string | undefined)[]; received: number }>();
+  private partial = new Map<string, { chunks: (string | undefined)[]; received: number; count: number }>();
 
   /** Only ids a player actually asked for are accepted. */
   accept(chunk: AssetChunk, wanted: (id: string) => boolean): ChunkResult {
@@ -555,16 +560,20 @@ export class AssetAssembler {
     const total = assetLengthFromId(id);
     if (total === null) return reject('bad id');
     if (!wanted(id)) return reject('unrequested');
-    const count = Math.ceil(total / SYNC_CHUNK_CHARS);
-    if (chunk.count !== count || !Number.isInteger(chunk.index) || chunk.index < 0 || chunk.index >= count) return reject('bad index');
-    const expected = chunk.index === count - 1 ? total - SYNC_CHUNK_CHARS * (count - 1) : SYNC_CHUNK_CHARS;
-    if (typeof chunk.data !== 'string' || chunk.data.length !== expected) return reject('bad size');
+    if (!isAssetChunk(chunk) || chunk.count > MAX_ASSET_CHUNKS || chunk.data.length > total
+      || (chunk.index < chunk.count - 1 && chunk.data.length < Math.max(1, Math.floor(total / chunk.count / 2)))) {
+      return reject('bad size');
+    }
     let entry = this.partial.get(id);
-    if (!entry) { entry = { chunks: new Array(count), received: 0 }; this.partial.set(id, entry); }
+    if (!entry) {
+      entry = { chunks: new Array(chunk.count), received: 0, count: chunk.count };
+      this.partial.set(id, entry);
+    } else if (entry.count !== chunk.count) return reject('count changed');
     if (entry.chunks[chunk.index] === undefined) { entry.chunks[chunk.index] = chunk.data; entry.received += 1; }
-    if (entry.received < count) return { status: 'partial', id, received: entry.received, count };
+    if (entry.received < entry.count) return { status: 'partial', id, received: entry.received, count: entry.count };
     this.partial.delete(id);
     const data = entry.chunks.join('');
+    if (data.length !== total) return reject('bad total size');
     if (assetIdFor(data) !== id) return reject('hash mismatch');
     if (!isBoardImage(data)) return reject('not an image');
     return { status: 'complete', id, data };
@@ -579,8 +588,12 @@ export function isAssetWant(value: unknown): value is { ids: string[] } {
 }
 
 export function isAssetChunk(value: unknown): value is AssetChunk {
-  return isRecord(value) && typeof value.id === 'string' && Number.isInteger(value.index)
-    && Number.isInteger(value.count) && typeof value.data === 'string' && value.data.length <= SYNC_CHUNK_CHARS;
+  return isRecord(value) && typeof value.id === 'string' && value.id.length <= 128
+    && Number.isInteger(value.index) && Number.isInteger(value.count)
+    && (value.count as number) >= 1 && (value.count as number) <= MAX_ASSET_CHUNKS
+    && (value.index as number) >= 0 && (value.index as number) < (value.count as number)
+    && typeof value.data === 'string' && value.data.length <= SYNC_CHUNK_CHARS
+    && jsonUtf8ByteLength(value) <= MAX_MULTIPLAYER_PACKET_BYTES;
 }
 
 // ── animation events ───────────────────────────────────────────────────────
@@ -634,8 +647,10 @@ export function deriveSyncEvents(prev: SyncObservation | null, next: SyncObserva
   return events.slice(0, MAX_EVENTS);
 }
 
-const finiteCell = (cell: unknown) => isRecord(cell) && Number.isInteger(cell.q) && Number.isInteger(cell.r)
-  && Math.abs(cell.q as number) <= 5000 && Math.abs(cell.r as number) <= 5000;
+const finiteCell = (cell: unknown) => isRecord(cell)
+  && typeof cell.q === 'number' && Number.isFinite(cell.q)
+  && typeof cell.r === 'number' && Number.isFinite(cell.r)
+  && Math.abs(cell.q) <= 5000 && Math.abs(cell.r) <= 5000;
 const idOf = (value: unknown) => typeof value === 'string' && value.length > 0 && value.length <= 128;
 
 export function isSyncEvent(value: unknown): value is SyncEvent {

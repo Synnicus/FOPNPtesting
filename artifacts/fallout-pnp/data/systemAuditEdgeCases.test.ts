@@ -50,6 +50,9 @@ import {
   isTacticalBoard,
   isTacticalMapCollection,
   makeBoardToken,
+  previewFreeWalking,
+  tokenObstacleSupportElevation,
+  type BoardObstacle,
   obstacleLibraryReferencesValidInCampaign,
   type ObstacleLibrary,
   type TacticalMap,
@@ -1017,4 +1020,60 @@ test('styleOverride keeps custom 2D artwork ahead of FO3/FNV 3D replacement', ()
   assert.equal(shouldUseFo3CharacterModel(overriddenCharacter, true), false);
   assert.equal(shouldUseFo3CharacterModel(normalCharacter, true), true);
   assert.equal(shouldUseFo3CharacterModel(overriddenCharacter, false), false);
+});
+
+test('free movement accumulates fractional AP progress until a full meter threshold', () => {
+  const character = { ...createDefaultPlayerCharacter('free-runner'), name: 'Runner', currentAP: 7 };
+  const board = { ...createTacticalBoard(), movementMode: 'free' as const };
+  const start = makeBoardToken(character.id, { q: 5, r: 5 });
+  const first = previewFreeWalking(character, start, { q: 5.4, r: 5 }, board, '1:runner');
+  assert.equal(first.cost, 0);
+  assert.ok(Math.abs(first.token.movementApProgress! - 0.4) < 1e-6);
+  const second = previewFreeWalking(character, first.token, { q: 5.9, r: 5 }, board, '1:runner');
+  assert.equal(second.cost, 0);
+  const third = previewFreeWalking(character, second.token, { q: 6, r: 5 }, board, '1:runner');
+  assert.equal(third.cost, 1);
+  assert.equal(third.token.movementApCharged, 1);
+  assert.ok(isTacticalBoard({ ...board, tokens: [third.token] }), 'free mode accepts continuous token coordinates');
+});
+
+test('free movement stops at Block Movement obstacles and vehicle hulls', () => {
+  const character = { ...createDefaultPlayerCharacter('free-blocked'), name: 'Runner', currentAP: 7 };
+  const start = makeBoardToken(character.id, { q: 5, r: 5 });
+  const obstacle: BoardObstacle = {
+    id: 'solid-boulder', name: 'Boulder', q: 6, r: 5, width: 1, length: 1, facing: 0,
+    blocksMovement: true,
+  };
+  const board = {
+    ...createTacticalBoard(),
+    movementMode: 'free' as const,
+    obstacles: [obstacle],
+  };
+  const stoppedAtObstacle = previewFreeWalking(character, start, { q: 8, r: 5 }, board, '1:runner');
+  assert.ok(stoppedAtObstacle.warning?.includes('Boulder'));
+  assert.ok(stoppedAtObstacle.token.q < obstacle.q, 'the token stops before entering the solid obstacle');
+
+  const truck = makeBoardToken('truck', { q: 6, r: 5 }, true, { width: 2, length: 2 });
+  const vehicleBoard = { ...board, obstacles: [], tokens: [start, truck] };
+  const stoppedAtVehicle = previewFreeWalking(character, start, { q: 8, r: 5 }, vehicleBoard, '1:runner');
+  assert.ok(stoppedAtVehicle.warning?.includes('truck') || stoppedAtVehicle.error?.includes('truck'));
+  assert.ok(stoppedAtVehicle.token.q < truck.q, 'the vehicle footprint blocks movement');
+});
+
+test('free movement counts climbable elevation transitions and renders the upper surface', () => {
+  const character = { ...createDefaultPlayerCharacter('free-climber'), name: 'Climber', currentAP: 7 };
+  const board = {
+    ...createTacticalBoard(),
+    grid: 'square' as const,
+    movementMode: 'free' as const,
+    obstacles: [{
+      id: 'climbable-platform', name: 'Platform', q: 6, r: 5, width: 1, length: 1, facing: 0,
+      height: 1.5, climbable: true, blocksMovement: true,
+    }],
+  };
+  const token = makeBoardToken(character.id, { q: 5, r: 5 });
+  const preview = previewFreeWalking(character, token, { q: 7, r: 5 }, board, '1:climber');
+  assert.ok(preview.verticalMeters >= 2.9, 'the path includes ascent and descent');
+  assert.ok(preview.distanceMeters > preview.horizontalMeters);
+  assert.equal(tokenObstacleSupportElevation({ ...token, q: 6, r: 5 }, board.obstacles, 'square'), 1.5);
 });

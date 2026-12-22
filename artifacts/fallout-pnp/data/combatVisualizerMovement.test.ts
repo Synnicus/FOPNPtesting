@@ -346,8 +346,11 @@ test('existing-character placement directs users to the Characters menu', () => 
   assert.doesNotMatch(visualizer, /Choose an existing combatant\./);
 });
 
-test('map configuration panel uses the concise settings heading', () => {
-  assert.match(visualizer, /tr\('MAP SETTINGS'\)/);
+test('encounter configuration panel uses the unified encounter settings heading', () => {
+  assert.match(visualizer, /tr\('ENCOUNTER SETTINGS'\)/);
+  assert.match(visualizer, /tr\('LOAD ENCOUNTER'\)/);
+  assert.match(visualizer, /<EncounterPresetControls compact embedded \/>/);
+  assert.doesNotMatch(visualizer, /tr\('LOAD MAP'\)/);
   assert.doesNotMatch(visualizer, /MAP & GRID CONTROLS/);
 });
 
@@ -821,7 +824,7 @@ test('3D obstacle volumes show only during affected-hex editing and characters s
   assert.match(visualizer, /selectedObstacleId=\{obstacleId\}\s+editingObstacleFootprint=\{editingObstacleFootprint\}/);
   assert.match(board3d, /props\.editingObstacleFootprint && props\.selectedObstacleId === obstacle\.id && height !== undefined && height > 0/);
   assert.match(board3d, /props\.selectedObstacleId,\s*props\.editingObstacleFootprint/);
-  assert.match(board3d, /tokenObstacleSupportElevation\(token, board\.obstacles, board\.grid\)/);
+  assert.match(board3d, /tokenObstacleSupportElevation\(token, board\.obstacles, board\.grid(?:, board\.metersPerCell)?\)/);
   assert.match(board3d, /const worldHeight = height \/ board\.metersPerCell \* CELL/);
 });
 

@@ -17,7 +17,10 @@ import {
   buildFo3Figure, finishFo3Movement, startFo3Movement, isFo3RenderingActive, releaseFo3Controllers, tickFo3Controllers,
 } from './fo3Standee';
 import { shouldUseFo3CharacterModel } from '../../data/fo3/appearance';
+import { buildNifModel } from '../../data/fo3/model';
+import { hasFo3Asset, readFo3Asset } from '../../data/fo3/library';
 import { isBoardModel } from '@/data/tacticalBoard';
+import { buildingMaterialUri } from '@/data/buildingMaterials';
 import { isCameraOnStandeeFront, standeeArtworkFrontHeading } from './cameraMath';
 import { defaultRacePortrait, defaultRaceStandee3D, defaultRaceStandeeOffsetY, defaultRaceStandeeScaleMultiplier } from '@/data/raceStandees';
 import { getCharacterRaceTagIds } from '@/data/races';
@@ -66,8 +69,8 @@ import {
   DEFAULT_OBSTACLE_EXTRUSION_HEIGHT_METERS, DEFAULT_OBSTACLE_THICKNESS_METERS,
   DEFAULT_TACTICAL_GRID_LINE_WIDTH, MAX_OBSTACLE_EXTRUSION_HEIGHT_METERS,
   MAX_OBSTACLE_THICKNESS_METERS, MIN_OBSTACLE_EXTRUSION_HEIGHT_METERS,
-  MIN_OBSTACLE_THICKNESS_METERS, boardPlaneDimensions, cellPoint, footprint, obstacleLibraryItemFor,
-  obstacleOccupiedCells, obstacleWallEdgeSegment, pointCell, resolveBoardPickCell, tokenObstacleSupportElevation,
+  MIN_OBSTACLE_THICKNESS_METERS, boardPlaneDimensions, boardPositionFromWorld, cellPoint, footprint, obstacleLibraryItemFor,
+  movementSupportElevationAt, obstacleOccupiedCells, obstacleWallEdgeSegment, pointCell, resolveBoardPickCell, tokenObstacleSupportElevation,
   type BoardBurstCone, type BoardCell, type BoardObstacle, type BoardToken, type BuildingDefinition,
   type BuildingWallSide, type ObstacleLibrary, type TacticalBoard,
 } from '@/data/tacticalBoard';
@@ -114,7 +117,10 @@ interface Props {
   activeId: string | null;
   movementRangeCells?: BoardCell[];
   pathCells?: BoardCell[] | null;
+  movementPoints?: BoardCell[] | null;
   pathColor?: string;
+  freeMovementEnabled?: boolean;
+  freeMovementActive?: boolean;
   sightlineCells?: BoardCell[] | null;
   /** Overrides the attacker/defender the sightline is drawn between (another player's aim). */
   sightAttackerId?: string | null;
@@ -192,9 +198,10 @@ interface Props {
     matchesExpectedTexture: boolean;
   }) => void;
   onCrewBadgeTextureLoaded?: (characterId: string) => void;
-  onTap: (cell: BoardCell, hit: BoardHit | null, point?: { x: number; y: number }) => void;
-  onDrop: (characterId: string, cell: BoardCell) => void;
-  onHover?: (cell: BoardCell | null, hit: BoardHit | null) => void;
+  onTap: (cell: BoardCell, hit: BoardHit | null, point?: { x: number; y: number }, position?: BoardCell) => void;
+  onDrop: (characterId: string, cell: BoardCell, position?: BoardCell) => void;
+  onHover?: (cell: BoardCell | null, hit: BoardHit | null, position?: BoardCell) => void;
+  onFreeMoveStart?: (characterId: string) => void;
   onFallback: (reason: string) => void;
 }
 
@@ -233,7 +240,7 @@ function createCinematicCameraSequence(
   const anchor = (token: BoardToken, isTarget: boolean) => {
     const character = props.characters.find(item => item.id === token.characterId);
     const cell = cellPoint(token, props.board.grid, CELL);
-    const support = tokenObstacleSupportElevation(token, props.board.obstacles, props.board.grid);
+    const support = tokenObstacleSupportElevation(token, props.board.obstacles, props.board.grid, props.board.metersPerCell);
     const groundY = support / Math.max(0.01, props.board.metersPerCell) * CELL;
     const scale = Math.max(token.width, token.length);
     const yOffset = character?.vehicle
@@ -463,6 +470,11 @@ function disposeModelInstance(root: THREE.Object3D) {
 
 function disposeObject(root: THREE.Object3D) {
   const dispose = (object: THREE.Object3D) => {
+    const disposeFo3Model = object.userData.fo3ModelDispose;
+    if (typeof disposeFo3Model === 'function') {
+      disposeFo3Model();
+      return;
+    }
     if (object.userData.sharedModelResources) {
       disposeModelInstance(object);
       return;
@@ -1185,6 +1197,33 @@ function syncAimOverlay(runtime: Runtime, props: Props, color: ReturnType<typeof
   for (const [tint, cells] of blastCellsByColor) addCells(group, cells, board.grid, tint, 0.24);
   addCells(group, props.movementRangeCells ?? [], board.grid, '#39c96a', 0.16);
   addCells(group, props.pathCells ?? [], board.grid, props.pathColor ?? color.primary, 0.38);
+  if (props.movementPoints && props.movementPoints.length > 1) {
+    const points = props.movementPoints.map(position => {
+      const point = cellPoint(position, board.grid, CELL);
+      const elevation = movementSupportElevationAt(position, board.obstacles, board.grid, board.metersPerCell);
+      return new THREE.Vector3(point.x, elevation / Math.max(0.01, board.metersPerCell) * CELL + 0.14, point.y);
+    });
+    const ribbon = new THREE.Line(
+      new THREE.BufferGeometry().setFromPoints(points),
+      new THREE.LineDashedMaterial({
+        color: colorHex(props.pathColor ?? color.primary),
+        dashSize: 0.25,
+        gapSize: 0.16,
+        transparent: true,
+        opacity: 0.95,
+        depthWrite: false,
+      }),
+    );
+    ribbon.computeLineDistances();
+    ribbon.renderOrder = 30;
+    group.add(ribbon);
+    const endpoint = new THREE.Mesh(
+      new THREE.SphereGeometry(0.09, 12, 8),
+      new THREE.MeshBasicMaterial({ color: colorHex(props.pathColor ?? color.primary), depthWrite: false }),
+    );
+    endpoint.position.copy(points[points.length - 1]);
+    group.add(endpoint);
+  }
   if (props.impact) {
     const impact = cellPoint(props.impact, board.grid, CELL);
     for (const ring of props.rings ?? []) {
@@ -2250,6 +2289,142 @@ function addBuildingPanel(
   parent.add(surface);
 }
 
+function buildingGridMaterialUri(building: BuildingDefinition, materialId: string | undefined) {
+  if (!materialId) return undefined;
+  const material = building.gridLayout?.materials.find(item => item.id === materialId);
+  return material?.textureDataUri ?? buildingMaterialUri(material?.builtinId);
+}
+
+function addGridBuildingWalls(
+  parent: THREE.Group,
+  runtime: Runtime,
+  board: TacticalBoard,
+  obstacle: BoardObstacle,
+  building: BuildingDefinition,
+  generation: number,
+  tint: string,
+) {
+  const layout = building.gridLayout;
+  if (!layout) return;
+  const width = obstacle.width * CELL;
+  const depth = obstacle.length * CELL;
+  const cellWidth = width / layout.width;
+  const cellDepth = depth / layout.depth;
+  const levelHeight = layout.levelHeight / board.metersPerCell * CELL;
+  const panelThickness = Math.max(0.025, DEFAULT_OBSTACLE_THICKNESS_METERS / board.metersPerCell * CELL * 0.45);
+  for (const floor of layout.floors) {
+    const plane = new THREE.Mesh(
+      new THREE.PlaneGeometry(cellWidth, cellDepth),
+      buildingFaceMaterial(runtime, buildingGridMaterialUri(building, floor.materialId), generation, tint, 1, 1, false),
+    );
+    plane.rotation.x = -Math.PI / 2;
+    plane.position.set(
+      -width / 2 + (floor.x + 0.5) * cellWidth,
+      floor.level * levelHeight + 0.018,
+      -depth / 2 + (floor.z + 0.5) * cellDepth,
+    );
+    plane.receiveShadow = true;
+    parent.add(plane);
+  }
+  for (const wall of layout.walls) {
+    const centerX = -width / 2 + (wall.x + 0.5) * cellWidth;
+    const centerZ = -depth / 2 + (wall.z + 0.5) * cellDepth;
+    const horizontal = wall.side === 'north' || wall.side === 'south';
+    const run = horizontal ? cellWidth : cellDepth;
+    const x = wall.side === 'west' ? -width / 2 + wall.x * cellWidth
+      : wall.side === 'east' ? -width / 2 + (wall.x + 1) * cellWidth : centerX;
+    const z = wall.side === 'north' ? -depth / 2 + wall.z * cellDepth
+      : wall.side === 'south' ? -depth / 2 + (wall.z + 1) * cellDepth : centerZ;
+    const rotation = wall.side === 'south' ? Math.PI
+      : wall.side === 'east' ? Math.PI / 2
+        : wall.side === 'west' ? -Math.PI / 2 : 0;
+    const y = wall.level * levelHeight;
+    if (wall.kind === 'window') {
+      const window = new THREE.Mesh(
+        new THREE.PlaneGeometry(run * 0.58, levelHeight * 0.42),
+        new THREE.MeshStandardMaterial({
+          color: 0x7baea7, transparent: true, opacity: 0.6, side: THREE.DoubleSide,
+          roughness: 0.25, metalness: 0.1,
+        }),
+      );
+      window.position.set(x, y + levelHeight * 0.55, z);
+      window.rotation.y = rotation;
+      parent.add(window);
+      const frame = new THREE.Mesh(
+        new THREE.BoxGeometry(run * 0.68, Math.max(0.035, panelThickness * 0.8), Math.max(0.035, panelThickness * 0.8)),
+        new THREE.MeshStandardMaterial({ color: 0x4a3923, roughness: 0.9 }),
+      );
+      frame.position.set(x, y + levelHeight * 0.55, z);
+      frame.rotation.y = rotation;
+      parent.add(frame);
+      continue;
+    }
+    if (wall.kind === 'railing') {
+      const railMaterial = new THREE.MeshStandardMaterial({ color: 0x786544, roughness: 0.88 });
+      for (const ratio of [0.42, 0.88]) {
+        const rail = new THREE.Mesh(new THREE.BoxGeometry(run, panelThickness, panelThickness), railMaterial);
+        rail.position.set(x, y + levelHeight * ratio, z);
+        rail.rotation.y = rotation;
+        rail.castShadow = true;
+        parent.add(rail);
+      }
+      for (const ratio of [0.08, 0.5, 0.92]) {
+        const post = new THREE.Mesh(new THREE.BoxGeometry(panelThickness, levelHeight * 0.9, panelThickness), railMaterial);
+        post.position.set(x + (horizontal ? (ratio - 0.5) * run : 0), y + levelHeight * 0.45,
+          z + (!horizontal ? (ratio - 0.5) * run : 0));
+        parent.add(post);
+      }
+      continue;
+    }
+    const panelHeight = wall.kind === 'door' ? levelHeight * 0.86 : levelHeight;
+    addBuildingPanel(
+      parent, runtime, buildingGridMaterialUri(building, wall.materialId), generation, tint,
+      x, y, z, run, panelHeight, rotation, 1, 1, false,
+    );
+  }
+  for (const part of layout.parts) {
+    const centerX = -width / 2 + (part.x + 0.5) * cellWidth;
+    const centerZ = -depth / 2 + (part.z + 0.5) * cellDepth;
+    const baseY = part.level * levelHeight;
+    const material = buildingFaceMaterial(
+      runtime, buildingGridMaterialUri(building, part.materialId), generation, tint, 1, 1, false,
+    );
+    if (part.kind === 'stairs') {
+      const group = new THREE.Group();
+      group.position.set(centerX, baseY, centerZ);
+      group.rotation.y = part.rotation * Math.PI / 180;
+      for (let index = 0; index < 6; index += 1) {
+        const step = new THREE.Mesh(
+          new THREE.BoxGeometry(cellWidth * 0.78, levelHeight * (index + 1) / 6, cellDepth * 0.14),
+          material,
+        );
+        step.position.set(-cellWidth * 0.34 + cellWidth * 0.68 * (index + 0.5) / 6,
+          levelHeight * (index + 1) / 12, 0);
+        step.castShadow = true;
+        step.receiveShadow = true;
+        group.add(step);
+      }
+      parent.add(group);
+    } else if (part.kind === 'overhang' || part.kind === 'bridge') {
+      const slab = new THREE.Mesh(
+        new THREE.BoxGeometry(cellWidth * 0.98, Math.max(panelThickness, 0.09), cellDepth * 0.98),
+        material,
+      );
+      slab.position.set(centerX, baseY + levelHeight * 0.94, centerZ);
+      slab.rotation.y = part.rotation * Math.PI / 180;
+      slab.castShadow = true;
+      slab.receiveShadow = true;
+      parent.add(slab);
+    } else {
+      const rail = new THREE.Mesh(new THREE.BoxGeometry(cellWidth * 0.82, panelThickness, panelThickness),
+        new THREE.MeshStandardMaterial({ color: 0x786544, roughness: 0.88 }));
+      rail.position.set(centerX, baseY + levelHeight * 0.7, centerZ);
+      rail.rotation.y = part.rotation * Math.PI / 180;
+      parent.add(rail);
+    }
+  }
+}
+
 function addBuildingWalls(
   parent: THREE.Group,
   runtime: Runtime,
@@ -2263,6 +2438,10 @@ function addBuildingWalls(
   const depth = obstacle.length * CELL;
   const height = (obstacle.height ?? DEFAULT_OBSTACLE_EXTRUSION_HEIGHT_METERS)
     / board.metersPerCell * CELL;
+  if (building.gridLayout) {
+    addGridBuildingWalls(parent, runtime, board, obstacle, building, generation, tint);
+    return;
+  }
   const thickness = Math.max(0.025, DEFAULT_OBSTACLE_THICKNESS_METERS / board.metersPerCell * CELL * 0.5);
   const sides: { side: BuildingWallSide; run: number; x: number; z: number; rotation: number }[] = [
     { side: 'north', run: width, x: 0, z: -depth / 2, rotation: 0 },
@@ -2366,6 +2545,7 @@ function addBuildingRoof(
   const depth = obstacle.length * CELL;
   const wallHeight = (obstacle.height ?? DEFAULT_OBSTACLE_EXTRUSION_HEIGHT_METERS)
     / board.metersPerCell * CELL;
+  const roofTexture = building.roofTextureDataUri ?? buildingGridMaterialUri(building, building.roofMaterialId);
   if (building.roofModelDataUri && building.roofModelFormat) {
     addBuildingModel(
       parent, runtime, board, building.roofModelDataUri, building.roofModelFormat,
@@ -2377,9 +2557,48 @@ function addBuildingRoof(
     );
     return;
   }
+  if (building.roofStyle === 'corrugated') {
+    const roof = new THREE.Mesh(new THREE.PlaneGeometry(width, depth), buildingFaceMaterial(
+      runtime, roofTexture, generation, tint, building.roofRepeatX, building.roofRepeatY, true,
+    ));
+    roof.rotation.x = -Math.PI / 2;
+    roof.position.y = wallHeight + 0.025;
+    roof.receiveShadow = true;
+    parent.add(roof);
+    const ridges = Math.max(5, Math.round(width / 0.45));
+    const ridgeMaterial = new THREE.MeshStandardMaterial({
+      color: roofTexture ? 0xffffff : 0x77715e, metalness: 0.58, roughness: 0.62,
+    });
+    for (let index = 0; index < ridges; index += 1) {
+      const ridge = new THREE.Mesh(new THREE.BoxGeometry(0.045, 0.045, depth), ridgeMaterial);
+      ridge.position.set(-width / 2 + (index + 0.5) * width / ridges, wallHeight + 0.045, 0);
+      ridge.receiveShadow = true;
+      parent.add(ridge);
+    }
+    return;
+  }
+  if (building.roofStyle === 'ruined') {
+    const patches = [
+      { x: -width * 0.24, z: -depth * 0.22, w: width * 0.48, d: depth * 0.48 },
+      { x: width * 0.2, z: depth * 0.22, w: width * 0.44, d: depth * 0.42 },
+      { x: width * 0.27, z: -depth * 0.25, w: width * 0.3, d: depth * 0.32 },
+    ];
+    const material = buildingFaceMaterial(
+      runtime, roofTexture, generation, tint, building.roofRepeatX, building.roofRepeatY, true,
+    );
+    for (const [index, patch] of patches.entries()) {
+      const slab = new THREE.Mesh(new THREE.BoxGeometry(patch.w, 0.08, patch.d), material);
+      slab.position.set(patch.x, wallHeight + 0.04, patch.z);
+      slab.rotation.y = index % 2 ? 0.07 : -0.09;
+      slab.castShadow = true;
+      slab.receiveShadow = true;
+      parent.add(slab);
+    }
+    return;
+  }
   if (building.roofStyle === 'flat') {
     const roof = new THREE.Mesh(new THREE.PlaneGeometry(width, depth), buildingFaceMaterial(
-      runtime, building.roofTextureDataUri, generation, tint,
+      runtime, roofTexture, generation, tint,
       building.roofRepeatX, building.roofRepeatY, true,
     ));
     roof.rotation.x = -Math.PI / 2;
@@ -2394,7 +2613,7 @@ function addBuildingRoof(
       const panel = new THREE.Mesh(
         new THREE.PlaneGeometry(placement.panelWidth, placement.slopeLength),
         buildingFaceMaterial(
-          runtime, building.roofTextureDataUri, generation, tint,
+          runtime, roofTexture, generation, tint,
           building.roofRepeatX, building.roofRepeatY, true,
         ),
       );
@@ -2421,7 +2640,7 @@ function addBuildingRoof(
     geometry.setAttribute('uv', new THREE.Float32BufferAttribute(uvs, 2));
     geometry.computeVertexNormals();
     const roof = new THREE.Mesh(geometry, buildingFaceMaterial(
-      runtime, building.roofTextureDataUri, generation, tint,
+      runtime, roofTexture, generation, tint,
       building.roofRepeatX, building.roofRepeatY, true,
     ));
     roof.castShadow = true;
@@ -2499,7 +2718,7 @@ function appendShotAnimations(runtime: Runtime, props: Props) {
     const anchor = (token: BoardToken, isTarget: boolean) => {
       const ch = characters.find(character => character.id === token.characterId);
       const cell = cellPoint(token, board.grid, CELL);
-      const support = tokenObstacleSupportElevation(token, board.obstacles, board.grid);
+      const support = tokenObstacleSupportElevation(token, board.obstacles, board.grid, board.metersPerCell);
       const groundY = support / Math.max(0.01, board.metersPerCell) * CELL;
       const scale = Math.max(token.width, token.length);
       const yOffset = ch?.vehicle
@@ -2928,7 +3147,7 @@ function appendScene(runtime: Runtime, props: Props, color: ReturnType<typeof us
     runtime.combatMotionGroups.set(character.id, combatMotionGroup);
     const visualElevation = isVehicle
       ? token.elevation ?? 0
-      : tokenObstacleSupportElevation(token, board.obstacles, board.grid);
+      : tokenObstacleSupportElevation(token, board.obstacles, board.grid, board.metersPerCell);
     const groundY = visualElevation / board.metersPerCell * CELL;
     const miniatureBaseTopY = board.removeBases ? 0 : MINIATURE_BASE_TOP;
     const baseScale = Math.max(token.width, token.length);
@@ -3593,6 +3812,52 @@ function appendScene(runtime: Runtime, props: Props, color: ReturnType<typeof us
 
     if (!isVehicle && character.boardAppearance?.styleOverride === true) {
       addCharacterStandee();
+    } else if (isVehicle && character.vehicle?.fo3VehicleModel && isFo3RenderingActive()) {
+      const recipe = character.vehicle.fo3VehicleModel;
+      const fallback = () => addVehicleArtworkExtrusion(
+        modelGroup, runtime, board, token, character, color.primary, color.background,
+        token.mapIconDataUri ?? token.imageDataUri, generation, targetingOverlay,
+      );
+      void (async () => {
+        let built: Awaited<ReturnType<typeof buildNifModel>> | undefined;
+        try {
+          if (!hasFo3Asset(recipe.meshPath)) throw new Error(`Local mesh is unavailable: ${recipe.meshPath}`);
+          built = await buildNifModel(await readFo3Asset(recipe.meshPath));
+          built.root.userData.fo3ModelDispose = built.dispose;
+          if (!runtime.running || runtime.generation !== generation) {
+            built.dispose();
+            return;
+          }
+
+          const bounds = new THREE.Box3().setFromObject(built.root);
+          const size = bounds.getSize(new THREE.Vector3());
+          if (bounds.isEmpty() || size.x < 0.001 || size.z < 0.001) throw new Error('Vehicle mesh has no usable ground footprint.');
+
+          const targetWidth = Math.max(0.35, token.width * CELL * 0.92);
+          const targetLength = Math.max(0.35, token.length * CELL * 0.92);
+          const fitScale = Math.min(targetWidth / size.x, targetLength / size.z);
+          const finalScale = fitScale * Math.max(0.05, Math.min(20, recipe.scale));
+          const center = bounds.getCenter(new THREE.Vector3());
+          const modelPlacement = new THREE.Group();
+          modelPlacement.scale.setScalar(finalScale);
+          modelPlacement.rotation.y = -recipe.rotationOffset * Math.PI / 180;
+          built.root.position.set(-center.x, -bounds.min.y, -center.z);
+          built.root.traverse(object => {
+            if (object instanceof THREE.Mesh) object.userData.boardHit = tokenBoardHit;
+          });
+          modelPlacement.add(built.root);
+          modelPlacement.userData.boardHit = tokenBoardHit;
+          modelGroup.add(modelPlacement);
+          modelGroup.updateMatrixWorld(true);
+          const fittedBounds = new THREE.Box3().setFromObject(modelGroup);
+          visibleArtBounds.set(character.id, { bottom: fittedBounds.min.y, top: fittedBounds.max.y });
+          statusGroup.position.y = fittedBounds.max.y + 0.32;
+          refreshSightline();
+        } catch {
+          built?.dispose();
+          if (runtime.running && runtime.generation === generation) fallback();
+        }
+      })();
     } else if (token.modelDataUri && token.modelFormat) {
       const fallback = () => isVehicle
         ? addVehicleArtworkExtrusion(
@@ -3777,7 +4042,7 @@ function pickAt(
   y: number,
   board: TacticalBoard,
   selectedId?: string | null,
-): { cell: BoardCell; hit: BoardHit | null; point: { x: number; y: number } } {
+): { cell: BoardCell; hit: BoardHit | null; point: { x: number; y: number }; position: BoardCell } {
   const raycaster = new THREE.Raycaster();
   raycaster.setFromCamera(new THREE.Vector2((x / Math.max(1, runtime.size.width)) * 2 - 1, -(y / Math.max(1, runtime.size.height)) * 2 + 1), runtime.camera);
   const hits = raycaster.intersectObjects(runtime.interactive, true);
@@ -3826,6 +4091,7 @@ function pickAt(
     ),
     hit: resolvedHit,
     point: { x: groundPoint.x, y: groundPoint.z },
+    position: boardPositionFromWorld(groundPoint.x, groundPoint.z, board.grid, CELL),
   };
 }
 
@@ -3861,7 +4127,7 @@ const Board3DCanvas = forwardRef<BoardCanvasHandle, Props>(function Board3DCanva
   const glCanvasRef = useRef<HTMLCanvasElement | null>(null);
   const gestureRef = useRef({
     sx: 0, sy: 0, start: { theta: 0.65, phi: 0.78, distance: 18, x: 5, z: 5 } as CameraPose,
-    moved: false, startDistance: 0, startMid: null as null | { x: number; y: number }, pinchActive: false, touchCount: 0,
+    moved: false, freeMoveStarted: false, startDistance: 0, startMid: null as null | { x: number; y: number }, pinchActive: false, touchCount: 0,
     hit: null as BoardHit | null,
   });
   const middleMouseRef = useRef<{
@@ -4472,6 +4738,7 @@ const Board3DCanvas = forwardRef<BoardCanvasHandle, Props>(function Board3DCanva
       state.sy = event.nativeEvent.locationY ?? 0;
       state.start = { ...pose };
       state.moved = false;
+      state.freeMoveStarted = false;
       state.pinchActive = touches.length >= 2;
       state.touchCount = touches.length;
       const runtime = runtimeRef.current;
@@ -4514,7 +4781,16 @@ const Board3DCanvas = forwardRef<BoardCanvasHandle, Props>(function Board3DCanva
        if (Math.hypot(gesture.dx, gesture.dy) > 10) state.moved = true;
       if (!state.moved) return;
       if (state.hit?.kind === 'token' && propsRef.current.dragEnabled
-        && (propsRef.current.dragTokenId == null || propsRef.current.dragTokenId === state.hit.id)) return;
+        && (propsRef.current.dragTokenId == null || propsRef.current.dragTokenId === state.hit.id)) {
+        if (propsRef.current.freeMovementEnabled && !state.freeMoveStarted) {
+          state.freeMoveStarted = true;
+          propsRef.current.onFreeMoveStart?.(state.hit.id);
+        }
+        const picked = pickAt(runtime, state.sx + gesture.dx, state.sy + gesture.dy,
+          propsRef.current.board, propsRef.current.selectedId);
+        propsRef.current.onHover?.(picked.cell, picked.hit, picked.position);
+        return;
+      }
       if (!propsRef.current.cameraControlsEnabled || cinematicSequenceRef.current) return;
       applyCameraDrag(poseRef.current, start, gesture.dx, gesture.dy, propsRef.current.panMode, runtime.size.height);
     },
@@ -4522,21 +4798,24 @@ const Board3DCanvas = forwardRef<BoardCanvasHandle, Props>(function Board3DCanva
       const state = gestureRef.current, runtime = runtimeRef.current;
       if (!cinematicSequenceRef.current) propsRef.current.onCameraPoseChange?.({ ...poseRef.current });
       if (runtime && !state.moved) {
-        const { cell, hit, point } = pickAt(runtime, state.sx || event.nativeEvent.locationX || gesture.x0,
+        const { cell, hit, point, position } = pickAt(runtime, state.sx || event.nativeEvent.locationX || gesture.x0,
           state.sy || event.nativeEvent.locationY || gesture.y0, propsRef.current.board, propsRef.current.selectedId);
-        propsRef.current.onTap(cell, hit, point);
+        if (propsRef.current.freeMovementActive) propsRef.current.onTap(cell, hit, point, position);
+        else propsRef.current.onTap(cell, hit, point);
       } else if (runtime && state.hit?.kind === 'token' && propsRef.current.dragEnabled
         && (propsRef.current.dragTokenId == null || propsRef.current.dragTokenId === state.hit.id) && !state.startMid) {
-        const { cell } = pickAt(runtime, state.sx + gesture.dx, state.sy + gesture.dy,
+        const { cell, position } = pickAt(runtime, state.sx + gesture.dx, state.sy + gesture.dy,
           propsRef.current.board, propsRef.current.selectedId);
-        propsRef.current.onDrop(state.hit.id, cell);
+        if (propsRef.current.freeMovementEnabled) propsRef.current.onDrop(state.hit.id, position, position);
+        else propsRef.current.onDrop(state.hit.id, cell);
       }
-      state.moved = false; state.startDistance = 0; state.startMid = null; state.pinchActive = false; state.touchCount = 0; state.hit = null;
+      state.moved = false; state.freeMoveStarted = false; state.startDistance = 0; state.startMid = null; state.pinchActive = false; state.touchCount = 0; state.hit = null;
     },
     onPanResponderTerminate: () => {
       const state = gestureRef.current;
       if (!cinematicSequenceRef.current) propsRef.current.onCameraPoseChange?.({ ...poseRef.current });
       state.moved = false;
+      state.freeMoveStarted = false;
       state.startDistance = 0;
       state.startMid = null;
       state.pinchActive = false;
@@ -4587,7 +4866,7 @@ const Board3DCanvas = forwardRef<BoardCanvasHandle, Props>(function Board3DCanva
       const y = pointer.locationY ?? pointer.offsetY;
       if (x === undefined || y === undefined) return;
       const picked = pickAt(runtime, x, y, current.board, current.selectedId);
-      current.onHover(picked.cell, picked.hit);
+      current.onHover(picked.cell, picked.hit, current.freeMovementActive ? picked.position : picked.cell);
     },
     onPointerUp: (event: any) => {
       const pointer = event.nativeEvent;

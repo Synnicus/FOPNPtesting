@@ -137,7 +137,10 @@ test('calculator compact multiplayer monitor omits attack and log cards while fu
 test('campaign replica updates use revisioned changed-record deltas with full-copy recovery', () => {
   assert.match(contextSource, /room\.makeAction<ReplicaDelta>\('replica-delta', \{ roles: 'admin' \}\)/);
   assert.match(contextSource, /computeReplicaDelta\(previous, currentReplica, hostReplicaRevisionRef\.current\)/);
-  assert.match(contextSource, /applyReplicaDelta\(current, delta\)/);
+  assert.match(contextSource, /applyReplicaDelta\(current, delta as ReplicaDelta\)/);
+  assert.match(contextSource, /replica-delta-transfer/);
+  assert.match(contextSource, /player-state-patch-chunk/);
+  assert.match(contextSource, /splitIntoWireChunks\(transferId, serialized\)/);
   assert.match(contextSource, /replicaStatusAction\.send\(\{ status: 'desynced'/);
   assert.match(contextSource, /replicaStatusAction\.send\(\{ status: 'received', revision:/);
 });

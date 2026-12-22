@@ -23,11 +23,12 @@ import {
   type VaultRadioTrackMetadata,
 } from '@/data/vaultRadio';
 import { VAULT_RADIO_AUDIO_ASSETS } from '@/data/vaultRadioAssets';
+import { optionalApiBase } from '@/data/optionalApi';
 
 const RADIO_FOLDER = 'vault-radio';
 const CACHE_FOLDER = 'vault-radio-cache';
 const METADATA_STORAGE_KEY = 'fallout_pnp_vault_radio_metadata_v1';
-const hasConfiguredApi = Boolean(process.env.EXPO_PUBLIC_DOMAIN?.trim());
+const hasConfiguredApi = Boolean(optionalApiBase());
 type VaultRadioStatus = {
   hasPlaybackError: boolean;
   isRadioPlaying: boolean;
@@ -72,11 +73,8 @@ const VaultRadioStatusContext = createContext<VaultRadioStatus>({
 
 function getTrackUrl(fileName: string): string | null {
   if (/^https?:\/\//i.test(fileName)) return fileName;
-  const configuredDomain = process.env.EXPO_PUBLIC_DOMAIN?.trim();
-  if (!configuredDomain) return null;
-  const baseUrl = configuredDomain.startsWith('http')
-    ? configuredDomain
-    : `https://${configuredDomain}`;
+  const baseUrl = optionalApiBase();
+  if (!baseUrl) return null;
   return `${baseUrl}/api/storage/public-objects/${RADIO_FOLDER}/${encodeURIComponent(fileName)}`;
 }
 
@@ -241,8 +239,7 @@ export function VaultRadioProvider({ children }: { children: React.ReactNode }) 
       const dataUri = `data:${mediaType};base64,${btoa(binary)}`;
       remoteAudioCache.current.set(cacheKey, dataUri);
       return dataUri;
-    } catch (error) {
-      console.warn(`Vault Radio could not prepare ${track.file} for multiplayer streaming.`, error);
+    } catch {
       return undefined;
     } finally {
       remoteAudioPending.current.delete(cacheKey);

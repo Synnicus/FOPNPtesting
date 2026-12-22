@@ -24,6 +24,7 @@ import {
 } from '@/data/tacticalBoard';
 import { translateText } from '@/data/localization';
 import { useColors } from '@/hooks/useColors';
+import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { Btn, Note, Row, Section, Stepper } from './ui';
 import Board3DCanvas from './Board3DCanvas';
 
@@ -60,6 +61,7 @@ export default function ObstacleLibraryItemEditor({
   onClose,
   onSave,
   onOpenBuildingEditor,
+  fullScreen = false,
 }: {
   item: ObstacleLibraryItem;
   grid: BoardGrid;
@@ -67,8 +69,10 @@ export default function ObstacleLibraryItemEditor({
   onClose: () => void;
   onSave: (item: ObstacleLibraryItem) => string | undefined;
   onOpenBuildingEditor?: (item: ObstacleLibraryItem) => void;
+  fullScreen?: boolean;
 }) {
   const colors = useColors();
+  const insets = useSafeAreaInsets();
   const { width: screenWidth, height: screenHeight } = useWindowDimensions();
   const previewAnchor = grid === 'hex' ? HEX_PREVIEW_ANCHOR : SQUARE_PREVIEW_ANCHOR;
   const [name, setName] = useState(item.name);
@@ -85,6 +89,7 @@ export default function ObstacleLibraryItemEditor({
   );
   const [blocksMovement, setBlocksMovement] = useState(item.blocksMovement ?? false);
   const [blocksSight, setBlocksSight] = useState(item.blocksSight ?? false);
+  const [climbable, setClimbable] = useState(item.climbable ?? false);
   const [providesCover, setProvidesCover] = useState(item.providesCover ?? false);
   const [difficultTerrain, setDifficultTerrain] = useState(item.difficultTerrain ?? false);
   const [occupiedCells, setOccupiedCells] = useState<BoardCell[]>(
@@ -118,6 +123,7 @@ export default function ObstacleLibraryItemEditor({
     occupiedCells: occupiedCells.map(cell => ({ ...cell })),
     blocksMovement,
     blocksSight,
+    climbable,
     providesCover,
     difficultTerrain,
   }), [
@@ -133,6 +139,7 @@ export default function ObstacleLibraryItemEditor({
     previewAnchor,
     blocksMovement,
     blocksSight,
+    climbable,
     providesCover,
     difficultTerrain,
   ]);
@@ -189,6 +196,7 @@ export default function ObstacleLibraryItemEditor({
       occupiedCells: occupiedCells.map(cell => ({ ...cell })),
       blocksMovement,
       blocksSight,
+      climbable,
       providesCover,
       difficultTerrain,
     });
@@ -212,23 +220,28 @@ export default function ObstacleLibraryItemEditor({
   };
 
   return (
-    <Modal visible transparent animationType="fade" onRequestClose={onClose}>
+    <Modal visible transparent={!fullScreen}
+      presentationStyle={fullScreen ? 'fullScreen' : 'overFullScreen'}
+      animationType={fullScreen ? 'slide' : 'fade'} onRequestClose={onClose}>
       <View style={{
         flex: 1,
-        alignItems: 'center',
-        justifyContent: 'center',
-        padding: 12,
-        backgroundColor: 'rgba(0,0,0,0.72)',
+        alignItems: fullScreen ? 'stretch' : 'center',
+        justifyContent: fullScreen ? 'flex-start' : 'center',
+        padding: fullScreen ? 0 : 12,
+        paddingTop: fullScreen ? insets.top : 12,
+        paddingBottom: fullScreen ? insets.bottom : 12,
+        backgroundColor: fullScreen ? colors.background : 'rgba(0,0,0,0.72)',
       }}>
         <View
           testID="obstacle-library-item-editor"
           style={{
             width: '100%',
-            maxWidth: 580,
-            maxHeight: '95%',
-            borderWidth: 1,
+            maxWidth: fullScreen ? undefined : 580,
+            flex: fullScreen ? 1 : undefined,
+            maxHeight: fullScreen ? undefined : '95%',
+            borderWidth: fullScreen ? 0 : 1,
             borderColor: colors.border,
-            borderRadius: 12,
+            borderRadius: fullScreen ? 0 : 12,
             backgroundColor: colors.background,
             overflow: 'hidden',
           }}
@@ -260,8 +273,8 @@ export default function ObstacleLibraryItemEditor({
             </Touch>
           </View>
           <ScrollView
-            style={{ maxHeight: Math.min(screenHeight * 0.82, 760) }}
-            contentContainerStyle={{ padding: 12, gap: 10 }}
+            style={fullScreen ? { flex: 1 } : { maxHeight: Math.min(screenHeight * 0.82, 760) }}
+            contentContainerStyle={{ padding: 12, gap: 10, paddingBottom: fullScreen ? 24 : 12 }}
             keyboardShouldPersistTaps="handled"
           >
             <Section title="PLACEMENT PREVIEW">
@@ -413,6 +426,13 @@ export default function ObstacleLibraryItemEditor({
                     active={blocksSight}
                     testID="obstacle-default-blocks-sight"
                     onPress={() => setBlocksSight(current => !current)}
+                  />
+                  <Btn compact
+                    icon={climbable ? 'check-square' : 'square'}
+                    label="CLIMBABLE · TOKENS CAN SCALE"
+                    active={climbable}
+                    testID="obstacle-climbable"
+                    onPress={() => setClimbable(current => !current)}
                   />
                 </Row>
                 <Row>
