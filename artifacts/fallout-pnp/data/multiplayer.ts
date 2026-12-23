@@ -207,7 +207,11 @@ export interface PlayerCombatActionIntent {
   apCost: number;
   targetCharacterId?: string;
   combatFx?: CombatFxEvent;
-  stage?: 'action' | 'spend' | 'result' | 'damage';
+  stage?: 'action' | 'spend' | 'result' | 'damage' | 'loot-claim' | 'shop-purchase';
+  lootDropId?: string;
+  shopId?: string;
+  stockId?: string;
+  quantity?: number;
   weaponId?: string | null;
   ammoCharacterId?: string;
   ammoCost?: number;
@@ -271,7 +275,11 @@ export function validatePlayerCombatAction(value: unknown): value is PlayerComba
     && (intent.targetCharacterId === undefined || safeId(intent.targetCharacterId));
   if (!baseValid) return false;
   if (intent.combatFx !== undefined && !isCombatFxEvent(intent.combatFx)) return false;
-  if (intent.stage !== undefined && !['action', 'spend', 'result', 'damage'].includes(intent.stage)) return false;
+  if (intent.stage !== undefined && !['action', 'spend', 'result', 'damage', 'loot-claim', 'shop-purchase'].includes(intent.stage)) return false;
+  if (intent.lootDropId !== undefined && !safeId(intent.lootDropId)) return false;
+  if (intent.shopId !== undefined && !safeId(intent.shopId)) return false;
+  if (intent.stockId !== undefined && !safeId(intent.stockId)) return false;
+  if (intent.quantity !== undefined && (!Number.isInteger(intent.quantity) || intent.quantity < 1 || intent.quantity > 1_000_000)) return false;
   if (intent.weaponId !== undefined && intent.weaponId !== null && !safeId(intent.weaponId)) return false;
   if (intent.ammoCharacterId !== undefined && !safeId(intent.ammoCharacterId)) return false;
   if (intent.ammoCost !== undefined
@@ -296,6 +304,9 @@ export function validatePlayerCombatAction(value: unknown): value is PlayerComba
     || intent.weaponId === undefined)) return false;
   if (intent.stage === 'damage' && (!intent.targetCharacterId || intent.damage === undefined
     || intent.damagingHits === undefined)) return false;
+  if (intent.stage === 'loot-claim' && (intent.kind !== 'interact' || !intent.lootDropId || intent.apCost !== 0)) return false;
+  if (intent.stage === 'shop-purchase' && (intent.kind !== 'interact' || !intent.shopId || !intent.stockId
+    || !intent.quantity || intent.apCost !== 0)) return false;
   return true;
 }
 

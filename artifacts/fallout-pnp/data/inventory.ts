@@ -120,7 +120,7 @@ export function normalizeInventoryItems(
     for (const raw of value) {
       if (!raw || typeof raw !== 'object') continue;
       const item = raw as Partial<CharacterInventoryItem>;
-      if (!['armor', 'ammo', 'tool', 'consumable'].includes(item.category ?? '')
+      if (!['armor', 'ammo', 'tool', 'consumable', 'currency'].includes(item.category ?? '')
         || typeof item.itemId !== 'string' || !item.itemId.trim()
         || !Number.isFinite(item.quantity) || !Number.isInteger(item.quantity)
         || (item.quantity ?? 0) <= 0) continue;
@@ -326,6 +326,8 @@ export function calculateInventoryWeight(
         catalog.ammoWeightProfiles?.[item.itemId],
         catalog.ammo.find(entry => entry.id === item.itemId),
       );
+    } else if (item.category === 'currency') {
+      unitWeight = item.weightPerUnit ?? 0;
     } else if (!Number.isFinite(unitWeight)) {
       if (item.category === 'armor') unitWeight = catalog.armor.find(entry => entry.id === item.itemId)?.weight;
       if (item.category === 'tool') unitWeight = catalog.tools.find(entry => entry.id === item.itemId)?.weight;

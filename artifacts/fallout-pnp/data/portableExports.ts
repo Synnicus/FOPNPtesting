@@ -26,8 +26,12 @@ import type {
   CustomCombatVoiceProfile,
   CustomCombatWeaponSoundProfile,
   CatalogPortraitSettings,
+  CampaignCurrency,
+  CampaignMerchantShop,
+  CampaignLootBatch,
 } from '../context/types.ts';
 import { isKarmaLogEntry, MAX_KARMA, MIN_KARMA } from './karma.ts';
+import { isValidCharacterCaps } from './campaignCaps.ts';
 import { isFactionReputationList } from './factionReputation.ts';
 import type { CampaignVisualTheme } from './campaignOptions.ts';
 import { BUILT_IN_WEAPONS } from './weapons.ts';
@@ -41,6 +45,11 @@ import type { RadioStation } from './radioStations.ts';
 import type { CampaignMap, CampaignTable } from '../context/types.ts';
 import { isEncounterPreset, type EncounterPreset } from './encounterPresets.ts';
 import { validCampaignMap, validCampaignTable } from './campaignTools.ts';
+import { BUILT_IN_CURRENCIES, normalizeCampaignCurrencies } from './currencies.ts';
+import { isValidCampaignMerchantShops } from './campaignCommerce.ts';
+import { BUILT_IN_ARMOR } from './armor.ts';
+import { CHEMS, ALCOHOL_CONSUMABLES } from './chems.ts';
+import { BUILT_IN_TOOLS } from './tools.ts';
 import {
   isValidAreaProfileRangeOverrides,
   normalizeAreaProfileRangeOverrides,
@@ -122,6 +131,11 @@ export interface CampaignStateSnapshot {
   customConsumables?: CustomConsumable[];
   customTools?: CustomToolProfile[];
   lootTables?: CampaignTable[];
+  lootTablesInitialized?: boolean;
+  customCurrencies?: CampaignCurrency[];
+  merchantShops?: CampaignMerchantShop[];
+  pendingLoot?: CampaignLootBatch[];
+  lootedEnemyIds?: string[];
   encounterTables?: CampaignTable[];
   campaignMaps?: CampaignMap[];
   encounterPresets?: EncounterPreset[];
@@ -284,6 +298,54 @@ export function campaignImportReviewMessage(
 
 function isRecord(value: unknown): value is Record<string, unknown> {
   return typeof value === 'object' && value !== null && !Array.isArray(value);
+}
+
+function isCampaignLootBatch(value: unknown): value is CampaignLootBatch {
+  if (!isRecord(value) || typeof value.id !== 'string' || !value.id
+    || typeof value.sourceName !== 'string' || value.sourceName.length > 120
+    || typeof value.createdAt !== 'number' || !Number.isFinite(value.createdAt)
+    || !Array.isArray(value.drops) || value.drops.length > 500) return false;
+  const dropIds = new Set<string>();
+  return value.drops.every(drop => {
+    if (!isRecord(drop)
+      || typeof drop.id !== 'string' || !drop.id || dropIds.has(drop.id)
+      || typeof drop.sourceCharacterId !== 'string' || !drop.sourceCharacterId
+      || typeof drop.sourceName !== 'string' || drop.sourceName.length > 120
+      || !['weapon', 'armor', 'ammo', 'consumable', 'tool', 'currency', 'caps'].includes(String(drop.itemType))
+      || typeof drop.name !== 'string' || !drop.name || drop.name.length > 120
+      || typeof drop.quantity !== 'number' || !Number.isInteger(drop.quantity) || drop.quantity < 1 || drop.quantity > 1_000_000
+      || (drop.itemId !== undefined && (typeof drop.itemId !== 'string' || drop.itemId.length > 128))
+      || (drop.currencyId !== undefined && (typeof drop.currencyId !== 'string' || drop.currencyId.length > 128))
+      || (drop.conditionPercent !== undefined
+        && (typeof drop.conditionPercent !== 'number' || !Number.isInteger(drop.conditionPercent)
+          || drop.conditionPercent < 0 || drop.conditionPercent > 100))
+      || (drop.claimedByCharacterId !== undefined
+        && (typeof drop.claimedByCharacterId !== 'string' || drop.claimedByCharacterId.length > 128))) return false;
+    dropIds.add(drop.id);
+    return true;
+  });
+}
+
+function portableMerchantShopsValid(value: unknown): boolean {
+  if (!isRecord(value)) return false;
+  if (value.merchantShops === undefined) return true;
+  const customCurrencies = normalizeCampaignCurrencies(value.customCurrencies);
+  const catalog = {
+    weapons: [...BUILT_IN_WEAPONS, ...((Array.isArray(value.customWeapons) ? value.customWeapons : []) as Weapon[])],
+    armor: [...BUILT_IN_ARMOR, ...((Array.isArray(value.customArmor) ? value.customArmor : []) as Armor[])],
+    ammo: [...AMMO_TYPES, ...((Array.isArray(value.customAmmo) ? value.customAmmo : []) as AmmoType[])],
+    consumables: [
+      ...CHEMS,
+      ...ALCOHOL_CONSUMABLES,
+      ...((Array.isArray(value.customConsumables) ? value.customConsumables : []) as CustomConsumable[]),
+    ],
+    tools: [
+      ...BUILT_IN_TOOLS,
+      ...((Array.isArray(value.customTools) ? value.customTools : []) as CustomToolProfile[]),
+    ],
+    currencies: [...BUILT_IN_CURRENCIES, ...customCurrencies],
+  };
+  return isValidCampaignMerchantShops(value.merchantShops, catalog);
 }
 
 function isCustomAmmoCatalog(value: unknown): value is AmmoType[] {
@@ -872,6 +934,16 @@ function isCampaignState(value: unknown): value is CampaignStateSnapshot {
         && hasUniqueIds(value.customVehicles as VehicleProfile[])))
     && (value.lootTables === undefined
       || (Array.isArray(value.lootTables) && value.lootTables.every(validCampaignTable)))
+     && (value.lootTablesInitialized === undefined || typeof value.lootTablesInitialized === 'boolean')
+     && (value.customCurrencies === undefined
+       || (Array.isArray(value.customCurrencies)
+         && JSON.stringify(normalizeCampaignCurrencies(value.customCurrencies)) === JSON.stringify(value.customCurrencies)))
+     && portableMerchantShopsValid(value)
+     && (value.pendingLoot === undefined
+       || (Array.isArray(value.pendingLoot) && value.pendingLoot.length <= 100
+         && value.pendingLoot.every(isCampaignLootBatch)))
+     && (value.lootedEnemyIds === undefined
+       || (isStringArray(value.lootedEnemyIds) && new Set(value.lootedEnemyIds).size === value.lootedEnemyIds.length))
     && (value.encounterTables === undefined
       || (Array.isArray(value.encounterTables) && value.encounterTables.every(validCampaignTable)))
     && (value.campaignMaps === undefined
@@ -1114,6 +1186,7 @@ function isCharacterRecord(value: unknown): value is Character {
     && (value.boardAppearance === undefined || isCharacterBoardAppearance(value.boardAppearance))
     && hasValidKarmaData(value)
     && hasValidFactionReputationData(value)
+    && (value.caps === undefined || isValidCharacterCaps(value.caps))
     && numericFields.every(field => isFiniteNumber(value[field]))
     && (value.accumulatedRadiation === undefined
       || (isFiniteNumber(value.accumulatedRadiation)
@@ -1175,7 +1248,7 @@ function isCharacterRecord(value: unknown): value is Character {
         isFiniteNumber(count) && Number.isInteger(count) && count >= 1 && count <= 1_000_000)))
     && (value.inventoryItems === undefined || (Array.isArray(value.inventoryItems)
       && value.inventoryItems.every(item => isRecord(item)
-        && ['armor', 'ammo', 'tool', 'consumable'].includes(String(item.category))
+        && ['armor', 'ammo', 'tool', 'consumable', 'currency'].includes(String(item.category))
         && typeof item.itemId === 'string' && item.itemId.length > 0
         && isFiniteNumber(item.quantity) && Number.isInteger(item.quantity)
         && item.quantity >= 1 && item.quantity <= 1_000_000
@@ -1316,6 +1389,15 @@ function isCompletePortableCampaignState(value: unknown): value is CampaignState
     || (value.customConsumables !== undefined && !Array.isArray(value.customConsumables))
     || (value.customTools !== undefined && !Array.isArray(value.customTools))
     || (value.lootTables !== undefined && !Array.isArray(value.lootTables))
+    || (value.lootTablesInitialized !== undefined && typeof value.lootTablesInitialized !== 'boolean')
+    || (value.customCurrencies !== undefined
+      && (!Array.isArray(value.customCurrencies)
+        || JSON.stringify(normalizeCampaignCurrencies(value.customCurrencies)) !== JSON.stringify(value.customCurrencies)))
+    || !portableMerchantShopsValid(value)
+    || (value.pendingLoot !== undefined
+      && (!Array.isArray(value.pendingLoot) || value.pendingLoot.length > 100 || !value.pendingLoot.every(isCampaignLootBatch)))
+    || (value.lootedEnemyIds !== undefined
+      && (!isStringArray(value.lootedEnemyIds) || new Set(value.lootedEnemyIds).size !== value.lootedEnemyIds.length))
     || (value.encounterTables !== undefined && !Array.isArray(value.encounterTables))
     || (value.campaignMaps !== undefined && !Array.isArray(value.campaignMaps))
     || (value.encounterPresets !== undefined
@@ -1392,6 +1474,8 @@ function isCompletePortableCampaignState(value: unknown): value is CampaignState
     && hasUniqueIds((value.customVehicles ?? []) as VehicleProfile[])
     && hasUniqueIds((value.customConsumables ?? []) as CustomConsumable[])
     && hasUniqueIds((value.customTools ?? []) as CustomToolProfile[])
+    && hasUniqueIds((value.customCurrencies ?? []) as CampaignCurrency[])
+    && hasUniqueIds((value.merchantShops ?? []) as CampaignMerchantShop[])
     && hasUniqueIds((value.lootTables ?? []) as CampaignTable[])
     && hasUniqueIds((value.encounterTables ?? []) as CampaignTable[])
     && hasUniqueIds((value.campaignMaps ?? []) as CampaignMap[])

@@ -1653,6 +1653,7 @@ export function MultiplayerProvider({ children }: { children: React.ReactNode })
         characterId: string,
         peerId: string,
         requireBoardToken = true,
+        requireActiveTurn = true,
       ): string | null => {
         const now = Date.now();
         const recent = (intentRateRef.current.get(peerId) ?? []).filter(timestamp => now - timestamp < 10_000);
@@ -1673,7 +1674,7 @@ export function MultiplayerProvider({ children }: { children: React.ReactNode })
           && !latestAppRef.current.tacticalBoard.tokens.some(token => token.characterId === characterId))) {
           return 'That character is no longer on the tactical board.';
         }
-        if (!playerTurnAllowed(characterId)) return 'The GM has locked actions to the active turn.';
+        if (requireActiveTurn && !playerTurnAllowed(characterId)) return 'The GM has locked actions to the active turn.';
         return null;
       };
       unsubsRef.current.push(liveCombatAction.onMessage((incoming, ctx) => {
@@ -1735,7 +1736,13 @@ export function MultiplayerProvider({ children }: { children: React.ReactNode })
       }));
       unsubsRef.current.push(playerCombatAction.onMessage((intent, ctx) => {
         if (!isHostRef.current || ctx.roles.includes('admin') || !validatePlayerCombatAction(intent)) return;
-        const rejected = allowIntent(intent.id, intent.characterId, ctx.peerId, intent.stage === undefined || intent.stage === 'action');
+        const rejected = allowIntent(
+          intent.id,
+          intent.characterId,
+          ctx.peerId,
+          intent.stage === undefined || intent.stage === 'action',
+          intent.stage !== 'loot-claim' && intent.stage !== 'shop-purchase',
+        );
         if (rejected) return reportIntent(ctx.peerId, { id: intent.id, ok: false, message: rejected });
         const current = latestAppRef.current;
         const target = intent.targetCharacterId
@@ -1747,6 +1754,27 @@ export function MultiplayerProvider({ children }: { children: React.ReactNode })
         if (intent.poisonEffects?.some(effect =>
           !current.characters.some(character => character.id === effect.targetCharacterId && !character.inStorage))) {
           return reportIntent(ctx.peerId, { id: intent.id, ok: false, message: 'A poison target is no longer available.' });
+        }
+        if (intent.stage === 'loot-claim') {
+          const claimed = current.claimLootDrop(intent.characterId, intent.lootDropId!);
+          return reportIntent(ctx.peerId, {
+            id: intent.id,
+            ok: claimed,
+            message: claimed ? 'Loot was added to your character.' : 'That loot was already claimed or is no longer available.',
+          });
+        }
+        if (intent.stage === 'shop-purchase') {
+          const purchased = current.purchaseMerchantStock(
+            intent.characterId,
+            intent.shopId!,
+            intent.stockId!,
+            intent.quantity!,
+          );
+          return reportIntent(ctx.peerId, {
+            id: intent.id,
+            ok: purchased,
+            message: purchased ? 'Purchase completed by the host.' : 'The stock, price, or your funds changed. Refresh and try again.',
+          });
         }
         const combatFx = intent.combatFx;
         const attackerOwnedByPlayer = !!combatFx && combatFxAttackerBelongsToCharacter(

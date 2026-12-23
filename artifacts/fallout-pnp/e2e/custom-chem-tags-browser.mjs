@@ -281,6 +281,7 @@ try {
   const savedSecondChem = await createCustomChem(secondChemName);
 
   await clickByLabel('Campaign');
+  await clickTestId('campaign-tool-chest-open');
   await waitFor(`!!document.querySelector('[data-testid="campaign-manage-tags-open"]')`, 'campaign tag management');
   await clickTestId('campaign-manage-tags-open');
   await waitFor(`!!document.querySelector('[data-testid="campaign-tag-manager-chem-tab"]')`, 'the campaign chem tags tab');
@@ -600,6 +601,7 @@ try {
       && tag?.chemIds?.includes(${JSON.stringify(savedSecondChem)});
   })()`, 'the custom chem profile to be deleted');
   await clickByLabel('Campaign');
+  await clickTestId('campaign-tool-chest-open');
   await clickTestId('campaign-manage-tags-open');
   await clickTestId('campaign-tag-manager-chem-tab');
   await waitFor(`document.body.innerText.includes(${JSON.stringify(`Missing profile: ${chemName}`)})`,

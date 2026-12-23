@@ -170,6 +170,13 @@ test('editing one shared ammunition profile leaves other round types unchanged',
       renderer = create(React.createElement(SharedInventoryPanels));
     });
     assert.deepEqual(totals(), ['15 lb / 1000 lb', '35 lb / 1000 lb']);
+    assert.deepEqual(
+      renderer!.root.findAllByProps({ testID: 'inventory-caps-balance' })
+        .map(node => Array.isArray(node.props.children) ? node.props.children.join('') : node.props.children)
+        .filter((value, index, values) => values.indexOf(value) === index),
+      ['0 CAPS'],
+      'legacy characters without a balance display as zero Caps',
+    );
     assert.ok(ammoWeightLines().includes('0.5 lb per round · 10 lb total'));
     assert.ok(ammoWeightLines().includes('0.5 lb per round · 5 lb total'));
 

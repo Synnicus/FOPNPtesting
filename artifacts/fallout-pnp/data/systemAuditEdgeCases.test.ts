@@ -13,12 +13,22 @@ import { AP_COSTS, AP_COST_LIST, equipWeaponApCost } from './apCosts.ts';
 import { advanceCampaignClock, scheduleActiveEffect, scheduleRadAway, startInjuryRestRecovery, syncRadiationTimeEvents } from './campaignTime.ts';
 import { calculateSkillPointsPerLevel, calculateTotalSkillPointPool } from './effectiveRules.ts';
 import { createDefaultPlayerCharacter } from './playerCharacterEdit.ts';
+import { changeCharacterCaps, awardCharacterCaps, splitCapsEvenly } from './campaignCaps.ts';
+import { currencyToCaps, getCampaignCurrencies } from './currencies.ts';
+import {
+  createDefaultEnemyLootTables,
+  resolveEnemyLootTable,
+  rollEnemyLoot,
+  type CampaignLootCatalog,
+} from './campaignLoot.ts';
+import { BUILT_IN_WEAPONS } from './weapons.ts';
+import { BUILT_IN_TOOLS } from './tools.ts';
 import { AMMO_TYPES, getAttackAmmoCost, spendLoadedAmmo } from './ammo.ts';
 import { applyProtection, BUILT_IN_ARMOR, computeCombinedProtection } from './armor.ts';
 import { ARMOR_MAX_HITS, adjustedArmor, armorConditionModifier, clampArmorHits, repairArmorHits, setArmorHits } from './armorCondition.ts';
 import { applyEquipmentDamage } from './equipmentDamage.ts';
 import { computeModEffects, getModById, WEAPON_MOD_DEFS } from './mods.ts';
-import { CHEMS, resolveChemAddictionCheck } from './chems.ts';
+import { ALCOHOL_CONSUMABLES, CHEMS, resolveChemAddictionCheck } from './chems.ts';
 import { CHEM_AP_COST, computeEffectModifiers, makeChemEffect, progressChemEffect } from './effects.ts';
 import { UNCONDITIONAL_ARMOR_CLASS_PERKS } from './unconditionalArmorClassPerks.ts';
 import { BUILT_IN_VEHICLE_WEAPONS } from './vehicleWeapons.ts';
@@ -1350,4 +1360,116 @@ test('tutorial targets, routes, actions, and step progression stay connected', (
   }
   assert.ok(steps.length > 0);
   assert.match(uiSource, /testID="app-tour-previous"/, 'lesson controls expose a Back/All Topics path');
+});
+
+test('campaign currency conversions preserve the built-in barter rates', () => {
+  const currencies = getCampaignCurrencies([
+    { id: 'custom-chip', name: 'Custom Chip', capsPerUnit: 2.5 },
+  ]);
+  assert.equal(currencyToCaps(10, 'ncr-dollar'), 4);
+  assert.equal(currencyToCaps(3, 'legion-denarius'), 12);
+  assert.equal(currencyToCaps(50, 'ring-pull'), 5);
+  assert.equal(currencyToCaps(2, 'pre-war-money'), 20);
+  assert.equal(currencyToCaps(4, 'custom-chip', currencies.slice(5)), 10);
+  assert.equal(currencyToCaps(1, 'unknown-currency'), null);
+});
+
+test('Bestiary loot assignment honors explicit links before archetype name patterns', () => {
+  const catalog: CampaignLootCatalog = {
+    weapons: BUILT_IN_WEAPONS,
+    armor: BUILT_IN_ARMOR,
+    ammo: AMMO_TYPES,
+    consumables: [...CHEMS, ...ALCOHOL_CONSUMABLES],
+    tools: BUILT_IN_TOOLS,
+    currencies: getCampaignCurrencies(),
+  };
+  const tables = createDefaultEnemyLootTables(catalog);
+  assert.equal(resolveEnemyLootTable('Raider Veteran', tables)?.id, 'loot-raiders');
+  assert.equal(resolveEnemyLootTable('Nightkin Assassin', tables)?.id, 'loot-super-mutants');
+  assert.equal(resolveEnemyLootTable('Reaver Ghoul', tables)?.id, 'loot-ghouls');
+  assert.equal(resolveEnemyLootTable('Human Merchant', tables), undefined);
+  const linked = {
+    id: 'custom-archetype-loot',
+    name: 'Custom',
+    description: '',
+    entries: [],
+    lootSettings: { linkedBestiaryTemplateIds: ['custom-raider-template'] },
+  };
+  assert.equal(
+    resolveEnemyLootTable('Human Merchant', [...tables, linked], 'custom-raider-template')?.id,
+    linked.id,
+  );
+});
+
+test('enemy loot rolls only valid catalog entries and keeps weighted results in range', () => {
+  const catalog: CampaignLootCatalog = {
+    weapons: BUILT_IN_WEAPONS,
+    armor: BUILT_IN_ARMOR,
+    ammo: AMMO_TYPES,
+    consumables: [...CHEMS, ...ALCOHOL_CONSUMABLES],
+    tools: BUILT_IN_TOOLS,
+    currencies: getCampaignCurrencies(),
+  };
+  const enemy = {
+    ...createDefaultPlayerCharacter('test-raider'),
+    id: 'test-raider',
+    name: 'Raider',
+    type: 'npc' as const,
+  };
+  const table = {
+    id: 'test-weighted-loot',
+    name: 'Test Loot',
+    description: '',
+    entries: [
+      { id: 'invalid', name: 'Unknown item', description: '', weight: 100, itemType: 'weapon' as const, itemId: 'not-in-catalog' },
+      {
+        id: 'valid',
+        name: '10mm Pistol',
+        description: '',
+        weight: 1,
+        quantityMin: 1,
+        quantityMax: 1,
+        itemType: 'weapon' as const,
+        itemId: '10mm_pistol',
+      },
+    ],
+    rollCountMin: 1,
+    rollCountMax: 1,
+    lootSettings: {
+      includeWornGear: false,
+      conditionMinPercent: 25,
+      conditionMaxPercent: 85,
+      includeMatchingAmmo: false,
+      matchingAmmoQuantityMin: 6,
+      matchingAmmoQuantityMax: 24,
+      capsMin: 0,
+      capsMax: 0,
+    },
+  };
+  const lowRoll = rollEnemyLoot(enemy, table, catalog, () => 0, (() => {
+    let next = 0;
+    return () => `loot-${++next}`;
+  })());
+  assert.deepEqual(lowRoll, [], 'an invalid high-weight reference cannot create a fabricated drop');
+
+  const highRoll = rollEnemyLoot(enemy, table, catalog, () => 0.999999, (() => {
+    let next = 0;
+    return () => `loot-${++next}`;
+  })());
+  assert.equal(highRoll.length, 1);
+  assert.deepEqual(
+    highRoll.map(drop => [drop.itemType, drop.itemId]),
+    [['weapon', '10mm_pistol']],
+  );
+});
+
+test('Caps adjustments reject overdrafts and party splitting conserves the award', () => {
+  const character = { ...createDefaultPlayerCharacter('caps-test'), caps: 12 };
+  assert.equal(awardCharacterCaps(character, 18)?.caps, 30);
+  assert.equal(changeCharacterCaps(character, -13), null);
+  assert.equal(changeCharacterCaps(character, -2)?.caps, 10);
+  const shares = splitCapsEvenly(11, 3);
+  assert.deepEqual(shares, [4, 4, 3]);
+  assert.equal(shares?.reduce((total, share) => total + share, 0), 11);
+  assert.equal(splitCapsEvenly(-1, 3), null);
 });

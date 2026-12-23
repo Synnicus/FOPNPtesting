@@ -66,6 +66,7 @@ import { useMobileWebLandscape } from '@/hooks/useMobileWebLandscape';
 import { useFloatingCalculatorEligible } from '@/hooks/useFloatingCalculatorEligible';
 import FloatingCalculatorWindow from './tactical/FloatingCalculatorWindow';
 import CombatVisualizerRadioWidget from './CombatVisualizerRadioWidget';
+import CampaignLootModal from './CampaignLootModal';
 import { MultiplayerStatusPill } from '@/components/MultiplayerLobby';
 import EncounterPresetControls from './EncounterPresetControls';
 import { createBoardRangedMotionAnimationsFromEvents } from '@/data/combatShotVisuals';
@@ -274,6 +275,7 @@ function LocalCombatVisualizerModal(p: CombatVisualizerModalProps) {
   }, [p.rangedMotionAnimations, remoteRangedMotionAnimations]);
   const fo3Active = useFo3Assets();
   const [showCollisionMeshes, setShowCollisionMeshes] = useState(false);
+  const [lootWindowOpen, setLootWindowOpen] = useState(false);
   const [fo3CreatorId, setFo3CreatorId] = useState<string | null>(null);
   const fo3IsMelee = useCallback((weaponId: string | undefined) => {
     const weapon = weaponId ? app.allWeapons.find(item => item.id === weaponId) : undefined;
@@ -2013,6 +2015,20 @@ function LocalCombatVisualizerModal(p: CombatVisualizerModalProps) {
     p.onClose();
     multiplayerCtx?.openLobby();
   };
+  const openLootWindow = () => {
+    if (multiplayerCtx?.role !== 'player') {
+      const defeatedOnBoard = board.tokens
+        .filter(token => {
+          const character = app.characters.find(item => item.id === token.characterId);
+          return character?.type === 'npc' && !character.vehicle && !character.combatDevice
+            && !character.inStorage && (character.isKnockedOut || character.currentHp <= 0);
+        })
+        .map(token => token.characterId);
+      app.generateDefeatedEnemyLoot(defeatedOnBoard);
+    }
+    setLootWindowOpen(true);
+  };
+  const hasUnclaimedLoot = app.pendingLoot.some(batch => batch.drops.some(drop => !drop.claimedByCharacterId));
   const multiplayerStatusButton = (
     <MultiplayerStatusPill compact onPress={openMultiplayerLobby} />
   );
@@ -2063,6 +2079,16 @@ function LocalCombatVisualizerModal(p: CombatVisualizerModalProps) {
         >
           <Feather name="radio" size={18} color={c.primary} />
         </Touch>
+      ) : null}
+      {multiplayerCtx?.role !== 'player' || hasUnclaimedLoot ? (
+        <TacticalHeaderIconButton
+          icon="package"
+          a11y={tr('Loot defeated enemies')}
+          active={lootWindowOpen}
+          compact={headerIconCompact}
+          testID="combat-visualizer-loot-open"
+          onPress={openLootWindow}
+        />
       ) : null}
       <TacticalHeaderIconButton
         icon="settings"
@@ -4045,6 +4071,7 @@ function LocalCombatVisualizerModal(p: CombatVisualizerModalProps) {
         {p.vehicleCrashPopup}
         {p.vehicleCollisionPopup}
       </View>
+      <CampaignLootModal visible={lootWindowOpen} onClose={() => setLootWindowOpen(false)} />
       <AppTourGuideLayer layer="combat-visualizer-modal" visible={p.visible} onTourDismiss={closeBoard} />
     </Modal>
   );

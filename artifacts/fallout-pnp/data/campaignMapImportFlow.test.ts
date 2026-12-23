@@ -53,6 +53,11 @@ const stubModules: Record<string, string> = {
     export const LocalizedTextInput = Host('TextInput');
     export const LocalizedTouchableOpacity = Host('TouchableOpacity');
   `,
+  'test:campaign-map-keyboard-scroll': `
+    const React = globalThis.__campaignMapTestReact;
+    export const KeyboardAwareScrollViewCompat = ({ children, ...props }) =>
+      React.createElement('KeyboardAwareScrollView', props, children);
+  `,
   'test:campaign-map-colors': `
     export const useColors = () => ({
       primary: '#0f0', primaryForeground: '#000', mutedForeground: '#888',
@@ -93,6 +98,7 @@ const stubModules: Record<string, string> = {
   'test:campaign-map-exporter': `export default () => null;`,
   'test:campaign-map-encounter-presets': `export default () => null;`,
   'test:campaign-map-character-art': `export default () => null;`,
+  'test:campaign-map-custom-rules': `export default () => null;`,
   'test:campaign-map-obstacle-library': `export const ObstacleLibraryManager = () => null;`,
   'test:campaign-map-google-import': `export default () => null;`,
   'test:campaign-map-google-viewer': `export default () => null;`,
@@ -124,6 +130,7 @@ async function loadPanel() {
 
         const aliases: Record<string, string> = {
           '@/components/LocalizedText': 'test:campaign-map-localized',
+          '@/components/KeyboardAwareScrollViewCompat': 'test:campaign-map-keyboard-scroll',
           '@/hooks/useColors': 'test:campaign-map-colors',
           '@/components/AppTourTarget': 'test:campaign-map-tour-target',
           '@/components/AppTourOverlay': 'test:campaign-map-tour-overlay',
@@ -132,6 +139,7 @@ async function loadPanel() {
           '@/data/localization': 'test:campaign-map-localization',
           '@/components/CampaignMapEditorModal': 'test:campaign-map-editor',
           '@/components/CampaignMapPngExporter': 'test:campaign-map-exporter',
+          '@/components/CustomRulesPanel': 'test:campaign-map-custom-rules',
           '@/components/GoogleMapImportModal': 'test:campaign-map-google-import',
           '@/components/GoogleMapViewerModal': 'test:campaign-map-google-viewer',
           '@/components/tactical/ObstacleLibraryManager': 'test:campaign-map-obstacle-library',

@@ -215,6 +215,26 @@ test('condition survives character/campaign bundles including unequipped custom 
   if (loaded.ok && loaded.source === 'portable') assert.deepEqual(loaded.bundle.state.characters[0].armorConditionStates, wornCharacter.armorConditionStates);
 });
 
+test('Caps balances survive character and campaign exports, while malformed balances are rejected', () => {
+  const withCaps = { ...character, caps: 245 };
+  const individual = createCharacterBundle(withCaps, [], []);
+  const parsedIndividual = parseIndividualFile(JSON.stringify(individual));
+  assert.equal(parsedIndividual.ok, true);
+  if (parsedIndividual.ok && parsedIndividual.kind === 'character') {
+    assert.equal(parsedIndividual.bundle.character.caps, 245);
+  }
+
+  const campaign = createCampaignBundle({ ...state, characters: [withCaps] }, []);
+  const parsedCampaign = parseCampaignFile(JSON.stringify(campaign));
+  assert.equal(parsedCampaign.ok, true);
+  if (parsedCampaign.ok && parsedCampaign.source === 'portable') {
+    assert.equal(parsedCampaign.bundle.state.characters[0].caps, 245);
+  }
+
+  const malformed = { ...individual, character: { ...withCaps, caps: -1 } };
+  assert.equal(parseIndividualFile(JSON.stringify(malformed)).ok, false);
+});
+
 test('individual character exports retain equipped custom body armor, helmet, and separate wear', () => {
   const bodyArmor: Armor = {
     ...customArmor,

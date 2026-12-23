@@ -58,7 +58,9 @@ export function setPlayerPermissionDeniedHandler(handler: ((message: string) => 
 
 /** Catalog, campaign, rules and initiative management that only the GM may change. */
 export const GM_ONLY_ACTIONS = [
-  'importCampaign', 'saveCampaignTools', 'saveCustomRules', 'saveCustomCombatVoiceProfiles',
+  'importCampaign', 'saveCampaignTools', 'saveCampaignCurrencies', 'saveCampaignMerchantShops',
+  'adjustCharacterCaps', 'awardCapsToParty', 'generateDefeatedEnemyLoot',
+  'saveCustomRules', 'saveCustomCombatVoiceProfiles',
   'saveCustomCombatWeaponSoundProfiles', 'saveCustomRaces', 'saveCampaignRaceTags', 'saveCampaignStatuses',
   'saveCampaignChemTags', 'moveCharacter', 'importIndividualCharacterBundle',
   'addCustomWeapon', 'updateCustomWeapon', 'deleteCustomWeapon',
@@ -78,7 +80,9 @@ export const GM_ONLY_ACTIONS = [
 ] as const;
 
 /** Actions whose first argument is a character id that must be the player's own character. */
-export const OWN_CHARACTER_ACTIONS = ['deleteCharacter', 'cloneCharacter'] as const;
+export const OWN_CHARACTER_ACTIONS = [
+  'deleteCharacter', 'cloneCharacter', 'claimLootDrop', 'purchaseMerchantStock',
+] as const;
 
 /** Actions the player may only perform as their own character, and only on that character's turn. */
 export const TURN_GATED_ACTIONS = [

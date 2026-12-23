@@ -13,7 +13,16 @@ import { useColors } from '@/hooks/useColors';
 import { AppTourTarget } from '@/components/AppTourTarget';
 import { AppTourGuideLayer } from '@/components/AppTourOverlay';
 import { useAppTour } from '@/context/AppTourContext';
-import type { CampaignMap, CampaignTable, Character } from '@/context/types';
+import { KeyboardAwareScrollViewCompat } from '@/components/KeyboardAwareScrollViewCompat';
+import type {
+  CampaignCurrency,
+  CampaignLootItemType,
+  CampaignMap,
+  CampaignMerchantShop,
+  CampaignMerchantStock,
+  CampaignTable,
+  Character,
+} from '@/context/types';
 import {
   createCampaignMapCopy,
   exportCampaignMap,
@@ -31,16 +40,23 @@ import CampaignMapEditorModal from '@/components/CampaignMapEditorModal';
 import CampaignMapPngExporter from '@/components/CampaignMapPngExporter';
 import EncounterPresetControls from './EncounterPresetControls';
 import CharacterArtManager from './CharacterArtManager';
+import CustomRulesPanel from '@/components/CustomRulesPanel';
 import GoogleMapImportModal from '@/components/GoogleMapImportModal';
 import GoogleMapViewerModal from '@/components/GoogleMapViewerModal';
 import { importFromMid } from '@/data/googleMyMapsClient';
 import { mergeResync } from '@/data/googleMyMaps';
 import type { GoogleMyMapData } from '@/context/types';
 import { ObstacleLibraryManager } from '@/components/tactical/ObstacleLibraryManager';
+import { currencyToCaps, formatCapsEquivalent, getCampaignCurrencies } from '../data/currencies';
+import { BUILT_IN_BESTIARY, resolveBestiaryTemplates } from '../data/bestiary';
+import { CHEMS, ALCOHOL_CONSUMABLES } from '../data/chems';
+import { BUILT_IN_TOOLS } from '../data/tools';
 
-type ToolTab = 'home' | 'loot' | 'encounters' | 'encounterPresets' | 'characterArt' | 'maps';
+type ToolTab = 'home' | 'loot' | 'encounters' | 'encounterPresets' | 'characterArt' | 'maps' | 'currencies' | 'shops';
 
 const id = () => `${Date.now()}-${Math.random().toString(36).slice(2, 8)}`;
+const EMPTY_CURRENCIES: CampaignCurrency[] = [];
+const EMPTY_SHOPS: CampaignMerchantShop[] = [];
 
 function confirmDestructive(title: string, message: string, onConfirm: () => void) {
   Alert.alert(title, message, [
@@ -57,6 +73,9 @@ export default function CampaignToolsPanel({
   campaignMaps,
   characters,
   onChange,
+  isPlayer = false,
+  assignedPlayerCharacterId,
+  onRemoteShopPurchase,
 }: {
   visible: boolean;
   onClose: () => void;
@@ -65,9 +84,14 @@ export default function CampaignToolsPanel({
   campaignMaps: CampaignMap[];
   characters: Character[];
   onChange: (value: { lootTables: CampaignTable[]; encounterTables: CampaignTable[]; campaignMaps: CampaignMap[] }) => void;
+  isPlayer?: boolean;
+  assignedPlayerCharacterId?: string;
+  onRemoteShopPurchase?: (shopId: string, stockId: string, itemName: string) => Promise<void>;
 }) {
   const colors = useColors();
   const app = useApp();
+  const customCurrencies = app.customCurrencies ?? EMPTY_CURRENCIES;
+  const savedMerchantShops = app.merchantShops ?? EMPTY_SHOPS;
   const { completeAction } = useAppTour();
   const insets = useSafeAreaInsets();
   const { width: windowWidth } = useWindowDimensions();
@@ -88,6 +112,19 @@ export default function CampaignToolsPanel({
   const [exportChoiceMap, setExportChoiceMap] = useState<CampaignMap | null>(null);
   const [pngExportMap, setPngExportMap] = useState<CampaignMap | null>(null);
   const [propsLibraryOpen, setPropsLibraryOpen] = useState(false);
+  const [showCampaignTagManager, setShowCampaignTagManager] = useState(false);
+  const [lootPicker, setLootPicker] = useState<{ tableId: string; type: Exclude<CampaignLootItemType, 'caps'> } | null>(null);
+  const [lootSearch, setLootSearch] = useState('');
+  const [bestiarySearch, setBestiarySearch] = useState('');
+  const [showLootLinks, setShowLootLinks] = useState<Record<string, boolean>>({});
+  const [currencyDraft, setCurrencyDraft] = useState<CampaignCurrency[]>(customCurrencies);
+  const [currencyRateText, setCurrencyRateText] = useState<Record<string, string>>(
+    Object.fromEntries(customCurrencies.map(currency => [currency.id, String(currency.capsPerUnit)])),
+  );
+  const [shopDraft, setShopDraft] = useState<CampaignMerchantShop[]>(savedMerchantShops);
+  const [shopItemPicker, setShopItemPicker] = useState<{ shopId: string; type: Exclude<CampaignLootItemType, 'caps'> } | null>(null);
+  const [shopItemSearch, setShopItemSearch] = useState('');
+  const [selectedShopBuyerId, setSelectedShopBuyerId] = useState<string | null>(null);
 
   useEffect(() => {
     if (!visible) return;
@@ -101,8 +138,14 @@ export default function CampaignToolsPanel({
     setExportChoiceMap(null);
     setPngExportMap(null);
     setPropsLibraryOpen(false);
+    setShowCampaignTagManager(false);
+    setLootPicker(null);
+    setShopItemPicker(null);
+    setCurrencyDraft(customCurrencies);
+    setCurrencyRateText(Object.fromEntries(customCurrencies.map(currency => [currency.id, String(currency.capsPerUnit)])));
+    setShopDraft(savedMerchantShops);
     setScreen('home');
-  }, [visible]);
+  }, [visible, customCurrencies, savedMerchantShops]);
 
   const referencedObstacleItemIds = new Set([
     ...app.tacticalBoard.obstacles,
@@ -110,7 +153,7 @@ export default function CampaignToolsPanel({
   ].map(obstacle => obstacle.libraryItemId).filter((itemId): itemId is string => !!itemId));
 
   const tablesFor = (kind: 'loot' | 'encounters') => kind === 'loot' ? lootTables : encounterTables;
-  const openToolSection = (kind: 'loot' | 'encounters' | 'encounterPresets' | 'characterArt' | 'maps') => {
+  const openToolSection = (kind: 'loot' | 'encounters' | 'encounterPresets' | 'characterArt' | 'maps' | 'currencies' | 'shops') => {
     setScreen(kind);
     completeAction(`campaign-tools-${kind}-opened`);
   };
@@ -401,6 +444,18 @@ export default function CampaignToolsPanel({
 
   const rollTable = (table: CampaignTable, kind: 'loot' | 'encounters') => {
     const results = kind === 'loot' ? rollLootTable(table) : rollEncounterTable(table);
+    if (kind === 'loot' && (table.lootSettings?.capsMax ?? 0) > 0) {
+      const min = Math.max(0, table.lootSettings?.capsMin ?? 0);
+      const max = Math.max(min, table.lootSettings?.capsMax ?? min);
+      const amount = min + Math.floor(Math.random() * (max - min + 1));
+      if (amount > 0) results.push({
+        entryId: `caps-${table.id}`,
+        name: 'Bottle Caps',
+        description: '',
+        quantity: amount,
+        itemType: 'caps',
+      });
+    }
     setLastRolls(current => ({ ...current, [table.id]: { kind, results } }));
     setActiveTableId(table.id);
     setEditingTableId(null);
@@ -423,6 +478,187 @@ export default function CampaignToolsPanel({
       updateTable(kind, { ...table, entries: table.entries.filter(item => item.id !== entryId) });
     });
   };
+
+  const lootCatalogItems = (type: Exclude<CampaignLootItemType, 'caps'>) => {
+    if (type === 'weapon') return app.allWeapons.map(item => ({ id: item.id, name: item.name }));
+    if (type === 'armor') return app.allArmor.map(item => ({ id: item.id, name: item.name }));
+    if (type === 'ammo') return app.allAmmo.map(item => ({ id: item.id, name: item.name }));
+    if (type === 'tool') {
+      return [...BUILT_IN_TOOLS, ...app.customTools].map(item => ({ id: item.id, name: item.name }));
+    }
+    if (type === 'consumable') {
+      return [
+        ...CHEMS,
+        ...ALCOHOL_CONSUMABLES,
+        ...app.customConsumables,
+      ].map(item => ({ id: item.id, name: item.name }));
+    }
+    return getCampaignCurrencies(customCurrencies)
+      .filter(item => item.id !== 'caps')
+      .map(item => ({ id: item.id, name: item.name }));
+  };
+
+  const addCatalogLootItem = (
+    tableId: string,
+    type: Exclude<CampaignLootItemType, 'caps'>,
+    itemId: string,
+  ) => {
+    const table = lootTables.find(item => item.id === tableId);
+    const item = lootCatalogItems(type).find(candidate => candidate.id === itemId);
+    if (!table || !item) return;
+    updateTable('loot', {
+      ...table,
+      entries: [...table.entries, {
+        id: id(),
+        name: item.name,
+        description: '',
+        weight: 1,
+        quantityMin: 1,
+        quantityMax: 1,
+        itemType: type,
+        itemId,
+      }],
+    });
+    setLootPicker(null);
+    setLootSearch('');
+  };
+
+  const updateLootSettings = (table: CampaignTable, patch: Partial<NonNullable<CampaignTable['lootSettings']>>) => {
+    updateTable('loot', {
+      ...table,
+      lootSettings: { ...table.lootSettings, ...patch },
+    });
+  };
+
+  const bestiaryTemplates = resolveBestiaryTemplates(
+    BUILT_IN_BESTIARY,
+    app.builtInBestiaryOverrides ?? [],
+    app.removedBuiltInBestiaryTemplateIds ?? [],
+    app.customBestiaryTemplates ?? [],
+  );
+
+  const renderEnemyLootSettings = (table: CampaignTable) => (
+    <View style={{ gap: 7, padding: 10, borderWidth: 1, borderColor: colors.border, borderRadius: 7, backgroundColor: colors.secondary }}>
+      <Text style={{ color: colors.primary, fontFamily: 'Inter_700Bold', fontSize: 9, letterSpacing: 1 }}>AUTOMATED ENEMY LOOT</Text>
+      <Text style={{ color: colors.mutedForeground, fontSize: 9, lineHeight: 14 }}>
+        Typed catalog entries use their table weights. Equipped gear and matching firearm ammunition are extracted separately.
+      </Text>
+      {([
+        ['includeWornGear', 'Extract equipped weapons and armor'],
+        ['includeMatchingAmmo', 'Add ammo for equipped firearms'],
+      ] as const).map(([key, label]) => (
+        <TouchableOpacity
+          key={key}
+          accessibilityRole="checkbox"
+          accessibilityState={{ checked: table.lootSettings?.[key] === true }}
+          testID={`loot-settings-${table.id}-${key}`}
+          onPress={() => updateLootSettings(table, { [key]: table.lootSettings?.[key] !== true })}
+          style={{ flexDirection: 'row', alignItems: 'center', gap: 8, minHeight: 34 }}
+        >
+          <Feather name={table.lootSettings?.[key] ? 'check-square' : 'square'} size={16} color={table.lootSettings?.[key] ? colors.primary : colors.mutedForeground} />
+          <Text style={{ color: colors.foreground, fontSize: 10, flex: 1 }}>{label}</Text>
+        </TouchableOpacity>
+      ))}
+      <View style={{ flexDirection: 'row', gap: 8 }}>
+        {([
+          ['capsMin', 'CAPS MIN'],
+          ['capsMax', 'CAPS MAX'],
+        ] as const).map(([key, label]) => (
+          <View key={key} style={{ flex: 1, gap: 4 }}>
+            <Text style={{ color: colors.mutedForeground, fontSize: 8 }}>{label}</Text>
+            <TextInput
+              accessibilityLabel={label}
+              keyboardType="number-pad"
+              value={String(table.lootSettings?.[key] ?? 0)}
+              onChangeText={value => {
+                const next = Math.max(0, Math.min(1_000_000, Number.parseInt(value, 10) || 0));
+                const capsMin = key === 'capsMin' ? next : table.lootSettings?.capsMin ?? 0;
+                const capsMax = key === 'capsMax' ? Math.max(capsMin, next) : Math.max(next, table.lootSettings?.capsMax ?? next);
+                updateLootSettings(table, { capsMin, capsMax });
+              }}
+              style={inputStyle}
+            />
+          </View>
+        ))}
+      </View>
+      {table.lootSettings?.includeWornGear ? (
+        <View style={{ flexDirection: 'row', gap: 8 }}>
+          {([
+            ['conditionMinPercent', 'CONDITION MIN %'],
+            ['conditionMaxPercent', 'CONDITION MAX %'],
+          ] as const).map(([key, label]) => (
+            <View key={key} style={{ flex: 1, gap: 4 }}>
+              <Text style={{ color: colors.mutedForeground, fontSize: 8 }}>{label}</Text>
+              <TextInput
+                accessibilityLabel={label}
+                keyboardType="number-pad"
+                value={String(table.lootSettings?.[key] ?? (key === 'conditionMinPercent' ? 25 : 85))}
+                onChangeText={value => {
+                  const next = Math.max(0, Math.min(100, Number.parseInt(value, 10) || 0));
+                  const conditionMinPercent = key === 'conditionMinPercent'
+                    ? next
+                    : table.lootSettings?.conditionMinPercent ?? 25;
+                  const conditionMaxPercent = key === 'conditionMaxPercent'
+                    ? Math.max(conditionMinPercent, next)
+                    : Math.max(next, table.lootSettings?.conditionMaxPercent ?? next);
+                  updateLootSettings(table, { conditionMinPercent, conditionMaxPercent });
+                }}
+                style={inputStyle}
+              />
+            </View>
+          ))}
+        </View>
+      ) : null}
+      <TouchableOpacity
+        accessibilityRole="button"
+        testID={`loot-links-toggle-${table.id}`}
+        onPress={() => setShowLootLinks(current => ({ ...current, [table.id]: !current[table.id] }))}
+        style={buttonStyle}
+      >
+        <Feather name="users" size={14} color={colors.primary} />
+        <Text style={[{ color: colors.primary, fontSize: 9, fontFamily: 'Inter_700Bold' }, buttonTextStyle]}>
+          LINK BESTIARY PROFILES · {table.lootSettings?.linkedBestiaryTemplateIds?.length ?? 0}
+        </Text>
+      </TouchableOpacity>
+      {showLootLinks[table.id] ? (
+        <View style={{ gap: 6 }}>
+          <Text style={{ color: colors.mutedForeground, fontSize: 9 }}>
+            Raider, Super Mutant/Nightkin, and Ghoul names auto-match unless a profile is explicitly linked.
+          </Text>
+          <TextInput
+            accessibilityLabel="Search Bestiary profiles"
+            value={bestiarySearch}
+            onChangeText={setBestiarySearch}
+            placeholder="Search Bestiary profiles"
+            style={inputStyle}
+          />
+          {bestiaryTemplates
+            .filter(template => template.name.toLocaleLowerCase().includes(bestiarySearch.trim().toLocaleLowerCase()))
+            .map(template => {
+              const linked = table.lootSettings?.linkedBestiaryTemplateIds?.includes(template.id) ?? false;
+              return (
+                <TouchableOpacity
+                  key={template.id}
+                  testID={`loot-link-${table.id}-${template.id}`}
+                  accessibilityRole="checkbox"
+                  accessibilityState={{ checked: linked }}
+                  onPress={() => {
+                    const ids = new Set(table.lootSettings?.linkedBestiaryTemplateIds ?? []);
+                    if (linked) ids.delete(template.id);
+                    else ids.add(template.id);
+                    updateLootSettings(table, { linkedBestiaryTemplateIds: [...ids] });
+                  }}
+                  style={{ flexDirection: 'row', alignItems: 'center', gap: 7, paddingVertical: 5 }}
+                >
+                  <Feather name={linked ? 'check-square' : 'square'} size={14} color={linked ? colors.primary : colors.mutedForeground} />
+                  <Text style={{ color: colors.foreground, fontSize: 9 }}>{template.name}</Text>
+                </TouchableOpacity>
+              );
+            })}
+        </View>
+      ) : null}
+    </View>
+  );
 
   const renderTableEditor = (table: CampaignTable, kind: 'loot' | 'encounters') => (
     <View style={{ gap: 9, borderTopWidth: 1, borderColor: colors.border, paddingTop: 10 }}>
@@ -480,6 +716,7 @@ export default function CampaignToolsPanel({
               />
             </View>
           </View>
+            {renderEnemyLootSettings(table)}
         </>
       ) : (
         <Text style={{ color: colors.mutedForeground, fontSize: 10, lineHeight: 15 }}>
@@ -494,6 +731,7 @@ export default function CampaignToolsPanel({
               value={entry.name}
               onChangeText={name => updateEntry(table, kind, entry.id, { name })}
               placeholder="Entry name"
+              editable={kind !== 'loot' || entry.itemType === undefined}
               style={[inputStyle, { flex: 1 }]}
             />
             {kind === 'loot' ? (
@@ -516,6 +754,15 @@ export default function CampaignToolsPanel({
               <Feather name="x" size={15} color={colors.destructive} />
             </TouchableOpacity>
           </View>
+          {kind === 'loot' ? (
+            <Text style={{ color: colors.mutedForeground, fontSize: 8 }}>
+              {entry.itemType
+                ? `CATALOG ITEM · ${entry.itemType.toUpperCase()}${entry.itemType === 'currency' && entry.itemId
+                  ? ` · ≈ ${formatCapsEquivalent(currencyToCaps(entry.quantityMin ?? 1, entry.itemId, customCurrencies) ?? 0)}`
+                  : ''}`
+                : 'MANUAL TEXT ONLY · not included in automated enemy loot'}
+            </Text>
+          ) : null}
           {kind === 'loot' ? (
             <View style={{ flexDirection: 'row', gap: 8 }}>
               <View style={{ flex: 1, gap: 4 }}>
@@ -562,24 +809,51 @@ export default function CampaignToolsPanel({
           />
         </View>
       ))}
-      <TouchableOpacity
-        accessibilityRole="button"
-        onPress={() => updateTable(kind, {
-          ...table,
-          entries: [...table.entries, {
-            id: id(),
-            name: '',
-            description: '',
-            weight: 1,
-            quantityMin: 1,
-            quantityMax: 1,
-          }],
-        })}
-        style={buttonStyle}
-      >
-        <Feather name="plus" size={15} color={colors.primary} />
-        <Text style={[{ color: colors.primary, fontSize: 11, fontFamily: 'Inter_700Bold' }, buttonTextStyle]}>ADD TABLE ENTRY</Text>
-      </TouchableOpacity>
+      {kind === 'loot' ? (
+        <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: 6 }}>
+          {([
+            ['weapon', 'WEAPON'],
+            ['armor', 'ARMOR'],
+            ['ammo', 'AMMO'],
+            ['consumable', 'CONSUMABLE'],
+            ['tool', 'TOOL'],
+            ['currency', 'CURRENCY'],
+          ] as const).map(([type, label]) => (
+            <TouchableOpacity
+              key={type}
+              accessibilityRole="button"
+              testID={`loot-add-catalog-${table.id}-${type}`}
+              onPress={() => {
+                setLootSearch('');
+                setLootPicker({ tableId: table.id, type });
+              }}
+              style={buttonStyle}
+            >
+              <Feather name="plus" size={13} color={colors.primary} />
+              <Text style={[{ color: colors.primary, fontSize: 9, fontFamily: 'Inter_700Bold' }, buttonTextStyle]}>{label}</Text>
+            </TouchableOpacity>
+          ))}
+        </View>
+      ) : (
+        <TouchableOpacity
+          accessibilityRole="button"
+          onPress={() => updateTable(kind, {
+            ...table,
+            entries: [...table.entries, {
+              id: id(),
+              name: '',
+              description: '',
+              weight: 1,
+              quantityMin: 1,
+              quantityMax: 1,
+            }],
+          })}
+          style={buttonStyle}
+        >
+          <Feather name="plus" size={15} color={colors.primary} />
+          <Text style={[{ color: colors.primary, fontSize: 11, fontFamily: 'Inter_700Bold' }, buttonTextStyle]}>ADD TABLE ENTRY</Text>
+        </TouchableOpacity>
+      )}
     </View>
   );
 
@@ -613,9 +887,9 @@ export default function CampaignToolsPanel({
           <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: 7 }}>
             <TouchableOpacity
               accessibilityRole="button"
-              disabled={!table.entries.length}
+              disabled={!table.entries.length && !(kind === 'loot' && (table.lootSettings?.capsMax ?? 0) > 0)}
               onPress={() => rollTable(table, kind)}
-              style={[buttonStyle, { flex: 1, opacity: table.entries.length ? 1 : 0.45 }]}
+              style={[buttonStyle, { flex: 1, opacity: table.entries.length || (kind === 'loot' && (table.lootSettings?.capsMax ?? 0) > 0) ? 1 : 0.45 }]}
             >
               <Feather name="shuffle" size={14} color={colors.primary} />
               <Text style={[{ color: colors.primary, fontFamily: 'Inter_700Bold', fontSize: 10 }, buttonTextStyle]}>ROLL</Text>
@@ -656,6 +930,12 @@ export default function CampaignToolsPanel({
                 <Text style={{ color: colors.foreground, fontFamily: 'Inter_600SemiBold', fontSize: 12 }}>
                   {result.name || 'Unnamed result'}{roll.kind === 'loot' && result.quantity > 1 ? ` × ${result.quantity}` : ''}
                 </Text>
+                {result.itemType === 'currency' && result.itemId ? (() => {
+                  const equivalent = currencyToCaps(result.quantity, result.itemId, customCurrencies);
+                  return equivalent === null ? null : (
+                    <Text style={{ color: colors.mutedForeground, fontSize: 9 }}>≈ {formatCapsEquivalent(equivalent)}</Text>
+                  );
+                })() : null}
                 {result.description ? (
                   <Text style={{ color: colors.mutedForeground, fontSize: 10, lineHeight: 14 }}>{result.description}</Text>
                 ) : null}
@@ -895,6 +1175,387 @@ export default function CampaignToolsPanel({
     </View>
   );
 
+  const updateCurrencyDraft = (currencyId: string, patch: Partial<CampaignCurrency>) => {
+    setCurrencyDraft(current => current.map(currency => currency.id === currencyId
+      ? { ...currency, ...patch }
+      : currency));
+  };
+
+  const addCurrencyDraft = () => {
+    const currencyId = `custom-currency-${id()}`;
+    setCurrencyDraft(current => [...current, {
+      id: currencyId,
+      name: 'New Currency',
+      capsPerUnit: 1,
+    }]);
+    setCurrencyRateText(current => ({ ...current, [currencyId]: '1' }));
+  };
+
+  const saveCurrencyDraft = () => {
+    const currencies = currencyDraft.map(currency => ({
+      ...currency,
+      capsPerUnit: Number(currencyRateText[currency.id] ?? currency.capsPerUnit),
+    }));
+    if (currencies.some(currency => !Number.isFinite(currency.capsPerUnit) || currency.capsPerUnit <= 0)) {
+      Alert.alert('Invalid conversion rate', 'Every custom currency needs a value greater than zero Caps per unit.');
+      return;
+    }
+    app.saveCampaignCurrencies(currencies);
+    Alert.alert('Currencies saved', 'The campaign currency list and conversion rates were saved.');
+  };
+
+  const removeCurrencyDraft = (currencyId: string) => {
+    const inInventory = characters.some(character =>
+      character.inventoryItems?.some(item => item.category === 'currency' && item.itemId === currencyId));
+    const inLootTable = lootTables.some(table =>
+      table.entries.some(entry => entry.itemType === 'currency' && entry.itemId === currencyId));
+    const inShop = [...savedMerchantShops, ...shopDraft].some(shop =>
+      shop.stock.some(stock => stock.currencyId === currencyId));
+    const inPendingLoot = (app.pendingLoot ?? []).some(batch =>
+      batch.drops.some(drop => drop.currencyId === currencyId));
+    if (inInventory || inLootTable || inShop || inPendingLoot) {
+      Alert.alert(
+        'Currency is in use',
+        'Remove it from inventories, loot tables, shops, and unclaimed loot before deleting its conversion rate.',
+      );
+      return;
+    }
+    setCurrencyDraft(current => current.filter(item => item.id !== currencyId));
+    setCurrencyRateText(current => {
+      const next = { ...current };
+      delete next[currencyId];
+      return next;
+    });
+  };
+
+  const addMerchantShop = () => {
+    const shop = { id: id(), name: 'New Merchant', stock: [] as CampaignMerchantStock[] };
+    setShopDraft(current => [...current, shop]);
+  };
+
+  const updateMerchantShop = (shopId: string, update: (shop: CampaignMerchantShop) => CampaignMerchantShop) => {
+    setShopDraft(current => current.map(shop => shop.id === shopId ? update(shop) : shop));
+  };
+
+  const addCatalogShopItem = (
+    shopId: string,
+    type: Exclude<CampaignLootItemType, 'caps'>,
+    itemId: string,
+  ) => {
+    const item = lootCatalogItems(type).find(candidate => candidate.id === itemId);
+    if (!item) return;
+    updateMerchantShop(shopId, shop => ({
+      ...shop,
+      stock: [...shop.stock, {
+        id: id(),
+        itemType: type,
+        itemId,
+        quantity: 1,
+        price: 1,
+        currencyId: 'caps',
+      }],
+    }));
+    setShopItemPicker(null);
+    setShopItemSearch('');
+  };
+
+  const merchantItemName = (stock: CampaignMerchantStock) =>
+    lootCatalogItems(stock.itemType).find(item => item.id === stock.itemId)?.name ?? stock.itemId;
+
+  const saveMerchantDraft = () => {
+    const availableCurrencyIds = new Set(getCampaignCurrencies(customCurrencies).map(currency => currency.id));
+    const hasInvalidStock = shopDraft.some(shop => shop.stock.some(stock =>
+      !Number.isSafeInteger(stock.quantity) || stock.quantity < 0
+      || !Number.isSafeInteger(stock.price) || stock.price < 0
+      || !availableCurrencyIds.has(stock.currencyId)
+      || !lootCatalogItems(stock.itemType).some(item => item.id === stock.itemId)));
+    if (hasInvalidStock) {
+      Alert.alert('Invalid merchant stock', 'Check each stock quantity, catalog item, price, and currency before saving.');
+      return;
+    }
+    app.saveCampaignMerchantShops(shopDraft);
+    Alert.alert('Merchant shops saved', 'Shop stock and prices were saved to this campaign.');
+  };
+
+  const buyMerchantStock = async (shop: CampaignMerchantShop, stock: CampaignMerchantStock) => {
+    const buyerId = isPlayer
+      ? assignedPlayerCharacterId
+      : selectedShopBuyerId ?? characters.find(character => character.type === 'pc' && !character.inStorage)?.id;
+    if (!buyerId) {
+      Alert.alert('No character selected', 'Choose an active player character before making a purchase.');
+      return;
+    }
+    if (isPlayer) {
+      try {
+        if (!onRemoteShopPurchase) throw new Error('Online purchases are unavailable in this session.');
+        await onRemoteShopPurchase(shop.id, stock.id, merchantItemName(stock));
+      } catch (error) {
+        Alert.alert('Purchase failed', error instanceof Error ? error.message : 'The host could not process this purchase.');
+      }
+      return;
+    }
+    if (!app.purchaseMerchantStock(buyerId, shop.id, stock.id, 1)) {
+      Alert.alert('Purchase failed', 'The shop may be out of stock or the character may not have enough currency.');
+    }
+  };
+
+  const renderCurrenciesWorkspace = () => (
+    <View style={{ gap: 10 }} testID="campaign-tool-workspace-currencies">
+      <View style={panelStyle}>
+        <Text style={{ color: colors.mutedForeground, fontSize: 10, lineHeight: 15 }}>
+          Currency conversion rates show the value of one unit in bottle caps. Built-in rates are fixed; custom currencies belong to this campaign.
+        </Text>
+      </View>
+      {getCampaignCurrencies().map(currency => (
+        <View key={currency.id} style={[panelStyle, { flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center' }]}>
+          <View style={{ gap: 3 }}>
+            <Text style={{ color: colors.primary, fontFamily: 'Inter_700Bold', fontSize: 11 }}>{currency.name}</Text>
+            <Text style={{ color: colors.mutedForeground, fontSize: 9 }}>{currency.capsPerUnit} Caps per unit · built-in</Text>
+          </View>
+          <Text style={{ color: colors.mutedForeground, fontSize: 9 }}>{currency.id}</Text>
+        </View>
+      ))}
+      {currencyDraft.map(currency => (
+        <View key={currency.id} style={[panelStyle, { gap: 7 }]} testID={`campaign-currency-${currency.id}`}>
+          <View style={{ flexDirection: 'row', gap: 7 }}>
+            <TextInput
+              accessibilityLabel="Custom currency name"
+              editable={!isPlayer}
+              value={currency.name}
+              onChangeText={name => updateCurrencyDraft(currency.id, { name })}
+              placeholder="Currency name"
+              style={[inputStyle, { flex: 1 }]}
+            />
+            {!isPlayer ? <TouchableOpacity
+              accessibilityRole="button"
+              accessibilityLabel={`Remove ${currency.name}`}
+              onPress={() => removeCurrencyDraft(currency.id)}
+              style={buttonStyle}
+            >
+              <Feather name="trash-2" size={14} color={colors.destructive} />
+            </TouchableOpacity> : null}
+          </View>
+          <View style={{ flexDirection: 'row', alignItems: 'center', gap: 8 }}>
+            <Text style={{ color: colors.mutedForeground, fontSize: 9 }}>CAPS PER UNIT</Text>
+            <TextInput
+              accessibilityLabel={`Caps conversion rate for ${currency.name}`}
+              editable={!isPlayer}
+              value={currencyRateText[currency.id] ?? String(currency.capsPerUnit)}
+              onChangeText={value => setCurrencyRateText(current => ({ ...current, [currency.id]: value }))}
+              keyboardType="decimal-pad"
+              style={[inputStyle, { flex: 1 }]}
+            />
+          </View>
+          <Text style={{ color: colors.mutedForeground, fontSize: 9 }}>
+            {Number(currencyRateText[currency.id] ?? currency.capsPerUnit) > 0
+              ? `1 ${currency.name || 'unit'} = ${formatCapsEquivalent(Number(currencyRateText[currency.id] ?? currency.capsPerUnit))}`
+              : 'Enter a rate greater than zero'}
+          </Text>
+        </View>
+      ))}
+      {!isPlayer ? <View style={{ flexDirection: 'row', gap: 7 }}>
+        <TouchableOpacity accessibilityRole="button" testID="campaign-currency-add" onPress={addCurrencyDraft} style={[buttonStyle, { flex: 1 }]}>
+          <Feather name="plus" size={14} color={colors.primary} />
+          <Text style={[{ color: colors.primary, fontFamily: 'Inter_700Bold', fontSize: 9 }, buttonTextStyle]}>ADD CURRENCY</Text>
+        </TouchableOpacity>
+        <TouchableOpacity accessibilityRole="button" testID="campaign-currency-save" onPress={saveCurrencyDraft} style={[buttonStyle, { flex: 1 }]}>
+          <Feather name="save" size={14} color={colors.primary} />
+          <Text style={[{ color: colors.primary, fontFamily: 'Inter_700Bold', fontSize: 9 }, buttonTextStyle]}>SAVE CURRENCIES</Text>
+        </TouchableOpacity>
+      </View> : null}
+    </View>
+  );
+
+  const renderMerchantWorkspace = () => {
+    const shops = isPlayer ? savedMerchantShops : shopDraft;
+    const buyerCandidates = isPlayer
+      ? characters.filter(character => character.id === assignedPlayerCharacterId)
+      : characters.filter(character => character.type === 'pc' && !character.inStorage && !character.vehicle);
+    const buyer = isPlayer
+      ? buyerCandidates[0]
+      : buyerCandidates.find(character => character.id === selectedShopBuyerId) ?? buyerCandidates[0];
+    return (
+      <View style={{ gap: 10 }} testID="campaign-tool-workspace-shops">
+        <View style={panelStyle}>
+          <Text style={{ color: colors.mutedForeground, fontSize: 10, lineHeight: 15 }}>
+            Buy and sell only catalog items. Prices use the selected currency, and every price shows its Caps equivalent.
+          </Text>
+          {buyer ? (
+            <Text style={{ color: colors.primary, fontFamily: 'Inter_700Bold', fontSize: 10, marginTop: 6 }}>
+              BUYER: {buyer.name}
+            </Text>
+          ) : null}
+          {!isPlayer && buyerCandidates.length > 1 ? (
+            <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: 5, marginTop: 7 }}>
+              {buyerCandidates.map(character => (
+                <TouchableOpacity
+                  key={character.id}
+                  accessibilityRole="radio"
+                  accessibilityState={{ selected: (buyer?.id ?? buyerCandidates[0]?.id) === character.id }}
+                  onPress={() => setSelectedShopBuyerId(character.id)}
+                  style={[buttonStyle, (buyer?.id ?? buyerCandidates[0]?.id) === character.id ? { borderColor: colors.primary } : null]}
+                >
+                  <Text style={{ color: colors.primary, fontSize: 9 }}>{character.name}</Text>
+                </TouchableOpacity>
+              ))}
+            </View>
+          ) : null}
+        </View>
+        {!isPlayer ? (
+          <View style={{ flexDirection: 'row', gap: 7 }}>
+            <TouchableOpacity accessibilityRole="button" testID="campaign-shop-add" onPress={addMerchantShop} style={[buttonStyle, { flex: 1 }]}>
+              <Feather name="plus" size={14} color={colors.primary} />
+              <Text style={[{ color: colors.primary, fontFamily: 'Inter_700Bold', fontSize: 9 }, buttonTextStyle]}>ADD MERCHANT</Text>
+            </TouchableOpacity>
+            <TouchableOpacity accessibilityRole="button" testID="campaign-shop-save" onPress={saveMerchantDraft} style={[buttonStyle, { flex: 1 }]}>
+              <Feather name="save" size={14} color={colors.primary} />
+              <Text style={[{ color: colors.primary, fontFamily: 'Inter_700Bold', fontSize: 9 }, buttonTextStyle]}>SAVE SHOPS</Text>
+            </TouchableOpacity>
+          </View>
+        ) : null}
+        {shops.map(shop => (
+          <View key={shop.id} style={[panelStyle, { gap: 8 }]} testID={`campaign-shop-${shop.id}`}>
+            {!isPlayer ? (
+              <View style={{ flexDirection: 'row', gap: 7 }}>
+                <TextInput
+                  accessibilityLabel="Merchant name"
+                  value={shop.name}
+                  onChangeText={name => updateMerchantShop(shop.id, current => ({ ...current, name }))}
+                  style={[inputStyle, { flex: 1 }]}
+                />
+                <TouchableOpacity
+                  accessibilityRole="button"
+                  accessibilityLabel={`Delete ${shop.name}`}
+                  onPress={() => setShopDraft(current => current.filter(item => item.id !== shop.id))}
+                  style={buttonStyle}
+                >
+                  <Feather name="trash-2" size={14} color={colors.destructive} />
+                </TouchableOpacity>
+              </View>
+            ) : (
+              <Text style={{ color: colors.primary, fontFamily: 'Inter_700Bold', fontSize: 12 }}>{shop.name}</Text>
+            )}
+            {shop.stock.map(stock => {
+              const equivalent = currencyToCaps(stock.price, stock.currencyId, customCurrencies);
+              return (
+                <View key={stock.id} style={{ padding: 8, borderWidth: 1, borderColor: colors.border, borderRadius: 6, gap: 6 }}>
+                  <View style={{ flexDirection: 'row', alignItems: 'center', gap: 6 }}>
+                    <View style={{ flex: 1 }}>
+                      <Text style={{ color: colors.foreground, fontSize: 10, fontFamily: 'Inter_600SemiBold' }}>{merchantItemName(stock)}</Text>
+                      <Text style={{ color: colors.mutedForeground, fontSize: 9 }}>In stock: {stock.quantity}</Text>
+                    </View>
+                    {!isPlayer ? (
+                      <TouchableOpacity
+                        accessibilityRole="button"
+                        accessibilityLabel={`Remove ${merchantItemName(stock)} from stock`}
+                        onPress={() => updateMerchantShop(shop.id, current => ({
+                          ...current,
+                          stock: current.stock.filter(item => item.id !== stock.id),
+                        }))}
+                        style={buttonStyle}
+                      >
+                        <Feather name="x" size={14} color={colors.destructive} />
+                      </TouchableOpacity>
+                    ) : (
+                      <TouchableOpacity
+                        accessibilityRole="button"
+                        testID={`campaign-shop-buy-${shop.id}-${stock.id}`}
+                        disabled={stock.quantity < 1 || !buyer}
+                        onPress={() => void buyMerchantStock(shop, stock)}
+                        style={[buttonStyle, { opacity: stock.quantity < 1 || !buyer ? 0.45 : 1 }]}
+                      >
+                        <Text style={{ color: colors.primary, fontSize: 9, fontFamily: 'Inter_700Bold' }}>BUY 1</Text>
+                      </TouchableOpacity>
+                    )}
+                  </View>
+                  {!isPlayer ? (
+                    <>
+                      <View style={{ flexDirection: 'row', gap: 6 }}>
+                        <TextInput
+                          accessibilityLabel={`Price for ${merchantItemName(stock)}`}
+                          value={String(stock.price)}
+                          onChangeText={value => updateMerchantShop(shop.id, current => ({
+                            ...current,
+                            stock: current.stock.map(item => item.id === stock.id ? { ...item, price: Number(value) } : item),
+                          }))}
+                          keyboardType="decimal-pad"
+                          style={[inputStyle, { flex: 1 }]}
+                        />
+                        <TextInput
+                          accessibilityLabel={`Quantity in stock for ${merchantItemName(stock)}`}
+                          value={String(stock.quantity)}
+                          onChangeText={value => updateMerchantShop(shop.id, current => ({
+                            ...current,
+                            stock: current.stock.map(item => item.id === stock.id ? { ...item, quantity: Number.parseInt(value, 10) || 0 } : item),
+                          }))}
+                          keyboardType="number-pad"
+                          style={[inputStyle, { flex: 1 }]}
+                        />
+                      </View>
+                      <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: 5 }}>
+                        {getCampaignCurrencies(customCurrencies).map(currency => (
+                          <TouchableOpacity
+                            key={currency.id}
+                            accessibilityRole="radio"
+                            accessibilityState={{ selected: stock.currencyId === currency.id }}
+                            onPress={() => updateMerchantShop(shop.id, current => ({
+                              ...current,
+                              stock: current.stock.map(item => item.id === stock.id ? { ...item, currencyId: currency.id } : item),
+                            }))}
+                            style={[buttonStyle, stock.currencyId === currency.id ? { borderColor: colors.primary } : null]}
+                          >
+                            <Text style={{ color: colors.primary, fontSize: 8 }}>{currency.name}</Text>
+                          </TouchableOpacity>
+                        ))}
+                      </View>
+                    </>
+                  ) : null}
+                  {equivalent !== null ? (
+                    <Text style={{ color: colors.mutedForeground, fontSize: 9 }}>
+                      {stock.price} {getCampaignCurrencies(customCurrencies).find(item => item.id === stock.currencyId)?.name ?? stock.currencyId} · ≈ {formatCapsEquivalent(equivalent)}
+                    </Text>
+                  ) : null}
+                </View>
+              );
+            })}
+            {!isPlayer ? (
+              <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: 5 }}>
+                {([
+                  ['weapon', 'WEAPON'],
+                  ['armor', 'ARMOR'],
+                  ['ammo', 'AMMO'],
+                  ['consumable', 'SUPPLY'],
+                  ['tool', 'TOOL'],
+                  ['currency', 'CURRENCY'],
+                ] as const).map(([type, label]) => (
+                  <TouchableOpacity
+                    key={type}
+                    accessibilityRole="button"
+                    onPress={() => {
+                      setShopItemSearch('');
+                      setShopItemPicker({ shopId: shop.id, type });
+                    }}
+                    style={buttonStyle}
+                  >
+                    <Feather name="plus" size={12} color={colors.primary} />
+                    <Text style={{ color: colors.primary, fontSize: 8, fontFamily: 'Inter_700Bold' }}>{label}</Text>
+                  </TouchableOpacity>
+                ))}
+              </View>
+            ) : null}
+          </View>
+        ))}
+        {shops.length === 0 ? (
+          <View style={[panelStyle, { alignItems: 'center', paddingVertical: 20 }]}>
+            <Text style={{ color: colors.mutedForeground, fontSize: 10 }}>
+              {isPlayer ? 'The GM has not added any merchant shops yet.' : 'Add a merchant and stock it from the campaign catalogs.'}
+            </Text>
+          </View>
+        ) : null}
+      </View>
+    );
+  };
+
   const updateGoogleMap = (mapId: string, googleMap: GoogleMyMapData) => {
     onChange({
       lootTables,
@@ -966,7 +1627,11 @@ export default function CampaignToolsPanel({
                       ? 'ENCOUNTERS'
                       : screen === 'characterArt'
                         ? 'CHARACTER ART MANAGER'
-                        : 'MAPS'}
+                        : screen === 'currencies'
+                          ? 'CURRENCIES'
+                          : screen === 'shops'
+                            ? 'MERCHANT SHOPS'
+                            : 'MAPS'}
             </Text>
             {screen !== 'maps' && screen !== 'encounterPresets' && screen !== 'characterArt' ? (
               <Text style={{ color: colors.mutedForeground, fontFamily: 'Inter_400Regular', fontSize: 11, marginTop: 3 }}>
@@ -985,7 +1650,11 @@ export default function CampaignToolsPanel({
             </TouchableOpacity>
           </AppTourTarget>
         </View>
-        <ScrollView contentContainerStyle={{ padding: 16, paddingBottom: 28, gap: 10 }}>
+        <KeyboardAwareScrollViewCompat
+          keyboardShouldPersistTaps="handled"
+          bottomOffset={20}
+          contentContainerStyle={{ padding: 16, paddingBottom: 28, gap: 10 }}
+        >
           {screen === 'home' ? (
             <>
               <Text style={{ color: colors.mutedForeground, fontFamily: 'Inter_400Regular', fontSize: 11, lineHeight: 16 }}>
@@ -1001,6 +1670,53 @@ export default function CampaignToolsPanel({
                 'ENCOUNTER TABLES',
                 'Perks to consider: Cautious Nature, Explorer, Mysterious Stranger, Ranger, Scout, Animal Friend.',
               )}
+              {([
+                { kind: 'currencies' as const, title: 'CURRENCIES', detail: `${getCampaignCurrencies(customCurrencies).length} available · custom conversions`, icon: 'dollar-sign' as const },
+                { kind: 'shops' as const, title: 'MERCHANT SHOPS', detail: `${savedMerchantShops.length} campaign shops · manage stock and barter`, icon: 'shopping-cart' as const },
+              ]).map(item => (
+                <TouchableOpacity
+                  key={item.kind}
+                  accessibilityRole="button"
+                  testID={`campaign-tools-open-${item.kind}`}
+                  onPress={() => openToolSection(item.kind)}
+                  style={[panelStyle, { flexDirection: 'row', alignItems: 'center', gap: 12 }]}
+                >
+                  <View style={{
+                    width: 42, height: 42, borderRadius: 9, backgroundColor: colors.secondary,
+                    borderWidth: 1, borderColor: colors.border, alignItems: 'center', justifyContent: 'center',
+                  }}>
+                    <Feather name={item.icon} size={19} color={colors.primary} />
+                  </View>
+                  <View style={{ flex: 1, gap: 4 }}>
+                    <Text style={{ color: colors.primary, fontFamily: 'Inter_700Bold', fontSize: 12, letterSpacing: 1 }}>{item.title}</Text>
+                    <Text style={{ color: colors.mutedForeground, fontSize: 10 }}>{item.detail}</Text>
+                  </View>
+                  <Feather name="chevron-right" size={17} color={colors.primary} />
+                </TouchableOpacity>
+              ))}
+              <TouchableOpacity
+                accessibilityRole="button"
+                accessibilityLabel="Manage Campaign Tags"
+                testID="campaign-manage-tags-open"
+                onPress={() => setShowCampaignTagManager(true)}
+                style={[panelStyle, { flexDirection: 'row', alignItems: 'center', gap: 12 }]}
+              >
+                <View style={{
+                  width: 42, height: 42, borderRadius: 9, backgroundColor: colors.secondary,
+                  borderWidth: 1, borderColor: colors.border, alignItems: 'center', justifyContent: 'center',
+                }}>
+                  <Feather name="tag" size={18} color={colors.primary} />
+                </View>
+                <View style={{ flex: 1, gap: 4 }}>
+                  <Text style={{ color: colors.primary, fontFamily: 'Inter_700Bold', fontSize: 12, letterSpacing: 1 }}>
+                    MANAGE CAMPAIGN TAGS
+                  </Text>
+                  <Text style={{ color: colors.mutedForeground, fontSize: 10 }}>
+                    Review campaign equipment and chem tags
+                  </Text>
+                </View>
+                <Feather name="chevron-right" size={17} color={colors.primary} />
+              </TouchableOpacity>
               {([
                 { kind: 'maps' as const, title: 'MAPS', count: campaignMaps.length, icon: 'map' as const },
               ]).map(item => (
@@ -1124,8 +1840,12 @@ export default function CampaignToolsPanel({
             renderEncounterPresetsWorkspace()
           ) : screen === 'characterArt' ? (
             renderCharacterArtWorkspace()
+          ) : screen === 'currencies' ? (
+            renderCurrenciesWorkspace()
+          ) : screen === 'shops' ? (
+            renderMerchantWorkspace()
           ) : renderMapsWorkspace()}
-        </ScrollView>
+        </KeyboardAwareScrollViewCompat>
       </View>
       <AppTourGuideLayer
         layer="campaign-tool-chest-modal"
@@ -1133,6 +1853,83 @@ export default function CampaignToolsPanel({
         onTourDismiss={onClose}
       />
     </Modal>
+    <Modal visible={lootPicker !== null} transparent animationType="fade" onRequestClose={() => setLootPicker(null)}>
+      <View style={{ flex: 1, justifyContent: 'center', padding: 18, backgroundColor: 'rgba(0,0,0,0.82)' }}>
+        <View style={{ maxHeight: '82%', borderRadius: colors.radius, borderWidth: 1, borderColor: colors.border, backgroundColor: colors.card, overflow: 'hidden' }}>
+          <View style={{ padding: 12, borderBottomWidth: 1, borderBottomColor: colors.border, flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center' }}>
+            <Text style={{ color: colors.primary, fontFamily: 'Inter_700Bold', fontSize: 11 }}>
+              ADD {lootPicker?.type.toUpperCase() ?? 'ITEM'}
+            </Text>
+            <TouchableOpacity accessibilityRole="button" accessibilityLabel="Close loot catalog" onPress={() => setLootPicker(null)}>
+              <Feather name="x" size={19} color={colors.mutedForeground} />
+            </TouchableOpacity>
+          </View>
+          <TextInput
+            accessibilityLabel="Search loot catalog"
+            value={lootSearch}
+            onChangeText={setLootSearch}
+            placeholder="Search built-in and custom catalog"
+            style={[inputStyle, { margin: 10 }]}
+          />
+          <ScrollView contentContainerStyle={{ paddingHorizontal: 10, paddingBottom: 10, gap: 5 }}>
+            {(lootPicker ? lootCatalogItems(lootPicker.type) : [])
+              .filter(item => item.name.toLocaleLowerCase().includes(lootSearch.trim().toLocaleLowerCase()))
+              .map(item => (
+                <TouchableOpacity
+                  key={item.id}
+                  accessibilityRole="button"
+                  testID={`loot-catalog-choice-${item.id}`}
+                  onPress={() => lootPicker && addCatalogLootItem(lootPicker.tableId, lootPicker.type, item.id)}
+                  style={{ padding: 10, borderWidth: 1, borderColor: colors.border, borderRadius: 6, backgroundColor: colors.secondary }}
+                >
+                  <Text style={{ color: colors.foreground, fontSize: 10 }}>{item.name}</Text>
+                </TouchableOpacity>
+              ))}
+          </ScrollView>
+        </View>
+      </View>
+    </Modal>
+    <Modal visible={shopItemPicker !== null} transparent animationType="fade" onRequestClose={() => setShopItemPicker(null)}>
+      <View style={{ flex: 1, justifyContent: 'center', padding: 18, backgroundColor: 'rgba(0,0,0,0.82)' }}>
+        <View style={{ maxHeight: '82%', borderRadius: colors.radius, borderWidth: 1, borderColor: colors.border, backgroundColor: colors.card, overflow: 'hidden' }}>
+          <View style={{ padding: 12, borderBottomWidth: 1, borderBottomColor: colors.border, flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center' }}>
+            <Text style={{ color: colors.primary, fontFamily: 'Inter_700Bold', fontSize: 11 }}>
+              ADD {shopItemPicker?.type.toUpperCase() ?? 'STOCK'}
+            </Text>
+            <TouchableOpacity accessibilityRole="button" accessibilityLabel="Close merchant catalog" onPress={() => setShopItemPicker(null)}>
+              <Feather name="x" size={19} color={colors.mutedForeground} />
+            </TouchableOpacity>
+          </View>
+          <TextInput
+            accessibilityLabel="Search merchant catalog"
+            value={shopItemSearch}
+            onChangeText={setShopItemSearch}
+            placeholder="Search built-in and custom catalog"
+            style={[inputStyle, { margin: 10 }]}
+          />
+          <ScrollView contentContainerStyle={{ paddingHorizontal: 10, paddingBottom: 10, gap: 5 }}>
+            {(shopItemPicker ? lootCatalogItems(shopItemPicker.type) : [])
+              .filter(item => item.name.toLocaleLowerCase().includes(shopItemSearch.trim().toLocaleLowerCase()))
+              .map(item => (
+                <TouchableOpacity
+                  key={item.id}
+                  accessibilityRole="button"
+                  testID={`merchant-catalog-choice-${item.id}`}
+                  onPress={() => shopItemPicker && addCatalogShopItem(shopItemPicker.shopId, shopItemPicker.type, item.id)}
+                  style={{ padding: 10, borderWidth: 1, borderColor: colors.border, borderRadius: 6, backgroundColor: colors.secondary }}
+                >
+                  <Text style={{ color: colors.foreground, fontSize: 10 }}>{item.name}</Text>
+                </TouchableOpacity>
+              ))}
+          </ScrollView>
+        </View>
+      </View>
+    </Modal>
+    <CustomRulesPanel
+      section="campaign-tags"
+      visible={visible && showCampaignTagManager}
+      onClose={() => setShowCampaignTagManager(false)}
+    />
     <ObstacleLibraryManager
       visible={visible && propsLibraryOpen}
       fullScreen

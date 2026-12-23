@@ -585,6 +585,25 @@ export interface CampaignTableEntry {
   weight: number;
   quantityMin?: number;
   quantityMax?: number;
+  /** Typed catalog reference used by automated enemy loot and merchant stock. */
+  itemType?: 'weapon' | 'armor' | 'ammo' | 'consumable' | 'tool' | 'currency' | 'caps';
+  itemId?: string;
+}
+
+export interface CampaignLootSettings {
+  /** Include the enemy's currently equipped armor and weapons in the shared drop list. */
+  includeWornGear?: boolean;
+  /** Use a triangular distribution inside this inclusive condition range. */
+  conditionMinPercent?: number;
+  conditionMaxPercent?: number;
+  /** Drop a small stack of ammo compatible with each equipped firearm. */
+  includeMatchingAmmo?: boolean;
+  matchingAmmoQuantityMin?: number;
+  matchingAmmoQuantityMax?: number;
+  capsMin?: number;
+  capsMax?: number;
+  /** Bestiary template IDs explicitly linked to this table. */
+  linkedBestiaryTemplateIds?: string[];
 }
 
 export interface CampaignTable {
@@ -595,6 +614,52 @@ export interface CampaignTable {
   /** Number of item draws per loot roll. */
   rollCountMin?: number;
   rollCountMax?: number;
+  lootSettings?: CampaignLootSettings;
+}
+
+export interface CampaignCurrency {
+  id: string;
+  name: string;
+  /** Value of one unit expressed in bottle caps. */
+  capsPerUnit: number;
+}
+
+export type CampaignLootItemType = NonNullable<CampaignTableEntry['itemType']>;
+
+export interface CampaignLootDrop {
+  id: string;
+  sourceCharacterId: string;
+  sourceName: string;
+  itemType: CampaignLootItemType;
+  itemId?: string;
+  currencyId?: string;
+  name: string;
+  quantity: number;
+  conditionPercent?: number;
+  claimedByCharacterId?: string;
+}
+
+export interface CampaignLootBatch {
+  id: string;
+  sourceName: string;
+  createdAt: number;
+  drops: CampaignLootDrop[];
+}
+
+export interface CampaignMerchantStock {
+  id: string;
+  itemType: Exclude<CampaignLootItemType, 'caps'>;
+  itemId: string;
+  quantity: number;
+  /** Price per item in the selected currency. */
+  price: number;
+  currencyId: string;
+}
+
+export interface CampaignMerchantShop {
+  id: string;
+  name: string;
+  stock: CampaignMerchantStock[];
 }
 
 export interface CampaignMapMarker {
@@ -1006,7 +1071,7 @@ export interface ManualDerivedStats {
   baseMaxHp?: number;
 }
 
-export type CharacterInventoryCategory = 'armor' | 'ammo' | 'tool' | 'consumable';
+export type CharacterInventoryCategory = 'armor' | 'ammo' | 'tool' | 'consumable' | 'currency';
 
 /** A carried stack of non-weapon equipment. Ammunition quantity is in rounds. */
 export interface CharacterInventoryItem {
@@ -1134,6 +1199,9 @@ export interface Character {
   level: number;
 
   xp: number;
+
+  /** Character's spendable bottle-cap balance; absent on older saves means zero. */
+  caps?: number;
 
   /** Fallout 3-style Karma total, from −1000 to +1000. */
   karma?: number;

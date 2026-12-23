@@ -147,6 +147,7 @@ export function createDefaultPlayerCharacter(id: string): Character {
     race: 'human',
     level: 1,
     xp: 0,
+    caps: 0,
     karma: 0,
     karmaLog: [],
     factionReputations: [],
@@ -197,7 +198,7 @@ function validInventory(value: unknown): value is PlayerInventoryEdit {
   if (value.items !== undefined && (!Array.isArray(value.items) || value.items.length > 300
     || !value.items.every(item => isRecord(item)
       && Object.keys(item).every(key => ['category', 'itemId', 'quantity', 'toolUsesRemaining', 'weightPerUnit', 'ammoWeightMode', 'weightPerBox', 'unitsPerBox'].includes(key))
-      && ['armor', 'ammo', 'tool', 'consumable'].includes(String(item.category))
+      && ['armor', 'ammo', 'tool', 'consumable', 'currency'].includes(String(item.category))
       && shortId(item.itemId) && isIntegerIn(item.quantity, 0, 100_000)
       && (item.toolUsesRemaining === undefined || isIntegerIn(item.toolUsesRemaining, 0, 100_000))
       && (item.weightPerUnit === undefined || typeof item.weightPerUnit === 'number' && Number.isFinite(item.weightPerUnit) && item.weightPerUnit >= 0 && item.weightPerUnit <= 100_000)

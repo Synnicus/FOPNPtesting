@@ -27,7 +27,6 @@ import CampaignLibraryModal from '@/components/CampaignLibraryModal';
 import CampaignOptionsModal from '@/components/CampaignOptionsModal';
 import CampaignToolsPanel from '@/components/CampaignToolsPanel';
 import DiceRollerLauncher from '@/components/DiceRollerLauncher';
-import CustomRulesPanel from '@/components/CustomRulesPanel';
 import { AppTourTarget } from '@/components/AppTourTarget';
 import { useAppTour } from '@/context/AppTourContext';
 import QuickRulesReference from '@/components/ManualQuickRulesReference';
@@ -325,6 +324,8 @@ export default function CampaignScreen() {
     listCampaignAutoBackups,
     restoreCampaignAutoBackup,
     characters,
+    adjustCharacterCaps,
+    awardCapsToParty,
     customWeapons,
     customArmor,
     customVehicles,
@@ -376,7 +377,10 @@ export default function CampaignScreen() {
   const [showCampaignOptions, setShowCampaignOptions] = useState(false);
   const [showCampaignLibrary, setShowCampaignLibrary] = useState(false);
   const [showCampaignToolChest, setShowCampaignToolChest] = useState(false);
-  const [showCampaignTagManager, setShowCampaignTagManager] = useState(false);
+  const [showQuickTools, setShowQuickTools] = useState(false);
+  const [capsAwardInput, setCapsAwardInput] = useState('');
+  const [capsActionMode, setCapsActionMode] = useState<'award' | 'deduct' | 'split'>('award');
+  const [capsAwardMessage, setCapsAwardMessage] = useState<{ type: 'success' | 'error'; text: string } | null>(null);
   const [showAutoBackupModal, setShowAutoBackupModal] = useState(false);
   const [autoBackups, setAutoBackups] = useState<CampaignAutoBackup[]>([]);
   const [selectedAutoBackupId, setSelectedAutoBackupId] = useState<string | null>(null);
@@ -403,6 +407,40 @@ export default function CampaignScreen() {
   const showStatus = (type: 'success' | 'warning' | 'error', message: string, durationMs = 3000) => {
     setStatus({ type, message });
     setTimeout(() => setStatus(null), durationMs);
+  };
+
+  const adjustCapsForCharacter = (character: Character) => {
+    const amount = Number.parseInt(capsAwardInput, 10);
+    if (!Number.isSafeInteger(amount) || amount < 1) {
+      setCapsAwardMessage({ type: 'error', text: 'Enter a whole Caps amount greater than zero.' });
+      return;
+    }
+    const delta = capsActionMode === 'deduct' ? -amount : amount;
+    if (!adjustCharacterCaps(character.id, delta, 'GM Quick Tools')) {
+      setCapsAwardMessage({ type: 'error', text: capsActionMode === 'deduct'
+        ? `${character.name} does not have enough Caps for that deduction.`
+        : 'That award would exceed the maximum Caps balance.' });
+      return;
+    }
+    setCapsAwardInput('');
+    setCapsAwardMessage({
+      type: 'success',
+      text: `${amount.toLocaleString()} Caps ${capsActionMode === 'deduct' ? 'deducted from' : 'awarded to'} ${character.name}.`,
+    });
+  };
+
+  const splitCapsAcrossParty = () => {
+    const amount = Number.parseInt(capsAwardInput, 10);
+    if (!Number.isSafeInteger(amount) || amount < 1) {
+      setCapsAwardMessage({ type: 'error', text: 'Enter a whole Caps amount greater than zero.' });
+      return;
+    }
+    if (!awardCapsToParty(amount)) {
+      setCapsAwardMessage({ type: 'error', text: 'Caps could not be split across the active party.' });
+      return;
+    }
+    setCapsAwardInput('');
+    setCapsAwardMessage({ type: 'success', text: `${amount.toLocaleString()} Caps split evenly across active player characters.` });
   };
 
   const openAutoBackupModal = async () => {
@@ -1303,69 +1341,6 @@ export default function CampaignScreen() {
           Manage campaign assets, save/load campaigns, and use campaign tools.
         </Text>
 
-        <View testID="campaign-clock" style={{ marginBottom: 16, padding: 14, gap: 10, borderRadius: colors.radius, borderWidth: 1, borderColor: colors.primary + '77', backgroundColor: colors.card }}>
-          <View style={{ flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', flexWrap: 'wrap', gap: 8 }}>
-            <View style={{ flexDirection: 'row', alignItems: 'center', gap: 8 }}>
-              <Feather name="clock" size={16} color={colors.primary} />
-              <Text style={{ fontSize: 11, fontFamily: 'Inter_700Bold', color: colors.primary, letterSpacing: 1.2 }}>CAMPAIGN CLOCK</Text>
-            </View>
-            <Text testID="campaign-clock-elapsed" style={{ fontSize: 17, fontFamily: 'Inter_700Bold', color: colors.foreground }}>
-              {formatCampaignDuration(campaignElapsedMinutes)}
-            </Text>
-          </View>
-          <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: 7 }}>
-            {([1, 6, 12, 24] as const).map(hours => (
-              <TouchableOpacity
-                key={hours}
-                testID={`campaign-advance-time-${hours}`}
-                accessibilityRole="button"
-                accessibilityLabel={`Advance campaign time by ${hours} hour${hours === 1 ? '' : 's'}`}
-                disabled={isPlayerClient}
-                onPress={() => {
-                  void advanceCampaignTime(hours).catch(error => {
-                    showStatus('error', error instanceof Error
-                      ? `Time was not advanced: ${error.message}`
-                      : 'Time was not advanced because a recovery snapshot could not be saved.');
-                  });
-                }}
-                style={{ flexGrow: 1, alignItems: 'center', justifyContent: 'center', paddingHorizontal: 10, paddingVertical: 9, borderRadius: 6, borderWidth: 1, borderColor: isPlayerClient ? colors.border : colors.primary + '77', backgroundColor: isPlayerClient ? colors.secondary : colors.background, opacity: isPlayerClient ? 0.55 : 1 }}
-              >
-                <Text style={{ fontSize: 10, fontFamily: 'Inter_700Bold', color: isPlayerClient ? colors.mutedForeground : colors.primary }}>+{hours} HOUR{hours === 1 ? '' : 'S'}</Text>
-              </TouchableOpacity>
-            ))}
-          </View>
-          <Text style={{ fontSize: 10, fontFamily: 'Inter_400Regular', color: colors.mutedForeground }}>
-            {isPlayerClient ? 'Synced from the GM host.' : 'Advance time to resolve recovery, withdrawal, radiation, poison, and chem timers.'}
-          </Text>
-        </View>
-
-        {!isPlayerClient ? (
-          <TouchableOpacity
-            testID="campaign-auto-backup-open"
-            accessibilityRole="button"
-            accessibilityLabel="Restore Auto-Backup"
-            onPress={() => void openAutoBackupModal()}
-            style={{
-              flexDirection: 'row',
-              alignItems: 'center',
-              justifyContent: 'center',
-              gap: 9,
-              minHeight: 46,
-              paddingHorizontal: 14,
-              marginBottom: 16,
-              backgroundColor: colors.card,
-              borderWidth: 1,
-              borderColor: colors.primary + '77',
-              borderRadius: colors.radius,
-            }}
-          >
-            <Feather name="rotate-ccw" size={16} color={colors.primary} />
-            <Text style={{ color: colors.primary, fontFamily: 'Inter_700Bold', fontSize: 11, letterSpacing: 0.8 }}>
-              RESTORE AUTO-BACKUP
-            </Text>
-          </TouchableOpacity>
-        ) : null}
-
         {/* Status */}
         {status && (
           <View style={{
@@ -1393,6 +1368,38 @@ export default function CampaignScreen() {
             </Text>
           </View>
         )}
+
+        {!isPlayerClient ? (
+          <TouchableOpacity
+            testID="campaign-quick-tools-open"
+            accessibilityRole="button"
+            accessibilityLabel="Open GM Quick Tools"
+            onPress={() => {
+              setCapsAwardInput('');
+              setCapsAwardMessage(null);
+              setShowQuickTools(true);
+            }}
+            style={{
+              flexDirection: 'row',
+              alignItems: 'center',
+              justifyContent: 'center',
+              gap: 9,
+              minHeight: 48,
+              padding: 14,
+              marginBottom: 9,
+              backgroundColor: colors.card,
+              borderWidth: 1,
+              borderColor: colors.primary + '77',
+              borderRadius: colors.radius,
+            }}
+          >
+            <Feather name="zap" size={17} color={colors.primary} />
+            <Text style={{ color: colors.primary, fontFamily: 'Inter_700Bold', fontSize: 12, letterSpacing: 1 }}>
+              GM QUICK TOOLS
+            </Text>
+            <Feather name="chevron-down" size={15} color={colors.primary} />
+          </TouchableOpacity>
+        ) : null}
 
         <AppTourTarget id="campaign.toolChest" style={{ width: '100%' }}>
           <TouchableOpacity
@@ -1422,35 +1429,6 @@ export default function CampaignScreen() {
             </Text>
           </TouchableOpacity>
         </AppTourTarget>
-        <TouchableOpacity
-          testID="campaign-manage-tags-open"
-          accessibilityRole="button"
-          accessibilityLabel="Manage Campaign Tags"
-          onPress={() => setShowCampaignTagManager(true)}
-          style={{
-            flexDirection: 'row',
-            alignItems: 'center',
-            justifyContent: 'center',
-            gap: 8,
-            padding: 12,
-            marginTop: -8,
-            marginBottom: 16,
-            backgroundColor: colors.secondary,
-            borderWidth: 1,
-            borderColor: colors.border,
-            borderRadius: colors.radius,
-          }}
-        >
-          <Feather name="tag" size={16} color={colors.primary} />
-          <Text style={{ color: colors.primary, fontFamily: 'Inter_700Bold', fontSize: 11, letterSpacing: 0.8 }}>
-            MANAGE CAMPAIGN TAGS
-          </Text>
-        </TouchableOpacity>
-        <CustomRulesPanel
-          section="campaign-tags"
-          visible={showCampaignTagManager}
-          onClose={() => setShowCampaignTagManager(false)}
-        />
         <CampaignToolsPanel
           visible={showCampaignToolChest}
           onClose={() => setShowCampaignToolChest(false)}
@@ -1459,6 +1437,23 @@ export default function CampaignScreen() {
           campaignMaps={campaignMaps}
           characters={characters}
           onChange={saveCampaignTools}
+          isPlayer={isPlayerClient}
+          assignedPlayerCharacterId={multiplayer?.assignedCharacter?.id}
+          onRemoteShopPurchase={(shopId, stockId, itemName) => {
+            if (!multiplayer?.assignedCharacter?.id || !multiplayer.submitCombatAction) {
+              return Promise.reject(new Error('No online character is assigned to this player.'));
+            }
+            return multiplayer.submitCombatAction({
+              characterId: multiplayer.assignedCharacter.id,
+              kind: 'interact',
+              summary: `Buy ${itemName} from merchant`,
+              apCost: 0,
+              stage: 'shop-purchase',
+              shopId,
+              stockId,
+              quantity: 1,
+            });
+          }}
         />
         {/* Campaign asset summary and individual JSON exports */}
         <View style={{ backgroundColor: colors.card, borderRadius: colors.radius, borderWidth: 1, borderColor: colors.border, padding: 16, marginBottom: 16 }}>
@@ -1561,8 +1556,37 @@ export default function CampaignScreen() {
             <Text style={{ fontSize: 11, fontFamily: 'Inter_700Bold', color: colors.primary, letterSpacing: 0.5 }}>PASTE JSON INSTEAD</Text>
           </TouchableOpacity>
 
+          {!isPlayerClient ? (
+            <TouchableOpacity
+              testID="campaign-auto-backup-open"
+              accessibilityRole="button"
+              accessibilityLabel="Restore Auto-Backup"
+              onPress={() => void openAutoBackupModal()}
+              style={{
+                flexDirection: 'row',
+                alignItems: 'center',
+                justifyContent: 'center',
+                gap: 9,
+                minHeight: 46,
+                paddingHorizontal: 14,
+                backgroundColor: colors.card,
+                borderWidth: 1,
+                borderColor: colors.primary + '77',
+                borderRadius: colors.radius,
+              }}
+            >
+              <Feather name="rotate-ccw" size={16} color={colors.primary} />
+              <Text style={{ color: colors.primary, fontFamily: 'Inter_700Bold', fontSize: 11, letterSpacing: 0.8 }}>
+                RESTORE AUTO-BACKUP
+              </Text>
+            </TouchableOpacity>
+          ) : null}
+
           {/* Clear */}
           <TouchableOpacity
+            testID="campaign-clear-button"
+            accessibilityRole="button"
+            accessibilityLabel="Clear Campaign"
             style={{
               flexDirection: 'row',
               alignItems: 'center',
@@ -1596,6 +1620,253 @@ export default function CampaignScreen() {
 
         <QuickRulesReference />
       </ScrollView>
+
+      <Modal
+        visible={showQuickTools}
+        transparent
+        animationType="slide"
+        onRequestClose={() => setShowQuickTools(false)}
+        testID="campaign-quick-tools-modal"
+      >
+        <View style={{ flex: 1, justifyContent: 'flex-end', backgroundColor: 'rgba(0,0,0,0.78)' }}>
+          <View style={{
+            width: '100%',
+            maxWidth: 600,
+            alignSelf: 'center',
+            paddingBottom: Math.max(insets.bottom, 10),
+            backgroundColor: colors.background,
+            borderTopLeftRadius: 18,
+            borderTopRightRadius: 18,
+            borderWidth: 1,
+            borderColor: colors.border,
+          }}>
+            <View style={{
+              flexDirection: 'row',
+              alignItems: 'center',
+              justifyContent: 'space-between',
+              paddingHorizontal: 18,
+              paddingVertical: 15,
+              borderBottomWidth: 1,
+              borderBottomColor: colors.border,
+              backgroundColor: colors.card,
+              borderTopLeftRadius: 18,
+              borderTopRightRadius: 18,
+            }}>
+              <View style={{ flexDirection: 'row', alignItems: 'center', gap: 9 }}>
+                <Feather name="zap" size={17} color={colors.primary} />
+                <Text accessibilityRole="header" style={{ color: colors.primary, fontFamily: 'Inter_700Bold', fontSize: 14, letterSpacing: 1.2 }}>
+                  GM QUICK TOOLS
+                </Text>
+              </View>
+              <TouchableOpacity
+                testID="campaign-quick-tools-close"
+                accessibilityRole="button"
+                accessibilityLabel="Close GM Quick Tools"
+                onPress={() => setShowQuickTools(false)}
+                style={{ minWidth: 40, minHeight: 40, alignItems: 'center', justifyContent: 'center' }}
+              >
+                <Feather name="x" size={21} color={colors.mutedForeground} />
+              </TouchableOpacity>
+            </View>
+            <ScrollView style={{ maxHeight: 570 }} contentContainerStyle={{ padding: 16, gap: 14 }}>
+            <View testID="campaign-clock" style={{ gap: 12 }}>
+              <View style={{ flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', flexWrap: 'wrap', gap: 8 }}>
+                <View style={{ flexDirection: 'row', alignItems: 'center', gap: 8 }}>
+                  <Feather name="clock" size={16} color={colors.primary} />
+                  <Text style={{ fontSize: 11, fontFamily: 'Inter_700Bold', color: colors.primary, letterSpacing: 1.2 }}>CAMPAIGN CLOCK</Text>
+                </View>
+                <Text testID="campaign-clock-elapsed" style={{ fontSize: 17, fontFamily: 'Inter_700Bold', color: colors.foreground }}>
+                  {formatCampaignDuration(campaignElapsedMinutes)}
+                </Text>
+              </View>
+              <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: 7 }}>
+                {([1, 6, 12, 24] as const).map(hours => (
+                  <TouchableOpacity
+                    key={hours}
+                    testID={`campaign-advance-time-${hours}`}
+                    accessibilityRole="button"
+                    accessibilityLabel={`Advance campaign time by ${hours} hour${hours === 1 ? '' : 's'}`}
+                    onPress={() => {
+                      void advanceCampaignTime(hours).catch(error => {
+                        showStatus('error', error instanceof Error
+                          ? `Time was not advanced: ${error.message}`
+                          : 'Time was not advanced because a recovery snapshot could not be saved.');
+                      });
+                    }}
+                    style={{ flexGrow: 1, minWidth: 74, alignItems: 'center', justifyContent: 'center', paddingHorizontal: 10, paddingVertical: 11, borderRadius: 7, borderWidth: 1, borderColor: colors.primary + '77', backgroundColor: colors.card }}
+                  >
+                    <Text style={{ fontSize: 10, fontFamily: 'Inter_700Bold', color: colors.primary }}>+{hours} HOUR{hours === 1 ? '' : 'S'}</Text>
+                  </TouchableOpacity>
+                ))}
+              </View>
+              <Text style={{ fontSize: 10, fontFamily: 'Inter_400Regular', color: colors.mutedForeground, lineHeight: 15 }}>
+                Advance time to resolve recovery, withdrawal, radiation, poison, and chem timers.
+              </Text>
+            </View>
+            <View
+              testID="campaign-caps-award"
+              style={{
+                padding: 14,
+                gap: 10,
+                borderRadius: colors.radius,
+                borderWidth: 1,
+                borderColor: colors.border,
+                backgroundColor: colors.card,
+              }}
+            >
+              <View style={{ flexDirection: 'row', alignItems: 'center', gap: 8 }}>
+                <Feather name="dollar-sign" size={16} color={colors.primary} />
+                <Text style={{ fontSize: 11, fontFamily: 'Inter_700Bold', color: colors.primary, letterSpacing: 1.2 }}>
+                  CAPS WALLET
+                </Text>
+              </View>
+              <Text style={{ fontSize: 10, fontFamily: 'Inter_400Regular', color: colors.mutedForeground, lineHeight: 15 }}>
+                Adjust one character's balance or split an award evenly across active player characters. Every change is recorded in the campaign and combat logs.
+              </Text>
+              <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: 6 }}>
+                {([
+                  ['award', 'AWARD ONE'],
+                  ['deduct', 'DEDUCT ONE'],
+                  ['split', 'SPLIT PARTY'],
+                ] as const).map(([mode, label]) => (
+                  <TouchableOpacity
+                    key={mode}
+                    testID={`campaign-caps-mode-${mode}`}
+                    accessibilityRole="radio"
+                    accessibilityState={{ selected: capsActionMode === mode }}
+                    onPress={() => {
+                      setCapsActionMode(mode);
+                      setCapsAwardMessage(null);
+                    }}
+                    style={{
+                      flexGrow: 1,
+                      minHeight: 38,
+                      alignItems: 'center',
+                      justifyContent: 'center',
+                      paddingHorizontal: 10,
+                      borderRadius: 7,
+                      borderWidth: 1,
+                      borderColor: capsActionMode === mode ? colors.primary : colors.border,
+                      backgroundColor: capsActionMode === mode ? colors.primary + '18' : colors.background,
+                    }}
+                  >
+                    <Text style={{ fontSize: 9, fontFamily: 'Inter_700Bold', color: colors.primary }}>{label}</Text>
+                  </TouchableOpacity>
+                ))}
+              </View>
+              <TextInput
+                testID="campaign-caps-award-amount"
+                accessibilityLabel="Caps amount"
+                value={capsAwardInput}
+                onChangeText={value => setCapsAwardInput(value.replace(/[^0-9]/g, '').slice(0, 16))}
+                keyboardType="number-pad"
+                placeholder={capsActionMode === 'deduct' ? 'Amount to deduct' : 'Amount'}
+                placeholderTextColor={colors.mutedForeground}
+                style={{
+                  minHeight: 44,
+                  paddingHorizontal: 12,
+                  borderRadius: colors.radius,
+                  borderWidth: 1,
+                  borderColor: colors.border,
+                  backgroundColor: colors.background,
+                  color: colors.foreground,
+                  fontFamily: 'Inter_600SemiBold',
+                  fontSize: 15,
+                }}
+              />
+              {capsAwardMessage ? (
+                <Text
+                  testID="campaign-caps-award-message"
+                  style={{
+                    fontSize: 10,
+                    color: capsAwardMessage.type === 'success' ? colors.success : colors.destructive,
+                  }}
+                >
+                  {capsAwardMessage.text}
+                </Text>
+              ) : null}
+              {capsActionMode === 'split' ? (
+                <TouchableOpacity
+                  testID="campaign-caps-split-party"
+                  accessibilityRole="button"
+                  accessibilityLabel={`Split ${capsAwardInput || 'Caps'} evenly across the active party`}
+                  disabled={!Number.isSafeInteger(Number.parseInt(capsAwardInput, 10))
+                    || Number.parseInt(capsAwardInput, 10) < 1
+                    || pcs.filter(character => !character.inStorage).length === 0}
+                  onPress={splitCapsAcrossParty}
+                  style={{
+                    minHeight: 48,
+                    alignItems: 'center',
+                    justifyContent: 'center',
+                    paddingHorizontal: 10,
+                    borderRadius: 7,
+                    borderWidth: 1,
+                    borderColor: colors.primary + '77',
+                    backgroundColor: colors.background,
+                    opacity: !Number.isSafeInteger(Number.parseInt(capsAwardInput, 10))
+                      || Number.parseInt(capsAwardInput, 10) < 1
+                      || pcs.filter(character => !character.inStorage).length === 0 ? 0.5 : 1,
+                  }}
+                >
+                  <Text style={{ color: colors.primary, fontFamily: 'Inter_700Bold', fontSize: 10 }}>
+                    SPLIT EVENLY ACROSS ACTIVE PARTY
+                  </Text>
+                </TouchableOpacity>
+              ) : pcs.length === 0 ? (
+                <Text style={{ fontSize: 10, color: colors.mutedForeground }}>
+                  No player characters are available for a Caps award.
+                </Text>
+              ) : (
+                <View style={{ gap: 6 }}>
+                  {pcs.map(character => {
+                    const amount = Number.parseInt(capsAwardInput, 10);
+                    const disabled = !Number.isSafeInteger(amount) || amount < 1
+                      || (capsActionMode === 'deduct' && amount > (character.caps ?? 0));
+                    return (
+                      <TouchableOpacity
+                        key={character.id}
+                        testID={`campaign-caps-award-${character.id}`}
+                        accessibilityRole="button"
+                        accessibilityLabel={`${capsActionMode === 'deduct' ? 'Deduct' : 'Award'} ${capsAwardInput || 'Caps'} ${capsActionMode === 'deduct' ? 'from' : 'to'} ${character.name}`}
+                        disabled={disabled}
+                        onPress={() => adjustCapsForCharacter(character)}
+                        style={{
+                          minHeight: 48,
+                          flexDirection: 'row',
+                          alignItems: 'center',
+                          gap: 9,
+                          paddingHorizontal: 10,
+                          borderRadius: 7,
+                          borderWidth: 1,
+                          borderColor: disabled ? colors.border : colors.primary + '77',
+                          backgroundColor: colors.background,
+                          opacity: disabled ? 0.5 : 1,
+                        }}
+                      >
+                        <View style={{ flex: 1 }}>
+                          <Text style={{ color: colors.foreground, fontFamily: 'Inter_600SemiBold', fontSize: 11 }}>
+                            {character.name || 'Unnamed character'}{character.inStorage ? ' · IN STORAGE' : ''}
+                          </Text>
+                          <Text style={{ color: colors.mutedForeground, fontSize: 9 }}>
+                            Balance: {(character.caps ?? 0).toLocaleString()} Caps
+                          </Text>
+                        </View>
+                        <View style={{ flexDirection: 'row', alignItems: 'center', gap: 5 }}>
+                          <Feather name={capsActionMode === 'deduct' ? 'minus-circle' : 'plus-circle'} size={15} color={disabled ? colors.mutedForeground : colors.primary} />
+                          <Text style={{ color: disabled ? colors.mutedForeground : colors.primary, fontFamily: 'Inter_700Bold', fontSize: 9 }}>
+                            {capsActionMode === 'deduct' ? 'DEDUCT' : 'AWARD'}
+                          </Text>
+                        </View>
+                      </TouchableOpacity>
+                    );
+                  })}
+                </View>
+              )}
+            </View>
+            </ScrollView>
+          </View>
+        </View>
+      </Modal>
 
       <Modal
         visible={showExportModal}

@@ -13,6 +13,7 @@ import type {
   CharacterInventoryCategory,
   CharacterInventoryItem,
   CampaignRuleTag,
+  CampaignCurrency,
   CustomConsumable,
   CustomToolProfile,
   Weapon,
@@ -31,6 +32,7 @@ import {
 } from '@/data/inventory';
 import { BUILT_IN_TOOLS, type ToolProfile } from '@/data/tools';
 import { getCampaignRuleTagDisplayLabels } from '@/data/customRules';
+import { currencyToCaps, formatCapsEquivalent, getCampaignCurrencies } from '@/data/currencies';
 
 type PickerCategory = 'weapon' | CharacterInventoryCategory;
 
@@ -46,6 +48,9 @@ interface Props {
   customTools: readonly CustomToolProfile[];
   ammoWeightProfiles: Readonly<Record<string, AmmoWeightProfile>>;
   ammoWeightEnabled: boolean;
+  currencies?: readonly CampaignCurrency[];
+  canAdjustCaps?: boolean;
+  onCapsChange?: (characterId: string, change: number, reason?: string) => boolean;
 }
 
 function weightLabel(weight: number | undefined, ammoWeightEnabled = true): string {
@@ -65,10 +70,14 @@ export function CharacterInventoryPanel({
   customTools,
   ammoWeightProfiles,
   ammoWeightEnabled,
+  currencies = [],
+  canAdjustCaps = false,
+  onCapsChange = () => false,
 }: Props) {
   const colors = useColors();
   const [picker, setPicker] = useState<PickerCategory | null>(null);
   const [notice, setNotice] = useState('');
+  const [capsAdjustment, setCapsAdjustment] = useState('1');
   const normalizedCharacter = useMemo(
     () => normalizeCharacterInventory(character),
     [character],
@@ -77,6 +86,7 @@ export function CharacterInventoryPanel({
     () => [...BUILT_IN_TOOLS, ...customTools],
     [customTools],
   );
+  const currencyDefinitions = useMemo(() => getCampaignCurrencies(currencies), [currencies]);
   const catalog: InventoryCatalog = useMemo(() => ({
     weapons,
     armor,
@@ -114,17 +124,23 @@ export function CharacterInventoryPanel({
             : item.weight === undefined ? 'Weight not listed' : `${item.weight} lb`,
       }));
     }
+    if (picker === 'currency') {
+      return currencyDefinitions
+        .filter(item => item.id !== 'caps')
+        .map(item => ({ id: item.id, name: item.name, detail: `${item.capsPerUnit} Caps each` }));
+    }
     return [
       ...CHEMS.map(item => ({ id: item.id, name: item.name, detail: 'Chem · weight not listed' })),
       ...ALCOHOL_CONSUMABLES.map(item => ({ id: item.id, name: item.name, detail: 'Drink · weight not listed' })),
       ...customConsumables.map(item => ({ id: item.id, name: item.name, detail: 'Custom consumable · set weight below' })),
     ];
-  }, [picker, weapons, armor, ammo, ammoWeightEnabled, customConsumables, tools]);
+  }, [picker, weapons, armor, ammo, ammoWeightEnabled, customConsumables, tools, currencyDefinitions]);
   const getGearTagLabels = (item: Pick<Weapon | Armor, 'tags' | 'tagLabels'> | undefined) =>
     getCampaignRuleTagDisplayLabels(item?.tags, campaignRuleTags, item?.tagLabels);
 
   const knownWeightFor = (category: CharacterInventoryCategory, itemId: string) => {
     if (category === 'ammo') return 0;
+    if (category === 'currency') return 0;
     const saved = normalizedCharacter.inventoryItems?.find(item => item.category === category && item.itemId === itemId);
     if (saved?.weightPerUnit !== undefined) return saved.weightPerUnit;
     if (category === 'armor') return armor.find(item => item.id === itemId)?.weight;
@@ -296,6 +312,7 @@ export function CharacterInventoryPanel({
     if (item.category === 'armor') return armor.find(entry => entry.id === item.itemId)?.name ?? item.itemId;
     if (item.category === 'ammo') return ammo.find(entry => entry.id === item.itemId)?.name ?? item.itemId;
     if (item.category === 'tool') return tools.find(entry => entry.id === item.itemId)?.name ?? item.itemId;
+    if (item.category === 'currency') return currencyDefinitions.find(entry => entry.id === item.itemId)?.name ?? item.itemId;
     return CHEMS.find(entry => entry.id === item.itemId)?.name
       ?? ALCOHOL_CONSUMABLES.find(entry => entry.id === item.itemId)?.name
       ?? customConsumables.find(entry => entry.id === item.itemId)?.name
@@ -335,6 +352,72 @@ export function CharacterInventoryPanel({
         padding: 14,
         borderRadius: colors.radius,
         borderWidth: 1,
+        borderColor: colors.primary + '66',
+        backgroundColor: colors.card,
+        gap: 4,
+      }}>
+        <Text style={{ fontSize: 10, fontFamily: 'Inter_700Bold', color: colors.mutedForeground, letterSpacing: 1 }}>
+          CAPS BALANCE
+        </Text>
+        <Text
+          testID="inventory-caps-balance"
+          style={{ fontSize: 19, fontFamily: 'Inter_700Bold', color: colors.primary }}
+        >
+          {(character.caps ?? 0).toLocaleString()} CAPS
+        </Text>
+      </View>
+      {canAdjustCaps ? (
+        <View style={{ padding: 12, borderWidth: 1, borderColor: colors.border, borderRadius: colors.radius, backgroundColor: colors.secondary, gap: 8 }}>
+          <Text style={{ fontSize: 10, fontFamily: 'Inter_700Bold', color: colors.primary, letterSpacing: 1 }}>
+            GM CAPS ADJUSTMENT
+          </Text>
+          <View style={{ flexDirection: 'row', alignItems: 'center', gap: 8, flexWrap: 'wrap' }}>
+            <TextInput
+              testID="inventory-caps-adjustment-amount"
+              value={capsAdjustment}
+              onChangeText={setCapsAdjustment}
+              keyboardType="number-pad"
+              placeholder="Amount"
+              placeholderTextColor={colors.mutedForeground}
+              style={{ minWidth: 90, flex: 1, padding: 8, borderRadius: 5, borderWidth: 1, borderColor: colors.border, color: colors.foreground }}
+            />
+            <TouchableOpacity
+              testID="inventory-caps-award"
+              accessibilityRole="button"
+              onPress={() => {
+                const amount = Number(capsAdjustment);
+                if (!Number.isSafeInteger(amount) || amount < 1 || !onCapsChange(character.id, amount, 'Character sheet adjustment')) {
+                  setNotice('Enter a valid amount and ensure the balance stays within range.');
+                  return;
+                }
+                setNotice('');
+              }}
+              style={sectionButtonStyle()}
+            >
+              <Text style={{ color: colors.primary, fontSize: 9, fontFamily: 'Inter_700Bold' }}>AWARD CAPS</Text>
+            </TouchableOpacity>
+            <TouchableOpacity
+              testID="inventory-caps-deduct"
+              accessibilityRole="button"
+              onPress={() => {
+                const amount = Number(capsAdjustment);
+                if (!Number.isSafeInteger(amount) || amount < 1 || !onCapsChange(character.id, -amount, 'Character sheet adjustment')) {
+                  setNotice('Enter a valid amount that does not exceed the current balance.');
+                  return;
+                }
+                setNotice('');
+              }}
+              style={sectionButtonStyle()}
+            >
+              <Text style={{ color: colors.primary, fontSize: 9, fontFamily: 'Inter_700Bold' }}>DEDUCT CAPS</Text>
+            </TouchableOpacity>
+          </View>
+        </View>
+      ) : null}
+      <View style={{
+        padding: 14,
+        borderRadius: colors.radius,
+        borderWidth: 1,
         borderColor: overweight ? colors.destructive : colors.primary + '66',
         backgroundColor: colors.secondary,
         gap: 4,
@@ -367,6 +450,7 @@ export function CharacterInventoryPanel({
           ['ammo', 'AMMO'],
           ['tool', 'TOOL'],
           ['consumable', 'SUPPLY'],
+          ['currency', 'CURRENCY'],
         ] as const).map(([category, label]) => (
           <TouchableOpacity
             key={category}
@@ -402,12 +486,12 @@ export function CharacterInventoryPanel({
           })}
       </InventorySection>
 
-      {(['armor', 'ammo', 'tool', 'consumable'] as const).map(category => {
+      {(['armor', 'ammo', 'tool', 'consumable', 'currency'] as const).map(category => {
         const categoryItems = inventoryItems.filter(item => item.category === category);
         return (
           <InventorySection
             key={category}
-            title={`${category === 'ammo' ? 'AMMUNITION' : category === 'tool' ? 'TOOLS' : category === 'consumable' ? 'CONSUMABLES' : 'ARMOR'} · ${categoryItems.reduce((total, item) => total + item.quantity, 0)}`}
+            title={`${category === 'ammo' ? 'AMMUNITION' : category === 'tool' ? 'TOOLS' : category === 'consumable' ? 'CONSUMABLES' : category === 'currency' ? 'CURRENCIES' : 'ARMOR'} · ${categoryItems.reduce((total, item) => total + item.quantity, 0)}`}
           >
             {categoryItems.length === 0
               ? <EmptyInventoryText />
@@ -418,6 +502,9 @@ export function CharacterInventoryPanel({
                   : item.category === 'tool' && item.itemId === 'gas_mask' && normalizedCharacter.wearingGasMask;
                 const minimumQuantity = worn ? 1 : 0;
                 const totalWeight = unitWeight === undefined ? undefined : unitWeight * item.quantity;
+                const capValue = item.category === 'currency'
+                  ? currencyToCaps(item.quantity, item.itemId, currencyDefinitions)
+                  : null;
                 const customTool = item.category === 'tool'
                   ? customTools.find(tool => tool.id === item.itemId)
                   : undefined;
@@ -433,7 +520,9 @@ export function CharacterInventoryPanel({
                   <InventoryRow
                     key={`${item.category}:${item.itemId}`}
                     title={`${getItemName(item)}${item.quantity > 1 ? ` × ${item.quantity}` : ''}`}
-                    subtitle={`${weightLabel(unitWeight, ammoWeightEnabled || item.category !== 'ammo')}${totalWeight === undefined ? '' : ` · ${Number(totalWeight.toFixed(2))} lb total`}${worn ? ' · WORN' : ''}${customTool?.behavior.kind === 'automaticSuccess' ? ` · ${finiteUses === undefined ? '∞' : finiteUses} USES LEFT` : ''}${armorTagLabels.length ? ` · TAGS: ${armorTagLabels.join(', ')}` : ''}`}
+                    subtitle={`${item.category === 'currency'
+                      ? (capValue === null ? 'Currency value unavailable' : `≈ ${formatCapsEquivalent(capValue)}`)
+                      : `${weightLabel(unitWeight, ammoWeightEnabled || item.category !== 'ammo')}${totalWeight === undefined ? '' : ` · ${Number(totalWeight.toFixed(2))} lb total`}`}${worn ? ' · WORN' : ''}${customTool?.behavior.kind === 'automaticSuccess' ? ` · ${finiteUses === undefined ? '∞' : finiteUses} USES LEFT` : ''}${armorTagLabels.length ? ` · TAGS: ${armorTagLabels.join(', ')}` : ''}`}
                   >
                     {customTool?.behavior.kind === 'automaticSuccess' && (
                       <TouchableOpacity
@@ -549,6 +638,7 @@ export function CharacterInventoryPanel({
                     ? armor.find(profile => profile.id === item.id)?.weight
                     : picker === 'tool'
                       ? BUILT_IN_TOOLS.find(profile => profile.id === item.id)?.weight
+                      : picker === 'currency' ? 0
                       : undefined;
                 const disabled = !canCarryAdditionalWeight(estimated);
                 const tagItem = picker === 'weapon'

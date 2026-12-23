@@ -439,7 +439,7 @@ function CharacterFormModal({ character, onSave, onClose, visible, playerEditMod
     mutantGhoulRadiationRules, ghoulRadiationHealingOption,
     customRaces, campaignRaceTags, saveCustomRaces, saveCampaignRaceTags, campaignStatuses,
     customCombatVoiceProfiles, saveCustomCombatVoiceProfiles,
-    addCombatLogEntry, campaignElapsedMinutes,
+    addCombatLogEntry, campaignElapsedMinutes, customCurrencies, adjustCharacterCaps,
   } = useApp();
   const customPerks = playerEditMode
     ? multiplayer.assignedCharacter?.customPerks ?? campaignCustomPerks
@@ -2802,6 +2802,17 @@ function CharacterFormModal({ character, onSave, onClose, visible, playerEditMod
               ammoWeightEnabled={ammoWeightEnabled}
               customConsumables={customConsumables}
               customTools={customTools}
+              currencies={customCurrencies}
+              canAdjustCaps={multiplayer.role !== 'player' && char.type === 'pc' && !char.vehicle}
+              onCapsChange={(characterId, change, reason) => {
+                const updated = adjustCharacterCaps(characterId, change, reason);
+                if (updated) {
+                  setChar(current => current.id === characterId
+                    ? { ...current, caps: (current.caps ?? 0) + change }
+                    : current);
+                }
+                return updated;
+              }}
             />
           )}
 

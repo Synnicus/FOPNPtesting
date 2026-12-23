@@ -22,6 +22,9 @@ test('Campaign tab lets the GM preview a selected recovery point before confirmi
     /await confirmCampaignReplacement\([\s\S]*?await restoreCampaignAutoBackup\(selected\.id\)/,
   );
   assert.match(campaignScreenSource, /setAutoBackups\(backups\)/);
+  const restoreButton = campaignScreenSource.indexOf('testID="campaign-auto-backup-open"');
+  const clearButton = campaignScreenSource.indexOf('testID="campaign-clear-button"');
+  assert.ok(restoreButton >= 0 && clearButton > restoreButton, 'Restore Auto-Backup appears immediately before Clear Campaign');
 });
 
 test('campaign time and encounter loads await a pre-change recovery snapshot', () => {

@@ -13,6 +13,7 @@ const modPanelSource = readFileSync(resolve(testDirectory, '../components/Custom
 const typesSource = readFileSync(resolve(testDirectory, '../context/types.ts'), 'utf8');
 const equipmentSource = readFileSync(resolve(testDirectory, '../app/(tabs)/equipment.tsx'), 'utf8');
 const campaignSource = readFileSync(resolve(testDirectory, '../app/(tabs)/campaign.tsx'), 'utf8');
+const campaignToolsSource = readFileSync(resolve(testDirectory, '../components/CampaignToolsPanel.tsx'), 'utf8');
 const tagMenuSource = readFileSync(resolve(testDirectory, '../components/SelectableTagMenu.tsx'), 'utf8');
 const equipmentTagTranslations = JSON.parse(
   readFileSync(resolve(testDirectory, 'locales/equipment-tags.json'), 'utf8'),
@@ -322,11 +323,10 @@ test('an empty tag search shows every option and an unmatched search shows none'
 
 test('campaign tag managers share one campaign-page entry and retain stable tag management', () => {
   assert.doesNotMatch(equipmentSource, /equipment-manage-campaign-tags|equipment-manage-campaign-chem-tags|section="tags"|section="chems"/);
-  assert.match(campaignSource, /testID="campaign-manage-tags-open"/);
-  assert.match(campaignSource, /section="campaign-tags"/);
-  const toolChest = campaignSource.indexOf('testID="campaign-tool-chest-open"');
-  const managerButton = campaignSource.indexOf('testID="campaign-manage-tags-open"');
-  assert.ok(toolChest >= 0 && managerButton > toolChest, 'campaign tag manager should appear below Campaign Tool Chest');
+  assert.doesNotMatch(campaignSource, /campaign-manage-tags-open/);
+  assert.match(campaignToolsSource, /testID="campaign-manage-tags-open"/);
+  assert.match(campaignToolsSource, /section="campaign-tags"/);
+  assert.match(campaignToolsSource, /visible=\{visible && showCampaignTagManager\}/);
   assert.match(modPanelSource, /testID: 'campaign-tag-manager-equipment-tab'/);
   assert.match(modPanelSource, /testID: 'campaign-tag-manager-chem-tab'/);
   assert.match(

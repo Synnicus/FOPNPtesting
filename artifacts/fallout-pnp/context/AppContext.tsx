@@ -26,7 +26,7 @@ import {
 } from '@/data/tacticalBoard';
 import { Platform } from 'react-native';
 import { Directory, Paths } from 'expo-file-system';
-import { Character, CharacterInventoryCategory, CharacterPerk, CombatLogEntry, InitiativeEntry, Injury, PositionType, SPECIALStats, Weapon, Armor, WeaponAmmoState, ActiveEffect, BestiaryTemplate, VehicleProfile, CampaignMap, CampaignTable, CampaignRaceTag, CampaignChemTag, CampaignRuleTag, CampaignRuleTagUsageCounts, CampaignStatusDefinition, CampaignStatusUsageCounts, CustomPerkDefinition, CustomRaceDefinition, CustomWeaponMod, CustomConsumable, CustomToolProfile, SkillType, CustomCombatVoiceProfile, CustomCombatWeaponSoundProfile, CatalogPortraitSelection, CatalogPortraitSettings, EMPTY_NATURAL_PROTECTION } from '@/context/types';
+import { Character, CharacterInventoryCategory, CharacterPerk, CombatLogEntry, InitiativeEntry, Injury, PositionType, SPECIALStats, Weapon, Armor, WeaponAmmoState, ActiveEffect, BestiaryTemplate, VehicleProfile, CampaignMap, CampaignTable, CampaignRaceTag, CampaignChemTag, CampaignRuleTag, CampaignRuleTagUsageCounts, CampaignStatusDefinition, CampaignStatusUsageCounts, CustomPerkDefinition, CustomRaceDefinition, CustomWeaponMod, CustomConsumable, CustomToolProfile, SkillType, CustomCombatVoiceProfile, CustomCombatWeaponSoundProfile, CatalogPortraitSelection, CatalogPortraitSettings, CampaignCurrency, CampaignLootBatch, CampaignMerchantShop, CampaignLootDrop, EMPTY_NATURAL_PROTECTION } from '@/context/types';
 import { BUILT_IN_WEAPONS, getWeaponAttackModes, getWeaponHands } from '@/data/weapons';
 import { BUILT_IN_ARMOR } from '@/data/armor';
 import { calcBaseSkills, calcMaxHP } from '@/data/derived';
@@ -40,6 +40,11 @@ import {
   startWithdrawalForAddiction,
   syncRadiationTimeEvents,
 } from '@/data/campaignTime';
+import { isValidCharacterCaps } from '@/data/campaignCaps';
+import { awardCharacterCaps, changeCharacterCaps, splitCapsEvenly } from '@/data/campaignCaps';
+import { BUILT_IN_CURRENCIES, normalizeCampaignCurrencies } from '@/data/currencies';
+import { createDefaultEnemyLootTables, rollEnemyLoot, resolveEnemyLootTable, type CampaignLootCatalog } from '@/data/campaignLoot';
+import { isValidCampaignMerchantShops, normalizeCampaignMerchantShops } from '@/data/campaignCommerce';
 import {
   applyEncounterPreset,
   createEncounterPreset,
@@ -59,10 +64,11 @@ import {
 import { resolveArmorAwareSheet, resolveGasExposureResistances } from '@/data/armorEffects';
 import { computeInjurySkillPenalty } from '@/data/injuries';
 import { applyTightNutsRepairHealing } from '@/data/traitRules';
-import { addArmorWear, normalizeArmorCondition, wornArmor } from '@/data/armorCondition';
+import { addArmorWear, ARMOR_MAX_HITS, normalizeArmorCondition, wornArmor } from '@/data/armorCondition';
 import { applyEquipmentDamage } from '@/data/equipmentDamage';
 import {
   getInventoryItemQuantity,
+  consumeInventoryItem,
   useCustomToolForAutomaticSuccess as consumeCustomToolCharge,
   useCarriedInventoryItem,
   normalizeCharacterInventory,
@@ -79,6 +85,7 @@ import {
   BUILT_IN_BESTIARY,
   getBestiaryTemplateRaceTagIds,
   normalizeCustomTemplateArmorClass,
+  resolveBestiaryTemplates,
   shouldMigrateSpawnedNpcArmorClass,
 } from '@/data/bestiary';
 import { isBestiaryTemplateRecord } from '@/data/portableExports';
@@ -132,6 +139,8 @@ import {
 import { consolidatePoisonedEffects } from '@/data/poisonEffects';
 import { clearUnconsciousness, setUnconsciousness } from '@/data/unconsciousness';
 import { AMMO_TYPES, filterCompatibleAmmoIds, reconcileLoadedAmmoForWeaponCompatibility, resolveEquippedAmmoTypeId, sanitizeAmmoWeightProfiles, sanitizeCustomAmmoCatalog, validateCustomAmmo, type AmmoType, type AmmoWeightProfile } from '@/data/ammo';
+import { BUILT_IN_TOOLS } from '@/data/tools';
+import { ALCOHOL_CONSUMABLES, CHEMS } from '@/data/chems';
 import { sanitizeCustomAreaEffects } from '@/data/customAreaEffects';
 import {
   getInProgressPortraitImportDirectories,
@@ -519,6 +528,11 @@ interface AppState extends CampaignOptions {
   customRaces: CustomRaceDefinition[];
   campaignRaceTags: CampaignRaceTag[];
   lootTables: CampaignTable[];
+  lootTablesInitialized: boolean;
+  customCurrencies: CampaignCurrency[];
+  merchantShops: CampaignMerchantShop[];
+  pendingLoot: CampaignLootBatch[];
+  lootedEnemyIds: string[];
   encounterTables: CampaignTable[];
   campaignMaps: CampaignMap[];
   encounterPresets: EncounterPreset[];
@@ -566,6 +580,9 @@ const CAMPAIGN_COLLECTIONS = [
   'campaignStatuses',
   'customRaces',
   'campaignRaceTags',
+  'customCurrencies',
+  'merchantShops',
+  'pendingLoot',
   'initiativeEntries',
   'pendingCombatSkillActions',
 ] as const;
@@ -593,6 +610,34 @@ function isStringArray(value: unknown): value is string[] {
 function isStringRecord(value: unknown): value is Record<string, string> {
   return isRecord(value) && Object.values(value).every(item =>
     typeof item === 'string' && !!item.trim());
+}
+
+function campaignLootCatalog(state: Pick<AppState,
+  'customWeapons' | 'customArmor' | 'customAmmo' | 'customConsumables' | 'customTools' | 'customCurrencies'
+>): CampaignLootCatalog {
+  return {
+    weapons: [...BUILT_IN_WEAPONS, ...(state.customWeapons ?? [])],
+    armor: [...BUILT_IN_ARMOR, ...(state.customArmor ?? [])],
+    ammo: [...AMMO_TYPES, ...(state.customAmmo ?? [])],
+    consumables: [...CHEMS, ...ALCOHOL_CONSUMABLES, ...(state.customConsumables ?? [])],
+    tools: [...BUILT_IN_TOOLS, ...(state.customTools ?? [])],
+    currencies: [...BUILT_IN_CURRENCIES, ...(state.customCurrencies ?? [])],
+  };
+}
+
+function resolveLootDropCatalogItem(
+  catalog: CampaignLootCatalog,
+  type: CampaignLootDrop['itemType'],
+  itemId: string,
+): { id: string; name: string } | undefined {
+  const items = type === 'weapon' ? catalog.weapons
+    : type === 'armor' ? catalog.armor
+      : type === 'ammo' ? catalog.ammo
+        : type === 'consumable' ? catalog.consumables
+          : type === 'tool' ? catalog.tools
+            : type === 'currency' ? catalog.currencies
+              : [];
+  return items.find(item => item.id === itemId);
 }
 
 function hasRecordCollection(value: unknown): value is Record<string, unknown>[] {
@@ -628,6 +673,7 @@ function hasValidCharacterRecord(value: unknown): value is Character {
   ].some(field => !finiteNumber(field))) return false;
   if (character.ghoulRadiationHealingRemainder !== undefined
     && !isValidGhoulRadiationHealingRemainder(character.ghoulRadiationHealingRemainder)) return false;
+  if (character.caps !== undefined && !isValidCharacterCaps(character.caps)) return false;
   if (character.manualDerivedStats !== undefined
     && !hasValidManualDerivedStats(character.manualDerivedStats)) return false;
 
@@ -662,7 +708,7 @@ function hasValidCharacterRecord(value: unknown): value is Character {
   if (character.inventoryItems !== undefined
     && (!Array.isArray(character.inventoryItems) || character.inventoryItems.some(item => {
       if (!isRecord(item)
-        || !['armor', 'ammo', 'tool', 'consumable'].includes(String(item.category))
+        || !['armor', 'ammo', 'tool', 'consumable', 'currency'].includes(String(item.category))
         || typeof item.itemId !== 'string' || !item.itemId
         || typeof item.quantity !== 'number' || !Number.isInteger(item.quantity)
         || item.quantity < 1 || item.quantity > 1_000_000) return true;
@@ -801,6 +847,16 @@ function hasValidCampaignImport(value: unknown): value is AppState {
       || (Array.isArray(value.radioStations)
         && !value.radioStations.some(station => isRadioStationRecord(station) && station.id === value.activeRadioStationId)))) return false;
   if (value.damageReceiptIds !== undefined && !isStringArray(value.damageReceiptIds)) return false;
+  if (value.lootTablesInitialized !== undefined && typeof value.lootTablesInitialized !== 'boolean') return false;
+  if (value.customCurrencies !== undefined
+    && JSON.stringify(normalizeCampaignCurrencies(value.customCurrencies)) !== JSON.stringify(value.customCurrencies)) return false;
+  if (value.lootedEnemyIds !== undefined && !isStringArray(value.lootedEnemyIds)) return false;
+  if (value.pendingLoot !== undefined
+    && JSON.stringify(normalizePendingLoot(value.pendingLoot)) !== JSON.stringify(value.pendingLoot)) return false;
+  if (value.merchantShops !== undefined) {
+    const candidate = { ...defaultState, ...value } as AppState;
+    if (!isValidCampaignMerchantShops(value.merchantShops, campaignLootCatalog(candidate))) return false;
+  }
   if (value.missingExplosiveBlastZoneHouseRule !== undefined
     && typeof value.missingExplosiveBlastZoneHouseRule !== 'boolean') return false;
   if (value.bulletTrackingEnabled !== undefined && typeof value.bulletTrackingEnabled !== 'boolean') return false;
@@ -1071,6 +1127,56 @@ function normalizeCombatLogEntries(value: unknown): CombatLogEntry[] {
   });
 }
 
+function normalizePendingLoot(value: unknown): CampaignLootBatch[] {
+  if (!Array.isArray(value)) return [];
+  const validItemTypes = ['weapon', 'armor', 'ammo', 'consumable', 'tool', 'currency', 'caps'];
+  return value.slice(-100).flatMap(rawBatch => {
+    if (!rawBatch || typeof rawBatch !== 'object' || Array.isArray(rawBatch)) return [];
+    const batch = rawBatch as Partial<CampaignLootBatch>;
+    if (typeof batch.id !== 'string' || !batch.id || batch.id.length > 128
+      || typeof batch.sourceName !== 'string' || batch.sourceName.length > 120
+      || typeof batch.createdAt !== 'number' || !Number.isFinite(batch.createdAt)
+      || !Array.isArray(batch.drops)) return [];
+    const drops: CampaignLootDrop[] = batch.drops.slice(0, 500).flatMap(rawDrop => {
+      if (!rawDrop || typeof rawDrop !== 'object' || Array.isArray(rawDrop)) return [];
+      const drop = rawDrop as Partial<CampaignLootDrop>;
+      if (typeof drop.id !== 'string' || !drop.id || drop.id.length > 128
+        || typeof drop.sourceCharacterId !== 'string' || !drop.sourceCharacterId
+        || typeof drop.sourceName !== 'string' || drop.sourceName.length > 120
+        || !validItemTypes.includes(drop.itemType ?? '')
+        || typeof drop.name !== 'string' || !drop.name || drop.name.length > 120
+        || !Number.isInteger(drop.quantity) || (drop.quantity ?? 0) < 1 || (drop.quantity ?? 0) > 1_000_000
+        || (drop.itemId !== undefined && (typeof drop.itemId !== 'string' || drop.itemId.length > 128))
+        || (drop.currencyId !== undefined && (typeof drop.currencyId !== 'string' || drop.currencyId.length > 128))
+        || (drop.conditionPercent !== undefined
+          && (typeof drop.conditionPercent !== 'number' || !Number.isInteger(drop.conditionPercent)
+            || drop.conditionPercent < 0 || drop.conditionPercent > 100))
+        || (drop.claimedByCharacterId !== undefined
+          && (typeof drop.claimedByCharacterId !== 'string' || drop.claimedByCharacterId.length > 128))) return [];
+      return [{
+        id: drop.id,
+        sourceCharacterId: drop.sourceCharacterId,
+        sourceName: drop.sourceName,
+        itemType: drop.itemType as CampaignLootDrop['itemType'],
+        ...(typeof drop.itemId === 'string' ? { itemId: drop.itemId } : {}),
+        ...(typeof drop.currencyId === 'string' ? { currencyId: drop.currencyId } : {}),
+        name: drop.name,
+        quantity: drop.quantity!,
+        ...(typeof drop.conditionPercent === 'number' ? { conditionPercent: drop.conditionPercent } : {}),
+        ...(typeof drop.claimedByCharacterId === 'string'
+          ? { claimedByCharacterId: drop.claimedByCharacterId }
+          : {}),
+      }];
+    });
+    return [{
+      id: batch.id,
+      sourceName: batch.sourceName,
+      createdAt: batch.createdAt,
+      drops,
+    }];
+  });
+}
+
 function normalizePersistedState(parsed: AppState): AppState {
   let normalized = normalizeCustomAmmo(normalizeArmorEffectsData(migrateConditionSemantics(parsed)));
   const ammoWeightMigration = migrateAmmoWeightProfiles(
@@ -1097,6 +1203,28 @@ function normalizePersistedState(parsed: AppState): AppState {
     areaRangeUnit: weapon.areaRangeUnit === 'm' ? 'm' as const : 'hex' as const,
   }));
   const allWeapons = [...BUILT_IN_WEAPONS, ...customWeapons];
+  const customCurrencies = normalizeCampaignCurrencies(normalized.customCurrencies);
+  const lootCatalog = {
+    weapons: allWeapons,
+    armor: [...BUILT_IN_ARMOR, ...(normalized.customArmor ?? [])],
+    ammo: allAmmo,
+    consumables: [...CHEMS, ...ALCOHOL_CONSUMABLES, ...(normalized.customConsumables ?? [])],
+    tools: [...BUILT_IN_TOOLS, ...(normalized.customTools ?? [])],
+    currencies: [...BUILT_IN_CURRENCIES, ...customCurrencies],
+  };
+  const persistedLootTables = (normalized.lootTables ?? [])
+    .map(normalizeCampaignTable)
+    .filter((table): table is CampaignTable => table !== null);
+  const defaultEnemyLootTables = createDefaultEnemyLootTables(lootCatalog);
+  const hasLootTableInitialization = normalized.lootTablesInitialized === true;
+  const lootTables = hasLootTableInitialization
+    ? persistedLootTables
+    : [
+      ...defaultEnemyLootTables.map(defaultTable =>
+        persistedLootTables.find(table => table.id === defaultTable.id) ?? defaultTable),
+      ...persistedLootTables.filter(table => !defaultEnemyLootTables.some(defaultTable => defaultTable.id === table.id)),
+    ];
+  const merchantShops = normalizeCampaignMerchantShops(normalized.merchantShops, lootCatalog);
   const customRaces = (normalized.customRaces ?? []).filter(validateCustomRace);
   const campaignRaceTags = (normalized.campaignRaceTags ?? []).filter(tag =>
     typeof tag?.id === 'string' && !!tag.id && typeof tag.label === 'string' && !!tag.label.trim());
@@ -1212,7 +1340,14 @@ function normalizePersistedState(parsed: AppState): AppState {
         repairDice: [...record.repairDice],
       })),
     })),
-    lootTables: (parsed.lootTables ?? []).map(normalizeCampaignTable).filter((table): table is CampaignTable => table !== null),
+    lootTables,
+    lootTablesInitialized: true,
+    customCurrencies,
+    merchantShops,
+    pendingLoot: normalizePendingLoot(parsed.pendingLoot),
+    lootedEnemyIds: Array.isArray(parsed.lootedEnemyIds)
+      ? [...new Set(parsed.lootedEnemyIds.filter(id => typeof id === 'string' && id.length > 0 && id.length <= 128))]
+      : [],
     encounterTables: (parsed.encounterTables ?? []).map(normalizeCampaignTable).filter((table): table is CampaignTable => table !== null),
     campaignMaps: (parsed.campaignMaps ?? []).map(normalizeCampaignMap).filter((map): map is CampaignMap => map !== null),
     encounterPresets: (normalized.encounterPresets ?? []).filter(isEncounterPreset),
@@ -1432,6 +1567,13 @@ interface AppContextValue extends AppState {
     encounterTables: CampaignTable[];
     campaignMaps: CampaignMap[];
   }) => void;
+  saveCampaignCurrencies: (currencies: CampaignCurrency[]) => void;
+  saveCampaignMerchantShops: (shops: CampaignMerchantShop[]) => void;
+  adjustCharacterCaps: (characterId: string, change: number, reason?: string) => boolean;
+  awardCapsToParty: (amount: number, reason?: string) => boolean;
+  generateDefeatedEnemyLoot: (enemyIds?: string[]) => number;
+  claimLootDrop: (characterId: string, dropId: string) => boolean;
+  purchaseMerchantStock: (characterId: string, shopId: string, stockId: string, quantity?: number) => boolean;
   saveEncounterPreset: (name: string) => EncounterPreset;
   storeEncounterPreset: (preset: EncounterPreset) => EncounterPreset;
   removeEncounterPreset: (presetId: string) => void;
@@ -1498,7 +1640,19 @@ const defaultState: AppState = markConditionSemanticsV2({
   campaignRaceTags: [],
   campaignStatuses: [],
   campaignChemTags: [],
-  lootTables: [],
+  lootTables: createDefaultEnemyLootTables({
+    weapons: BUILT_IN_WEAPONS,
+    armor: BUILT_IN_ARMOR,
+    ammo: AMMO_TYPES,
+    consumables: [...CHEMS, ...ALCOHOL_CONSUMABLES],
+    tools: BUILT_IN_TOOLS,
+    currencies: BUILT_IN_CURRENCIES,
+  }),
+  lootTablesInitialized: true,
+  customCurrencies: [],
+  merchantShops: [],
+  pendingLoot: [],
+  lootedEnemyIds: [],
   encounterTables: [],
   campaignMaps: [],
   encounterPresets: [],
@@ -4839,10 +4993,339 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
   }) => {
     setState(s => ({
       ...s,
+      lootTablesInitialized: true,
       lootTables: tools.lootTables.map(normalizeCampaignTable).filter((table): table is CampaignTable => table !== null),
       encounterTables: tools.encounterTables.map(normalizeCampaignTable).filter((table): table is CampaignTable => table !== null),
       campaignMaps: tools.campaignMaps.map(normalizeCampaignMap).filter((map): map is CampaignMap => map !== null),
     }));
+  }, []);
+  const saveCampaignCurrencies = useCallback((currencies: CampaignCurrency[]) => {
+    setState(s => {
+      const customCurrencies = normalizeCampaignCurrencies(currencies);
+      const nextState = { ...s, customCurrencies };
+      return {
+        ...nextState,
+        merchantShops: normalizeCampaignMerchantShops(s.merchantShops, campaignLootCatalog(nextState)),
+      };
+    });
+  }, []);
+  const saveCampaignMerchantShops = useCallback((shops: CampaignMerchantShop[]) => {
+    setState(s => ({
+      ...s,
+      merchantShops: normalizeCampaignMerchantShops(shops, campaignLootCatalog(s)),
+    }));
+  }, []);
+  const adjustCharacterCaps = useCallback((characterId: string, change: number, reason = 'GM adjustment') => {
+    const current = latestState.current;
+    const character = current.characters.find(item =>
+      item.id === characterId && item.type === 'pc' && !item.inStorage && !item.vehicle);
+    const updated = character
+      ? (change > 0 ? awardCharacterCaps(character, change) : changeCharacterCaps(character, change))
+      : null;
+    if (!updated) return false;
+    const detail = reason.trim().slice(0, 160);
+    setState(s => {
+      const target = s.characters.find(item =>
+        item.id === characterId && item.type === 'pc' && !item.inStorage && !item.vehicle);
+      const nextCharacter = target
+        ? (change > 0 ? awardCharacterCaps(target, change) : changeCharacterCaps(target, change))
+        : null;
+      if (!nextCharacter) return s;
+      const action = change >= 0 ? 'Awarded' : 'Deducted';
+      const entry: CombatLogEntry = {
+        id: genId(),
+        createdAt: Date.now(),
+        text: `${action} ${Math.abs(change).toLocaleString()} Caps ${change >= 0 ? 'to' : 'from'} ${target!.name}${detail ? ` · ${detail}` : ''}.`,
+        kind: 'action',
+        attackerId: characterId,
+      };
+      return {
+        ...s,
+        characters: s.characters.map(item => item.id === characterId ? nextCharacter : item),
+        combatLogEntries: [...s.combatLogEntries, entry].slice(-2_000),
+      };
+    });
+    return true;
+  }, []);
+  const awardCapsToParty = useCallback((amount: number, reason = 'Party award') => {
+    const current = latestState.current;
+    const party = current.characters.filter(character =>
+      character.type === 'pc' && !character.inStorage && !character.vehicle);
+    const shares = splitCapsEvenly(amount, party.length);
+    if (!shares || amount < 1 || party.some((character, index) => !changeCharacterCaps(character, shares[index]))) return false;
+    const detail = reason.trim().slice(0, 160);
+    setState(s => {
+      const recipients = s.characters.filter(character =>
+        character.type === 'pc' && !character.inStorage && !character.vehicle);
+      const currentShares = splitCapsEvenly(amount, recipients.length);
+      if (!currentShares || recipients.some((character, index) => !changeCharacterCaps(character, currentShares[index]))) return s;
+      let shareIndex = 0;
+      const updatedCharacters = s.characters.map(character => {
+        if (character.type !== 'pc' || character.inStorage || character.vehicle) return character;
+        const updated = changeCharacterCaps(character, currentShares[shareIndex++]);
+        return updated ?? character;
+      });
+      const distribution = recipients.map((character, index) =>
+        `${character.name} +${currentShares[index].toLocaleString()}`).join(', ');
+      const entry: CombatLogEntry = {
+        id: genId(),
+        createdAt: Date.now(),
+        text: `Awarded ${amount.toLocaleString()} Caps evenly across active party: ${distribution}${detail ? ` · ${detail}` : ''}.`,
+        kind: 'action',
+      };
+      return { ...s, characters: updatedCharacters, combatLogEntries: [...s.combatLogEntries, entry].slice(-2_000) };
+    });
+    return true;
+  }, []);
+  const generateDefeatedEnemyLoot = useCallback((enemyIds?: string[]) => {
+    const current = latestState.current;
+    const requestedIds = enemyIds ? new Set(enemyIds) : null;
+    const defeated = current.characters.filter(character =>
+      character.type === 'npc' && !character.inStorage && !character.vehicle && !character.combatDevice
+      && (character.isKnockedOut || character.currentHp <= 0)
+      && !current.lootedEnemyIds.includes(character.id)
+      && (!requestedIds || requestedIds.has(character.id)));
+    if (defeated.length === 0) return 0;
+    const catalog = campaignLootCatalog(current);
+    const batches: CampaignLootBatch[] = [];
+    const newLootedIds: string[] = [];
+    for (const enemy of defeated) {
+      const bestiaryTemplate = enemy.bestiaryTemplateId
+        ? resolveBestiaryTemplates(
+          BUILT_IN_BESTIARY,
+          current.builtInBestiaryOverrides,
+          current.removedBuiltInBestiaryTemplateIds,
+          current.customBestiaryTemplates,
+        ).find(template => template.id === enemy.bestiaryTemplateId)
+        : undefined;
+      const table = resolveEnemyLootTable(
+        bestiaryTemplate?.name ?? enemy.name,
+        current.lootTables,
+        enemy.bestiaryTemplateId,
+      );
+      if (!table) continue;
+      const drops = rollEnemyLoot(enemy, table, catalog, Math.random, genId);
+      newLootedIds.push(enemy.id);
+      if (drops.length > 0) batches.push({
+        id: genId(),
+        sourceName: enemy.name,
+        createdAt: Date.now(),
+        drops,
+      });
+    }
+    if (newLootedIds.length === 0) return 0;
+    setState(s => ({
+      ...s,
+      lootedEnemyIds: [...new Set([...s.lootedEnemyIds, ...newLootedIds])].slice(-5_000),
+      pendingLoot: [...s.pendingLoot, ...batches].slice(-100),
+      combatLogEntries: batches.length > 0
+        ? [...s.combatLogEntries, ...batches.map(batch => ({
+          id: genId(),
+          createdAt: Date.now(),
+          text: `Generated ${batch.drops.length} loot drop${batch.drops.length === 1 ? '' : 's'} from ${batch.sourceName}.`,
+          kind: 'action' as const,
+          defenderId: batch.drops[0]?.sourceCharacterId,
+        }))].slice(-2_000)
+        : s.combatLogEntries,
+    }));
+    return batches.length;
+  }, []);
+  const claimLootDrop = useCallback((characterId: string, dropId: string) => {
+    const current = latestState.current;
+    const target = current.characters.find(character =>
+      character.id === characterId && character.type === 'pc' && !character.inStorage && !character.vehicle);
+    const foundBatch = current.pendingLoot.find(batch => batch.drops.some(drop => drop.id === dropId));
+    const foundDrop = foundBatch?.drops.find(drop => drop.id === dropId);
+    if (!target || !foundBatch || !foundDrop || foundDrop.claimedByCharacterId) return false;
+    const catalog = campaignLootCatalog(current);
+    if (foundDrop.itemType === 'currency'
+      && (!foundDrop.currencyId || !catalog.currencies.some(currency => currency.id === foundDrop.currencyId))) return false;
+    if (foundDrop.itemType !== 'caps' && foundDrop.itemType !== 'currency'
+      && (!foundDrop.itemId || !resolveLootDropCatalogItem(catalog, foundDrop.itemType, foundDrop.itemId))) return false;
+    setState(s => {
+      const character = s.characters.find(item =>
+        item.id === characterId && item.type === 'pc' && !item.inStorage && !item.vehicle);
+      const batch = s.pendingLoot.find(item => item.drops.some(drop => drop.id === dropId));
+      const drop = batch?.drops.find(item => item.id === dropId);
+      if (!character || !batch || !drop || drop.claimedByCharacterId) return s;
+      let updatedCharacter = character;
+      if (drop.itemType === 'caps') {
+        const updated = changeCharacterCaps(character, drop.quantity);
+        if (!updated) return s;
+        updatedCharacter = updated;
+      } else if (drop.itemType === 'weapon' && drop.itemId) {
+        const currentCount = character.inventoryWeaponCounts?.[drop.itemId] ?? 0;
+        const nextStates = [...character.weaponAmmoStates];
+        if (currentCount === 0 && drop.conditionPercent !== undefined) {
+          const stateIndex = nextStates.findIndex(item => item.weaponId === drop.itemId);
+          const weapon = catalog.weapons.find(item => item.id === drop.itemId);
+          const conditionBoxes = Math.round(drop.conditionPercent / 10);
+          const nextState = {
+            weaponId: drop.itemId,
+            currentAmmo: 0,
+            conditionBoxes,
+            ammoTypeId: resolveEquippedAmmoTypeId(weapon, undefined, catalog.ammo),
+          };
+          if (stateIndex >= 0) nextStates[stateIndex] = { ...nextStates[stateIndex], conditionBoxes };
+          else nextStates.push(nextState);
+        }
+        updatedCharacter = {
+          ...character,
+          inventoryWeaponIds: [...new Set([...(character.inventoryWeaponIds ?? []), drop.itemId])],
+          inventoryWeaponCounts: {
+            ...(character.inventoryWeaponCounts ?? {}),
+            [drop.itemId]: currentCount + drop.quantity,
+          },
+          weaponAmmoStates: nextStates,
+        };
+      } else {
+        const category: CharacterInventoryCategory | null = drop.itemType === 'armor' ? 'armor'
+          : drop.itemType === 'ammo' ? 'ammo'
+            : drop.itemType === 'tool' ? 'tool'
+              : drop.itemType === 'consumable' ? 'consumable'
+                : drop.itemType === 'currency' ? 'currency'
+                  : null;
+        const itemId = drop.itemType === 'currency' ? drop.currencyId : drop.itemId;
+        if (!category || !itemId) return s;
+        const currentQuantity = character.inventoryItems?.find(item =>
+          item.category === category && item.itemId === itemId)?.quantity ?? 0;
+        const inventoryItems = setInventoryItemQuantity(
+          character.inventoryItems,
+          category,
+          itemId,
+          currentQuantity + drop.quantity,
+        );
+        let armorConditionStates = [...(character.armorConditionStates ?? [])];
+        if (category === 'armor' && currentQuantity === 0 && drop.conditionPercent !== undefined) {
+          const stateIndex = armorConditionStates.findIndex(item => item.armorId === itemId);
+          const hitSegments = Math.round((100 - drop.conditionPercent) / 100 * ARMOR_MAX_HITS);
+          if (stateIndex >= 0) {
+            armorConditionStates = armorConditionStates.map((item, index) => index === stateIndex
+              ? { ...item, hitSegments }
+              : item);
+          } else {
+            armorConditionStates = [...armorConditionStates, { armorId: itemId, hitSegments }];
+          }
+        }
+        updatedCharacter = {
+          ...character,
+          inventoryItems,
+          ...(armorConditionStates ? { armorConditionStates } : {}),
+        };
+      }
+      const claimedBatches = s.pendingLoot.map(item => item.id !== batch.id ? item : {
+        ...item,
+        drops: item.drops.map(dropItem => dropItem.id === dropId
+          ? { ...dropItem, claimedByCharacterId: characterId }
+          : dropItem),
+      });
+      const entry: CombatLogEntry = {
+        id: genId(),
+        createdAt: Date.now(),
+        text: `${character.name} claimed ${drop.quantity} ${drop.name} from ${drop.sourceName}.`,
+        kind: 'action',
+        attackerId: characterId,
+        defenderId: drop.sourceCharacterId,
+      };
+      return {
+        ...s,
+        characters: s.characters.map(item => item.id === characterId ? updatedCharacter : item),
+        pendingLoot: claimedBatches,
+        combatLogEntries: [...s.combatLogEntries, entry].slice(-2_000),
+      };
+    });
+    return true;
+  }, []);
+  const purchaseMerchantStock = useCallback((
+    characterId: string,
+    shopId: string,
+    stockId: string,
+    quantity = 1,
+  ) => {
+    if (!Number.isInteger(quantity) || quantity < 1 || quantity > 1_000_000) return false;
+    const current = latestState.current;
+    const buyer = current.characters.find(character =>
+      character.id === characterId && character.type === 'pc' && !character.inStorage && !character.vehicle);
+    const shop = current.merchantShops.find(item => item.id === shopId);
+    const stock = shop?.stock.find(item => item.id === stockId);
+    if (!buyer || !shop || !stock || stock.quantity < quantity) return false;
+    const catalog = campaignLootCatalog(current);
+    if (!resolveLootDropCatalogItem(catalog, stock.itemType, stock.itemId)) return false;
+    const currency = catalog.currencies.find(item => item.id === stock.currencyId);
+    const totalPrice = stock.price * quantity;
+    if (!currency || !Number.isSafeInteger(totalPrice) || totalPrice < 0) return false;
+    const costCanBePaid = stock.currencyId === 'caps'
+      ? isValidCharacterCaps(buyer.caps ?? 0) && (buyer.caps ?? 0) >= totalPrice
+      : getInventoryItemQuantity(buyer.inventoryItems, 'currency', stock.currencyId) >= totalPrice;
+    if (!costCanBePaid) return false;
+    setState(s => {
+      const character = s.characters.find(item =>
+        item.id === characterId && item.type === 'pc' && !item.inStorage && !item.vehicle);
+      const targetShop = s.merchantShops.find(item => item.id === shopId);
+      const targetStock = targetShop?.stock.find(item => item.id === stockId);
+      if (!character || !targetShop || !targetStock || targetStock.quantity < quantity) return s;
+      const price = targetStock.price * quantity;
+      if (!Number.isInteger(price)) return s;
+      let updatedCharacter: Character = character;
+      if (targetStock.currencyId === 'caps') {
+        const updated = changeCharacterCaps(character, -price);
+        if (!updated) return s;
+        updatedCharacter = updated;
+      } else if (price > 0) {
+        const remaining = consumeInventoryItem(
+          character.inventoryItems,
+          'currency',
+          targetStock.currencyId,
+          price,
+        );
+        if (!remaining) return s;
+        updatedCharacter = { ...character, inventoryItems: remaining };
+      }
+      if (targetStock.itemType === 'weapon') {
+        const existing = updatedCharacter.inventoryWeaponCounts?.[targetStock.itemId] ?? 0;
+        updatedCharacter = {
+          ...updatedCharacter,
+          inventoryWeaponIds: [...new Set([...(updatedCharacter.inventoryWeaponIds ?? []), targetStock.itemId])],
+          inventoryWeaponCounts: {
+            ...(updatedCharacter.inventoryWeaponCounts ?? {}),
+            [targetStock.itemId]: existing + quantity,
+          },
+        };
+      } else {
+        const category: CharacterInventoryCategory = targetStock.itemType === 'armor' ? 'armor'
+          : targetStock.itemType === 'ammo' ? 'ammo'
+            : targetStock.itemType === 'tool' ? 'tool'
+              : targetStock.itemType === 'consumable' ? 'consumable'
+                : 'currency';
+        const existing = getInventoryItemQuantity(updatedCharacter.inventoryItems, category, targetStock.itemId);
+        updatedCharacter = {
+          ...updatedCharacter,
+          inventoryItems: setInventoryItemQuantity(
+            updatedCharacter.inventoryItems,
+            category,
+            targetStock.itemId,
+            existing + quantity,
+          ),
+        };
+      }
+      const entry: CombatLogEntry = {
+        id: genId(),
+        createdAt: Date.now(),
+        text: `${character.name} bought ${quantity} ${resolveLootDropCatalogItem(catalog, targetStock.itemType, targetStock.itemId)?.name ?? targetStock.itemId} from ${targetShop.name} for ${price} ${currency.name}.`,
+        kind: 'action',
+        attackerId: characterId,
+      };
+      return {
+        ...s,
+        characters: s.characters.map(item => item.id === characterId ? updatedCharacter : item),
+        merchantShops: s.merchantShops.map(item => item.id !== shopId ? item : {
+          ...item,
+          stock: item.stock.map(row => row.id === stockId ? { ...row, quantity: row.quantity - quantity } : row),
+        }),
+        combatLogEntries: [...s.combatLogEntries, entry].slice(-2_000),
+      };
+    });
+    return true;
   }, []);
   const saveEncounterPreset = useCallback((name: string): EncounterPreset => {
     const current = latestState.current;
@@ -5457,7 +5940,9 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
       addCustomBestiaryTemplate, removeCustomBestiaryTemplate,
        saveBuiltInBestiaryOverride, removeBuiltInBestiaryTemplate, restoreBuiltInBestiaryDefaults,
       setBestiaryPortrait, setVehicleCatalogPortrait,
-      exportCampaign, importCampaign, saveCampaignTools, saveCustomRules, saveCustomCombatVoiceProfiles, saveCustomCombatWeaponSoundProfiles, saveCustomRaces, saveCampaignRaceTags, saveCampaignStatuses, saveCampaignChemTags,
+       exportCampaign, importCampaign, saveCampaignTools, saveCampaignCurrencies, saveCampaignMerchantShops,
+       adjustCharacterCaps, awardCapsToParty, generateDefeatedEnemyLoot, claimLootDrop, purchaseMerchantStock,
+       saveCustomRules, saveCustomCombatVoiceProfiles, saveCustomCombatWeaponSoundProfiles, saveCustomRaces, saveCampaignRaceTags, saveCampaignStatuses, saveCampaignChemTags,
       saveEncounterPreset, storeEncounterPreset, removeEncounterPreset, loadEncounterPreset,
       updateTacticalBoard, updateObstacleLibrary, createTacticalMap, renameTacticalMap, duplicateTacticalMap,
       deleteTacticalMap, selectTacticalMap, moveTacticalToken,

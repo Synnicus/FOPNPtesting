@@ -16,6 +16,8 @@ export interface CampaignTableRollResult {
   name: string;
   description: string;
   quantity: number;
+  itemType?: CampaignTable['entries'][number]['itemType'];
+  itemId?: string;
 }
 
 export interface CampaignMapExportFile {
@@ -112,11 +114,18 @@ export function normalizeCampaignTable(value: unknown): CampaignTable | null {
     description: typeof table.description === 'string' ? table.description.slice(0, 2000) : '',
     rollCountMin,
     rollCountMax,
+    ...(table.lootSettings && typeof table.lootSettings === 'object' ? {
+      lootSettings: normalizeLootSettings(table.lootSettings),
+    } : {}),
     entries: entries.flatMap((entry, index) => {
       if (!entry || typeof entry !== 'object') return [];
       const item = entry as CampaignTable['entries'][number];
       if (typeof item.id !== 'string' || typeof item.name !== 'string') return [];
-      const quantityMin = normalizePositiveInteger(item.quantityMin, 1);
+      const itemType = ['weapon', 'armor', 'ammo', 'consumable', 'tool', 'currency', 'caps'].includes(item.itemType ?? '')
+        ? item.itemType
+        : undefined;
+      const quantityLimit = itemType === 'caps' ? 1_000_000 : MAX_TABLE_QUANTITY;
+      const quantityMin = normalizePositiveInteger(item.quantityMin, 1, quantityLimit);
       return [{
         id: item.id.slice(0, 128) || `entry-${index}`,
         name: item.name.slice(0, 120),
@@ -125,15 +134,47 @@ export function normalizeCampaignTable(value: unknown): CampaignTable | null {
           ? Math.min(1_000_000, Math.max(1, Math.floor(item.weight)))
           : 1,
         quantityMin,
-        quantityMax: Math.max(quantityMin, normalizePositiveInteger(item.quantityMax, quantityMin)),
+        quantityMax: Math.max(quantityMin, normalizePositiveInteger(item.quantityMax, quantityMin, quantityLimit)),
+        ...(itemType ? { itemType } : {}),
+        ...(typeof item.itemId === 'string' && item.itemId.length <= 128 ? { itemId: item.itemId } : {}),
       }];
     }),
   };
 }
 
-function normalizePositiveInteger(value: unknown, fallback: number): number {
+function normalizePositiveInteger(value: unknown, fallback: number, maximum = MAX_TABLE_QUANTITY): number {
   return typeof value === 'number' && Number.isFinite(value)
-    ? Math.min(MAX_TABLE_QUANTITY, Math.max(1, Math.floor(value)))
+    ? Math.min(maximum, Math.max(1, Math.floor(value)))
+    : fallback;
+}
+
+function normalizeLootSettings(value: NonNullable<CampaignTable['lootSettings']>): NonNullable<CampaignTable['lootSettings']> {
+  const minCondition = normalizePositiveInteger(value.conditionMinPercent, 25, 100);
+  const maxCondition = Math.max(minCondition, normalizePositiveInteger(value.conditionMaxPercent, 85, 100));
+  const capsMin = normalizeNonNegativeInteger(value.capsMin, 0, 1_000_000);
+  const capsMax = Math.max(capsMin, normalizeNonNegativeInteger(value.capsMax, capsMin, 1_000_000));
+  const ammoMin = normalizePositiveInteger(value.matchingAmmoQuantityMin, 1, MAX_TABLE_QUANTITY);
+  const ammoMax = Math.max(ammoMin, normalizePositiveInteger(value.matchingAmmoQuantityMax, 6, MAX_TABLE_QUANTITY));
+  return {
+    includeWornGear: value.includeWornGear === true,
+    conditionMinPercent: minCondition,
+    conditionMaxPercent: maxCondition,
+    includeMatchingAmmo: value.includeMatchingAmmo === true,
+    matchingAmmoQuantityMin: ammoMin,
+    matchingAmmoQuantityMax: ammoMax,
+    capsMin,
+    capsMax,
+    ...(Array.isArray(value.linkedBestiaryTemplateIds)
+      ? { linkedBestiaryTemplateIds: [...new Set(value.linkedBestiaryTemplateIds
+        .filter(id => typeof id === 'string' && id.length > 0 && id.length <= 128)
+        .slice(0, 500))] }
+      : {}),
+  };
+}
+
+function normalizeNonNegativeInteger(value: unknown, fallback: number, maximum: number): number {
+  return typeof value === 'number' && Number.isFinite(value)
+    ? Math.min(maximum, Math.max(0, Math.floor(value)))
     : fallback;
 }
 
@@ -177,6 +218,8 @@ export function rollLootTable(
       name: selected.name,
       description: selected.description,
       quantity: rollInclusive(selected.quantityMin ?? 1, selected.quantityMax ?? 1, random),
+      ...(selected.itemType ? { itemType: selected.itemType } : {}),
+      ...(selected.itemId ? { itemId: selected.itemId } : {}),
     });
   }
   return results;
