@@ -1,15 +1,23 @@
 import * as THREE from 'three';
-import { extractCollisionBounds, type Fo3CollisionBounds } from '../../data/fo3/collision.ts';
-import { hasFo3Asset, readFo3Asset } from '../../data/fo3/library.ts';
+import { extractCollisionBoundsFromNif, type Fo3CollisionBounds } from '../../data/fo3/collision.ts';
+import { hasFo3Asset, readFo3AssetSource } from '../../data/fo3/library.ts';
 import { buildNifModel } from '../../data/fo3/model.ts';
+import { parseCachedFo3Nif } from '../../data/fo3/cachedNif.ts';
 
 const boundsCache = new Map<string, Fo3CollisionBounds | null>();
 
 export async function fo3CollisionBounds(path: string): Promise<Fo3CollisionBounds | null> {
-  if (boundsCache.has(path)) return boundsCache.get(path) ?? null;
+  if (!hasFo3Asset(path)) return null;
   let bounds: Fo3CollisionBounds | null = null;
-  try { bounds = hasFo3Asset(path) ? extractCollisionBounds(await readFo3Asset(path)) : null; } catch { bounds = null; }
-  boundsCache.set(path, bounds);
+  let key = path.toLowerCase();
+  try {
+    const source = await readFo3AssetSource(path);
+    key = `${source.archiveSignature}:${source.internalPath}`;
+    if (boundsCache.has(key)) return boundsCache.get(key) ?? null;
+    const { file } = await parseCachedFo3Nif(source.bytes, source);
+    bounds = extractCollisionBoundsFromNif(file);
+  } catch { bounds = null; }
+  boundsCache.set(key, bounds);
   return bounds;
 }
 
@@ -23,7 +31,8 @@ export interface Fo3ObjectBuild { root: THREE.Group; collision: THREE.LineSegmen
  */
 export async function buildFo3Object(path: string, worldPerMeter: number): Promise<Fo3ObjectBuild | null> {
   if (!hasFo3Asset(path)) return null;
-  const built = await buildNifModel(await readFo3Asset(path), {});
+  const source = await readFo3AssetSource(path);
+  const built = await buildNifModel(source.bytes, { assetSource: source });
   const root = new THREE.Group();
   root.add(built.root);
   root.scale.setScalar(worldPerMeter);

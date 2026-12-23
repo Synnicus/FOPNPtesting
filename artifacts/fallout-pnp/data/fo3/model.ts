@@ -1,10 +1,13 @@
 import * as THREE from 'three';
 import { DDSLoader } from 'three/examples/jsm/loaders/DDSLoader.js';
 import {
-  blockData, parseNif, shapeDiffuseTexture,
-  type Mat3, type NifFile, type NifSkinPartition, type NifTransform,
+  blockData, shapeDiffuseTexture,
+  type Mat3, type NifSkinPartition, type NifTransform,
 } from './nif.ts';
-import { readFo3Asset } from './library.ts';
+import { readFo3AssetSource, type Fo3ResolvedAsset } from './library.ts';
+import { getCachedFo3Asset, putCachedFo3Asset } from '../../components/tactical/fo3AssetCache.ts';
+import type { Fo3NifAssetDiagnostic } from './diagnostics.ts';
+import { parseCachedFo3Nif } from './cachedNif.ts';
 
 /** Gamebryo units are roughly 1.4 cm; the normal model root converts Z-up to Y-up and metres. */
 export const FO3_UNIT_SCALE = 0.01428;
@@ -116,28 +119,66 @@ function applyTransform(object: THREE.Object3D, transform: NifTransform) {
 
 const textureCache = new Map<string, Promise<THREE.Texture | null>>();
 
+export function clearFo3ModelTextureCache(): void {
+  textureCache.clear();
+}
+
+interface CachedDdsPayload {
+  width: number;
+  height: number;
+  format: number;
+  mipmapCount: number;
+  mipmaps: { data: Uint8Array; width: number; height: number }[];
+}
+
 export function loadFo3Texture(path: string): Promise<THREE.Texture | null> {
-  const key = path.toLowerCase();
-  let pending = textureCache.get(key);
-  if (!pending) {
-    const full = /^textures[\\/]/i.test(path) ? path : `textures\\${path}`;
-    pending = readFo3Asset(full).then(bytes => {
-      const copy = bytes.slice().buffer;
-      const dds = new DDSLoader().parse(copy, true);
-      const texture = new THREE.CompressedTexture(
-        dds.mipmaps as unknown as THREE.CompressedTextureMipmap[], dds.width, dds.height,
-        dds.format as THREE.CompressedPixelFormat,
-      );
-      texture.minFilter = dds.mipmapCount === 1 ? THREE.LinearFilter : THREE.LinearMipmapLinearFilter;
-      texture.wrapS = texture.wrapT = THREE.RepeatWrapping;
-      texture.colorSpace = THREE.SRGBColorSpace;
-      texture.flipY = false;
-      texture.needsUpdate = true;
-      return texture;
-    }).catch(() => null);
-    textureCache.set(key, pending);
+  const full = /^textures[\\/]/i.test(path) ? path : `textures\\${path}`;
+  return readFo3AssetSource(full).then(source => {
+    const key = `${source.archiveSignature}:${source.internalPath.toLowerCase()}`;
+    let pending = textureCache.get(key);
+    if (!pending) {
+      pending = loadCachedDds(source).catch(() => null);
+      textureCache.set(key, pending);
+    }
+    return pending;
+  }).catch(() => null);
+}
+
+async function loadCachedDds(source: Fo3ResolvedAsset): Promise<THREE.Texture | null> {
+  const cachePath = `${source.archiveName}:${source.internalPath}`;
+  let payload = await getCachedFo3Asset<CachedDdsPayload>('dds-texture', source.archiveSignature, cachePath);
+  if (!payload) {
+    const parsed = new DDSLoader().parse(source.bytes.slice().buffer, true);
+    if (!(parsed.width > 0) || !(parsed.height > 0) || !parsed.mipmaps.length || typeof parsed.format !== 'number') return null;
+    payload = {
+      width: parsed.width,
+      height: parsed.height,
+      format: parsed.format,
+      mipmapCount: parsed.mipmapCount,
+      mipmaps: parsed.mipmaps.map((mipmap: { data: ArrayLike<number>; width: number; height: number }) => ({
+        data: new Uint8Array(mipmap.data),
+        width: mipmap.width,
+        height: mipmap.height,
+      })),
+    };
+    await putCachedFo3Asset('dds-texture', source.archiveSignature, cachePath, payload);
   }
-  return pending;
+  const texture = new THREE.CompressedTexture(
+    payload.mipmaps.map(mipmap => ({
+      data: mipmap.data,
+      width: mipmap.width,
+      height: mipmap.height,
+    })) as unknown as THREE.CompressedTextureMipmap[],
+    payload.width,
+    payload.height,
+    payload.format as THREE.CompressedPixelFormat,
+  );
+  texture.minFilter = payload.mipmapCount === 1 ? THREE.LinearFilter : THREE.LinearMipmapLinearFilter;
+  texture.wrapS = texture.wrapT = THREE.RepeatWrapping;
+  texture.colorSpace = THREE.SRGBColorSpace;
+  texture.flipY = false;
+  texture.needsUpdate = true;
+  return texture;
 }
 
 export interface Fo3BuiltModel {
@@ -148,6 +189,7 @@ export interface Fo3BuiltModel {
   skinned: THREE.SkinnedMesh[];
   /** Local bounding-box height in metres by default. */
   height: number;
+  diagnostic: Fo3NifAssetDiagnostic;
   /** Recalculate bind matrices after the assembled figure receives its final root transform. */
   rebindSkins(): void;
   dispose(): void;
@@ -160,10 +202,11 @@ export interface BuildOptions {
   tint?: THREE.ColorRepresentation;
   /** Keep Gamebryo Z-up coordinates raw when a character-level root applies the conversion once. */
   coordinateSpace?: 'y-up' | 'gamebryo';
+  assetSource?: Fo3ResolvedAsset;
 }
 
 export async function buildNifModel(bytes: Uint8Array, options: BuildOptions = {}): Promise<Fo3BuiltModel> {
-  const file: NifFile = parseNif(bytes);
+  const { file, cacheHit } = await parseCachedFo3Nif(bytes, options.assetSource);
   const nodes = options.sharedNodes ?? new Map<string, THREE.Object3D>();
   const objects = new Map<number, THREE.Object3D>();
   const skinned: THREE.SkinnedMesh[] = [];
@@ -176,6 +219,7 @@ export async function buildNifModel(bytes: Uint8Array, options: BuildOptions = {
     failed?: boolean;
   }[] = [];
   const texturePromises: Promise<void>[] = [];
+  const missingDdsTextures = new Set<string>();
   const root = new THREE.Group();
   const content = new THREE.Group();
   const nifToThree = coordinateTransform();
@@ -226,7 +270,10 @@ export async function buildNifModel(bytes: Uint8Array, options: BuildOptions = {
       if (texturePath) {
         const resolved = options.textureOverrides?.[texturePath.toLowerCase()] ?? texturePath;
         texturePromises.push(loadFo3Texture(resolved).then(texture => {
-          if (!texture) return;
+          if (!texture) {
+            missingDdsTextures.add(resolved);
+            return;
+          }
           material.map = texture;
           material.color.set(options.tint ?? 0xffffff);
           material.needsUpdate = true;
@@ -324,8 +371,31 @@ export async function buildNifModel(bytes: Uint8Array, options: BuildOptions = {
   root.updateMatrixWorld(true);
   const box = new THREE.Box3().setFromObject(root);
   const height = Number.isFinite(box.max.y - box.min.y) ? box.max.y - box.min.y : 0;
+  const geometryBlocks = file.blocks.filter(block => block.data?.kind === 'geometry');
+  const blockCounts = new Map<string, number>();
+  for (const block of file.blocks) blockCounts.set(block.type, (blockCounts.get(block.type) ?? 0) + 1);
+  const headerVersion = [
+    (file.version >>> 24) & 0xff,
+    (file.version >>> 16) & 0xff,
+    (file.version >>> 8) & 0xff,
+    file.version & 0xff,
+  ].join('.');
+  const diagnostic: Fo3NifAssetDiagnostic = {
+    requestedPath: options.assetSource?.internalPath ?? '',
+    resolvedPath: options.assetSource ? `${options.assetSource.archiveName}:${options.assetSource.internalPath}` : null,
+    archiveName: options.assetSource?.archiveName ?? null,
+    headerVersion: `${headerVersion} (0x${file.version.toString(16).padStart(8, '0')})`,
+    blockTypes: [...blockCounts].map(([type, count]) => ({ type, count })).sort((a, b) => a.type.localeCompare(b.type)),
+    verticesBeforePartition: geometryBlocks.reduce((sum, block) => sum + (block.data?.kind === 'geometry' ? block.data.vertices.length / 3 : 0), 0),
+    verticesAfterPartition: geometryBlocks.reduce((sum, block) => sum + (block.data?.kind === 'geometry' ? block.data.vertices.length / 3 : 0), 0),
+    trianglesBeforePartition: geometryBlocks.reduce((sum, block) => sum + (block.data?.kind === 'geometry' ? block.data.triangleCountBeforePartition : 0), 0),
+    trianglesAfterPartition: geometryBlocks.reduce((sum, block) => sum + (block.data?.kind === 'geometry' ? block.data.indices.length / 3 : 0), 0),
+    partitionFallbackTriangles: geometryBlocks.reduce((sum, block) => sum + (block.data?.kind === 'geometry' ? block.data.partitionFallbackTriangles : 0), 0),
+    cacheHit,
+    missingDdsTextures: [...missingDdsTextures].sort(),
+  };
   return {
-    root, nodes, skinned, height, rebindSkins,
+    root, nodes, skinned, height, diagnostic, rebindSkins,
     dispose() {
       root.traverse(object => {
         const mesh = object as THREE.Mesh;

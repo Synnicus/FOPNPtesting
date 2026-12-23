@@ -15,6 +15,7 @@ import { Platform } from 'react-native';
 import { router } from 'expo-router';
 import { useApp } from '@/context/AppContext';
 import { useVaultRadioStatus } from '@/context/VaultRadioContext';
+import { computeBoardFogState } from '@/data/fogOfWar';
 import { isVaultRadioBroadcastState, type VaultRadioBroadcastState } from '@/data/vaultRadio';
 import {
   buildAssignedCharacterSheet,
@@ -2591,12 +2592,23 @@ export function MultiplayerProvider({ children }: { children: React.ReactNode })
       const sync = boardSyncRef.current;
       if (!sync) return;
       const map = app.tacticalMaps.find(item => item.id === app.activeTacticalMapId);
+      const visibleTokenIds = map?.board.fogOfWarEnabled === true
+        ? computeBoardFogState(map.board, app.characters).visibleTokenIds
+        : null;
       const observation: SyncObservation = {
-        characters: app.characters.map(character => ({
+        characters: app.characters
+          .filter(character => !visibleTokenIds || visibleTokenIds.has(character.id))
+          .map(character => ({
           id: character.id, type: character.type, hp: character.currentHp, maxHp: character.maxHp, position: character.position,
         })),
-        tokens: (map?.board.tokens ?? []).map(token => ({ characterId: token.characterId, q: token.q, r: token.r })),
-        log: app.combatLogEntries.slice(-80).map(entry => ({
+        tokens: (map?.board.tokens ?? [])
+          .filter(token => !visibleTokenIds || visibleTokenIds.has(token.characterId))
+          .map(token => ({ characterId: token.characterId, q: token.q, r: token.r })),
+        log: app.combatLogEntries.slice(-80)
+          .filter(entry => !visibleTokenIds
+            || ((!entry.attackerId || visibleTokenIds.has(entry.attackerId))
+              && (!entry.defenderId || visibleTokenIds.has(entry.defenderId))))
+          .map(entry => ({
           id: entry.id, kind: entry.kind, attackerId: entry.attackerId, defenderId: entry.defenderId,
         })),
       };

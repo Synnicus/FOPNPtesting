@@ -30,6 +30,7 @@ import {
   type ObstacleLibrary, type TacticalBoard,
 } from '@/data/tacticalBoard';
 import { createMovementAnimation, sampleMovementAnimation, type MovementAnimation } from './movementAnimation';
+import { allTacticalBoardCells, computeBoardFogState, fogCellKey, fogCellState, type FogBrushMode } from '@/data/fogOfWar';
 
 export const CELL = 32;
 const HEX_R = CELL / Math.sqrt(3);
@@ -64,6 +65,9 @@ interface Props {
   pathColor?: string;
   freeMovementEnabled?: boolean;
   freeMovementActive?: boolean;
+  fogPlayerView?: boolean;
+  fogBrushMode?: FogBrushMode | null;
+  onFogBrushCell?: (cell: BoardCell, mode: FogBrushMode) => void;
   sightlineCells?: BoardCell[] | null;
   sightlineColor?: string;
   impact?: BoardCell | null;
@@ -202,7 +206,11 @@ const BoardCanvas = forwardRef<BoardCanvasHandle, Props>(function BoardCanvas(pr
     if (focusTransitionRaf.current !== null) cancelAnimationFrame(focusTransitionRaf.current);
     focusTransitionRaf.current = null;
   };
-  const g = useRef({ sx: 0, sy: 0, start: view, moved: false, freeMoveStarted: false, hit: null as BoardHit | null, pinch: null as null | { d: number; z: number } }).current;
+  const g = useRef({
+    sx: 0, sy: 0, start: view, moved: false, freeMoveStarted: false,
+    hit: null as BoardHit | null, pinch: null as null | { d: number; z: number },
+    fogBrushActive: false, lastFogCellKey: null as string | null,
+  }).current;
 
   useEffect(() => {
     const subscription = AppState.addEventListener('change', state => {
@@ -363,6 +371,16 @@ const BoardCanvas = forwardRef<BoardCanvasHandle, Props>(function BoardCanvas(pr
     });
     return o ? { kind: 'obstacle', id: o.id } : null;
   };
+  const paintFogAt = (px: number, py: number) => {
+    const current = propsRef.current;
+    const mode = current.fogBrushMode;
+    if (!mode || current.board.fogOfWarEnabled !== true) return false;
+    const cell = toCell(px, py);
+    const key = fogCellKey(cell);
+    if (key !== g.lastFogCellKey) current.onFogBrushCell?.(cell, mode);
+    g.lastFogCellKey = key;
+    return true;
+  };
 
   const responder = useRef(PanResponder.create({
     onStartShouldSetPanResponder: () => true,
@@ -371,9 +389,15 @@ const BoardCanvas = forwardRef<BoardCanvasHandle, Props>(function BoardCanvas(pr
     onPanResponderGrant: e => {
       cancelFocusTransition();
       g.sx = e.nativeEvent.locationX; g.sy = e.nativeEvent.locationY; g.start = viewRef.current; g.moved = false; g.freeMoveStarted = false; g.pinch = null;
-      g.hit = hitAt(toCell(g.sx, g.sy), g.sx, g.sy);
+      g.fogBrushActive = paintFogAt(g.sx, g.sy);
+      g.lastFogCellKey = g.fogBrushActive ? fogCellKey(toCell(g.sx, g.sy)) : null;
+      g.hit = g.fogBrushActive ? null : hitAt(toCell(g.sx, g.sy), g.sx, g.sy);
     },
     onPanResponderMove: (e, gs) => {
+      if (g.fogBrushActive) {
+        paintFogAt(g.sx + gs.dx, g.sy + gs.dy);
+        return;
+      }
       const touches = e.nativeEvent.touches;
       if (touches && touches.length >= 2) {
         if (!propsRef.current.cameraControlsEnabled) { g.moved = true; return; }
@@ -406,6 +430,12 @@ const BoardCanvas = forwardRef<BoardCanvasHandle, Props>(function BoardCanvas(pr
     },
     onPanResponderRelease: (_e, gs) => {
       const p = propsRef.current;
+      if (g.fogBrushActive) {
+        paintFogAt(g.sx + gs.dx, g.sy + gs.dy);
+        g.moved = false; g.freeMoveStarted = false; g.pinch = null; g.fogBrushActive = false; g.lastFogCellKey = null;
+        setDrag(null);
+        return;
+      }
       if (!g.moved) {
         const view = viewRef.current;
         if (p.freeMovementActive) {
@@ -430,9 +460,9 @@ const BoardCanvas = forwardRef<BoardCanvasHandle, Props>(function BoardCanvas(pr
           p.onDrop(g.hit.id, toCell(g.sx + gs.dx, g.sy + gs.dy));
         }
       }
-      g.moved = false; g.freeMoveStarted = false; g.pinch = null; setDrag(null);
+      g.moved = false; g.freeMoveStarted = false; g.pinch = null; g.fogBrushActive = false; g.lastFogCellKey = null; setDrag(null);
     },
-    onPanResponderTerminate: () => { g.moved = false; g.freeMoveStarted = false; g.pinch = null; setDrag(null); },
+    onPanResponderTerminate: () => { g.moved = false; g.freeMoveStarted = false; g.pinch = null; g.fogBrushActive = false; g.lastFogCellKey = null; setDrag(null); },
   })).current;
 
   // Smooth token moves: eased interpolation of a display offset; skipped under reduced motion.
@@ -607,6 +637,12 @@ const BoardCanvas = forwardRef<BoardCanvasHandle, Props>(function BoardCanvas(pr
       ? <Polygon key={key} points={hexPoints(p.x, p.y)} fill={fill} fillOpacity={opacity} stroke={stroke} strokeWidth={1} />
       : <Rect key={key} x={p.x - CELL / 2} y={p.y - CELL / 2} width={CELL} height={CELL} fill={fill} fillOpacity={opacity} stroke={stroke} strokeWidth={1} />;
   };
+  const fogState = useMemo(() => computeBoardFogState(board, props.characters), [board, props.characters]);
+  const fogOverlayCells = useMemo(() => board.fogOfWarEnabled === true
+    ? allTacticalBoardCells(board)
+      .map(cell => ({ cell, state: fogCellState(fogState, cell) }))
+      .filter(item => item.state !== 'visible')
+    : [], [board, fogState]);
 
   const charOf = (id: string) => props.characters.find(ch => ch.id === id);
   const bg = board.backgroundDataUri ?? DEFAULT_TERRAIN;
@@ -1055,14 +1091,38 @@ const BoardCanvas = forwardRef<BoardCanvasHandle, Props>(function BoardCanvas(pr
     },
   } : {};
   const webHover = Platform.OS === 'web' ? {
-    onPointerMove: (e: { nativeEvent: { locationX?: number; locationY?: number; offsetX?: number; offsetY?: number } }) => {
-      if (!propsRef.current.onHover) return;
+    onPointerDown: (e: { nativeEvent: { locationX?: number; locationY?: number; offsetX?: number; offsetY?: number }; preventDefault?: () => void }) => {
+      if (!propsRef.current.fogBrushMode || propsRef.current.board.fogOfWarEnabled !== true) return;
       const px = e.nativeEvent.locationX ?? e.nativeEvent.offsetX;
       const py = e.nativeEvent.locationY ?? e.nativeEvent.offsetY;
       if (px === undefined || py === undefined) return;
+      g.fogBrushActive = true;
+      g.lastFogCellKey = null;
+      paintFogAt(px, py);
+      e.preventDefault?.();
+    },
+    onPointerMove: (e: { nativeEvent: { locationX?: number; locationY?: number; offsetX?: number; offsetY?: number }; preventDefault?: () => void }) => {
+      const px = e.nativeEvent.locationX ?? e.nativeEvent.offsetX;
+      const py = e.nativeEvent.locationY ?? e.nativeEvent.offsetY;
+      if (px === undefined || py === undefined) return;
+      if (g.fogBrushActive) {
+        paintFogAt(px, py);
+        e.preventDefault?.();
+        return;
+      }
+      if (!propsRef.current.onHover) return;
       const cell = toCell(px, py);
       const position = propsRef.current.freeMovementActive ? toFreePosition(px, py) : cell;
       propsRef.current.onHover(cell, hitAt(cell, px, py), position);
+    },
+    onPointerUp: (e: { nativeEvent: { locationX?: number; locationY?: number; offsetX?: number; offsetY?: number }; preventDefault?: () => void }) => {
+      if (!g.fogBrushActive) return;
+      const px = e.nativeEvent.locationX ?? e.nativeEvent.offsetX;
+      const py = e.nativeEvent.locationY ?? e.nativeEvent.offsetY;
+      if (px !== undefined && py !== undefined) paintFogAt(px, py);
+      g.fogBrushActive = false;
+      g.lastFogCellKey = null;
+      e.preventDefault?.();
     },
   } : {};
 
@@ -1362,6 +1422,15 @@ const BoardCanvas = forwardRef<BoardCanvasHandle, Props>(function BoardCanvas(pr
               </G>
             );
           })() : null}
+          {fogOverlayCells.map(({ cell, state }) => shape(
+            cell,
+            c.background,
+            c.background,
+            `fog-${cell.q}-${cell.r}`,
+            props.fogPlayerView
+              ? state === 'unexplored' ? 1 : 0.74
+              : 0.34,
+          ))}
           {visibleTokens(board, props.characters).map(renderToken)}
           {(props.shotAnimations ?? []).map(shot => {
             const sample = sampleShotAnimation(shot, frameNow);

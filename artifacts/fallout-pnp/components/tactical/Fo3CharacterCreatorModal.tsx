@@ -9,6 +9,11 @@ import { getFo3Library, subscribeFo3Library } from '@/data/fo3/library';
 import { fo3RaceRecordForKey, searchRecords, type Fo3Record, type Fo3RecordType } from '@/data/fo3/esm';
 import { FO3_RACE_KEYS, listIdleAnimations, raceKeyForPreset, resolveFo3Subject } from '@/data/fo3/mapping';
 import { getCharacterRaceTagIds } from '@/data/races';
+import {
+  formatFo3NifDiagnostic,
+  getFo3CharacterNifDiagnostic,
+  subscribeFo3NifDiagnostics,
+} from '@/data/fo3/diagnostics';
 import { useColors } from '@/hooks/useColors';
 import Board3DCanvas from './Board3DCanvas';
 import { setFo3PreviewSpin } from './fo3Standee';
@@ -154,6 +159,12 @@ export default function Fo3CharacterCreatorModal({ board, character, token, onCl
   const landscape = width > height * 1.1;
   const library = useSyncExternalStore(subscribeFo3Library, getFo3Library, getFo3Library);
   const [draft, setDraft] = useState<Fo3Appearance>(character.fo3Appearance ?? {});
+  const [diagnosticCopyMessage, setDiagnosticCopyMessage] = useState('');
+  const nifDiagnostic = useSyncExternalStore(
+    subscribeFo3NifDiagnostics,
+    () => getFo3CharacterNifDiagnostic(character.id),
+    () => undefined,
+  );
   const center = useRef({ q: 10, r: 10 });
 
   useEffect(() => {
@@ -215,6 +226,19 @@ export default function Fo3CharacterCreatorModal({ board, character, token, onCl
     removeBases: board.removeBases, tokens: [previewToken], obstacles: [],
   }), [board.grid, board.metersPerCell, board.removeBases, previewToken]);
   const noObstacles = useMemo(() => ({ items: [] } as never), []);
+  const copyNifDiagnostic = async () => {
+    if (!nifDiagnostic) return;
+    try {
+      if (typeof navigator === 'undefined' || !navigator.clipboard?.writeText) {
+        setDiagnosticCopyMessage('Clipboard access is unavailable in this browser.');
+        return;
+      }
+      await navigator.clipboard.writeText(formatFo3NifDiagnostic(nifDiagnostic));
+      setDiagnosticCopyMessage('NIF diagnostic copied.');
+    } catch {
+      setDiagnosticCopyMessage('Could not copy the NIF diagnostic. Check clipboard permissions.');
+    }
+  };
 
   const hasFiles = library.status === 'ready';
   const hasCatalog = hasFiles || !!remoteSearch;
@@ -345,6 +369,34 @@ export default function Fo3CharacterCreatorModal({ board, character, token, onCl
                     onPick={path => update({ idle: path || undefined })}
                   />
                 )}
+              </Section>
+              <Section title="NIF LOAD DIAGNOSTICS">
+                <Text style={{ color: colors.mutedForeground, fontSize: 9, lineHeight: 13 }}>
+                  {nifDiagnostic
+                    ? `${nifDiagnostic.assets.length} resolved or attempted NIF assets · captured ${new Date(nifDiagnostic.generatedAt).toLocaleString()}`
+                    : 'No NIF load report for this character yet. Open this creator after local assets load to capture a report.'}
+                </Text>
+                {nifDiagnostic ? (
+                  <ScrollView nestedScrollEnabled style={{ maxHeight: 220, borderWidth: 1, borderColor: colors.border, borderRadius: 7, backgroundColor: colors.background }}>
+                    <Text selectable style={{ color: colors.text, fontSize: 9, lineHeight: 13, padding: 8, fontFamily: 'monospace' }}>
+                      {formatFo3NifDiagnostic(nifDiagnostic)}
+                    </Text>
+                  </ScrollView>
+                ) : null}
+                <TouchableOpacity
+                  testID="fo3-copy-nif-diagnostic"
+                  accessibilityRole="button"
+                  accessibilityState={{ disabled: !nifDiagnostic }}
+                  disabled={!nifDiagnostic}
+                  onPress={() => { void copyNifDiagnostic(); }}
+                  style={{
+                    alignSelf: 'flex-start', paddingHorizontal: 10, paddingVertical: 8, borderRadius: 7,
+                    borderWidth: 1, borderColor: colors.primary, backgroundColor: colors.card, opacity: nifDiagnostic ? 1 : 0.5,
+                  }}
+                >
+                  <Text style={{ color: colors.primary, fontSize: 10, fontWeight: '800' }}>COPY NIF DIAGNOSTIC</Text>
+                </TouchableOpacity>
+                {diagnosticCopyMessage ? <Text style={{ color: colors.mutedForeground, fontSize: 9 }}>{diagnosticCopyMessage}</Text> : null}
               </Section>
               <Row>
                 <Btn label="Save" testID="fo3-creator-save" onPress={() => { onSave(Object.keys(draft).length ? draft : undefined); onClose(); }} />

@@ -3,6 +3,7 @@ import {
   type ObstacleLibraryItem, type TacticalBoard,
 } from './tacticalBoard.ts';
 import { isTacticalNorthDirection, isTacticalTimeOfDay } from './combatLighting.ts';
+import { computeBoardFogState } from './fogOfWar.ts';
 import { DEFAULT_SKILLS, type Character, type CharacterBoardAppearance } from '../context/types.ts';
 import type { SessionPublicCharacter } from './multiplayer.ts';
 import {
@@ -295,7 +296,14 @@ export function buildSyncBoardView(source: {
   library: readonly ObstacleLibraryItem[];
   characters: readonly SyncCharacterSource[];
 }): BuiltBoardView {
-  const onBoard = new Set(source.characters.filter(character => !character.inStorage).map(character => character.id));
+  const fog = source.map.board.fogOfWarEnabled === true
+    ? computeBoardFogState(source.map.board, source.characters as readonly Character[])
+    : null;
+  const visibleTokens = source.map.board.tokens.filter(token =>
+    source.characters.some(character => character.id === token.characterId && !character.inStorage)
+      && (!fog || fog.visibleTokenIds.has(token.characterId)),
+  );
+  const onBoard = new Set(visibleTokens.map(token => token.characterId));
   const characterById = new Map(source.characters.map(character => [character.id, character]));
   const usedLibrary = new Set(source.map.board.obstacles.map(obstacle => obstacle.libraryItemId).filter((id): id is string => !!id));
   const assets = new Map<string, string>();
@@ -318,8 +326,7 @@ export function buildSyncBoardView(source: {
     mapName: source.map.name,
     board: {
       ...source.map.board,
-      tokens: source.map.board.tokens
-        .filter(token => onBoard.has(token.characterId))
+      tokens: visibleTokens
         .map(token => {
           const character = characterById.get(token.characterId);
           const applied = character ? applyCharacterBoardAppearance(token, character as Character) : token;
@@ -407,6 +414,12 @@ function validItems(value: unknown, max: number, key: string): boolean {
 
 function validBoardShape(board: unknown): board is SyncBoard {
   if (!isRecord(board)) return false;
+  const validFogCells = (cells: unknown) => cells === undefined || (
+    Array.isArray(cells)
+    && cells.length <= (board.columns as number) * (board.rows as number)
+    && cells.every(cell => isRecord(cell) && Number.isInteger(cell.q) && Number.isInteger(cell.r)
+      && Math.abs(cell.q as number) <= 500 && Math.abs(cell.r as number) <= 500)
+  );
   return (board.grid === 'hex' || board.grid === 'square')
     && typeof board.columns === 'number' && Number.isInteger(board.columns) && board.columns >= 1 && board.columns <= 500
     && typeof board.rows === 'number' && Number.isInteger(board.rows) && board.rows >= 1 && board.rows <= 500
@@ -415,6 +428,13 @@ function validBoardShape(board: unknown): board is SyncBoard {
     && (board.weatherLightingEnabled === undefined || typeof board.weatherLightingEnabled === 'boolean')
     && (board.timeOfDay === undefined || isTacticalTimeOfDay(board.timeOfDay))
     && (board.northDirection === undefined || isTacticalNorthDirection(board.northDirection))
+    && (board.fogOfWarEnabled === undefined || typeof board.fogOfWarEnabled === 'boolean')
+    && (board.baseVisionRange === undefined
+      || (typeof board.baseVisionRange === 'number' && Number.isFinite(board.baseVisionRange)
+        && board.baseVisionRange >= 1 && board.baseVisionRange <= 200))
+    && validFogCells(board.exploredCells)
+    && validFogCells(board.fogRevealedCells)
+    && validFogCells(board.fogHiddenCells)
     && validItems(board.tokens, MAX_TOKENS, 'characterId')
     && validItems(board.obstacles, MAX_OBSTACLES, 'id');
 }

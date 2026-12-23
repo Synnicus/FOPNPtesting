@@ -71,6 +71,7 @@ import {
 import {
   applyValidatedDelta, buildSyncBoardView, diffBoardView, isSyncBoardView,
 } from './multiplayerSync.ts';
+import { computeBoardFogState, fogCellKey, perceptionVisionBonus } from './fogOfWar.ts';
 import { advanceAppTourStep, APP_TOUR_TOPICS } from './appTour.ts';
 
 const stats = (n: number) => ({
@@ -509,6 +510,11 @@ test('encounter preset JSON round-trips terrain textures, buildings, vehicles, N
   board.backgroundScale = 1.4;
   board.backgroundTextureColumns = 12;
   board.backgroundTextureRows = 10;
+  board.fogOfWarEnabled = true;
+  board.baseVisionRange = 11;
+  board.exploredCells = [{ q: 1, r: 2 }];
+  board.fogRevealedCells = [{ q: 3, r: 4 }];
+  board.fogHiddenCells = [{ q: 5, r: 6 }];
   const house = {
     id: 'portable-house',
     name: 'Portable House',
@@ -624,6 +630,11 @@ test('encounter preset JSON round-trips terrain textures, buildings, vehicles, N
   assert.equal(roundTripped.map.board.backgroundTextureColumns, 12);
   assert.equal(roundTripped.map.board.backgroundTextureRows, 10);
   assert.equal(roundTripped.map.board.grid, 'square');
+  assert.equal(roundTripped.map.board.fogOfWarEnabled, true);
+  assert.equal(roundTripped.map.board.baseVisionRange, 11);
+  assert.deepEqual(roundTripped.map.board.exploredCells, [{ q: 1, r: 2 }]);
+  assert.deepEqual(roundTripped.map.board.fogRevealedCells, [{ q: 3, r: 4 }]);
+  assert.deepEqual(roundTripped.map.board.fogHiddenCells, [{ q: 5, r: 6 }]);
   assert.equal(roundTripped.map.board.obstacles[0].collisionEnabled, true);
   assert.equal(roundTripped.obstacleLibrary.items[0].building?.walls.north.textureDataUri, texture);
   assert.equal(roundTripped.obstacleLibrary.items[0].modelDataUri, house.modelDataUri);
@@ -1148,6 +1159,82 @@ test('new TacticalBoard atmosphere defaults survive JSON and multiplayer board s
   const applied = delta ? applyValidatedDelta(view, delta) : null;
   assert.equal(applied?.board.timeOfDay, 'sunset');
   assert.equal(applied?.board.northDirection, 90);
+});
+
+test('fog vision uses Perception bonuses and blocks sight at solid movement walls', () => {
+  const pc = {
+    ...createDefaultPlayerCharacter('fog-pc'),
+    special: { ...createDefaultPlayerCharacter('fog-pc').special, perception: 5 },
+  };
+  const enemy = { ...createDefaultPlayerCharacter('fog-enemy'), type: 'npc' as const };
+  const wall: BoardObstacle = {
+    id: 'fog-wall', name: 'Solid wall', q: 3, r: 2, width: 1, length: 1, facing: 0,
+    blocksMovement: true, blocksSight: false,
+  };
+  const board = {
+    ...createTacticalBoard(),
+    grid: 'square' as const,
+    columns: 10,
+    rows: 10,
+    fogOfWarEnabled: true,
+    baseVisionRange: 5,
+    tokens: [makeBoardToken(pc.id, { q: 1, r: 2 }), makeBoardToken(enemy.id, { q: 5, r: 2 })],
+    obstacles: [wall],
+  };
+  const blocked = computeBoardFogState(board, [pc, enemy]);
+  assert.equal(blocked.visibleCellKeys.has(fogCellKey({ q: 5, r: 2 })), false,
+    'a solid movement blocker also blocks fog vision');
+  assert.equal(blocked.visibleTokenIds.has(enemy.id), false);
+  const climbableLowCover = computeBoardFogState({
+    ...board,
+    obstacles: [{ ...wall, climbable: true, height: 0.8 }],
+  }, [pc, enemy]);
+  assert.equal(climbableLowCover.visibleTokenIds.has(enemy.id), true,
+    'climbable-only low cover does not block vision');
+
+  const openBoard = { ...board, obstacles: [], baseVisionRange: 2 };
+  const lowPerception = computeBoardFogState(openBoard, [pc, enemy]);
+  const highPerceptionPc = {
+    ...pc,
+    special: { ...pc.special, perception: 9 },
+  };
+  const highPerception = computeBoardFogState(openBoard, [highPerceptionPc, enemy]);
+  assert.equal(perceptionVisionBonus(9), 2);
+  assert.equal(lowPerception.visibleTokenIds.has(enemy.id), false);
+  assert.equal(highPerception.visibleTokenIds.has(enemy.id), true,
+    'PER 9 adds two cells beyond the base vision range');
+});
+
+test('fog-hidden enemy tokens are removed before multiplayer full views and deltas', () => {
+  const pc = createDefaultPlayerCharacter('fog-sync-pc');
+  const enemy = { ...createDefaultPlayerCharacter('fog-sync-enemy'), type: 'npc' as const };
+  const baseBoard = {
+    ...createTacticalBoard(),
+    grid: 'square' as const,
+    columns: 10,
+    rows: 10,
+    baseVisionRange: 5,
+    tokens: [makeBoardToken(pc.id, { q: 1, r: 2 }), makeBoardToken(enemy.id, { q: 5, r: 2 })],
+    obstacles: [{
+      id: 'fog-sync-wall', name: 'Solid wall', q: 3, r: 2,
+      width: 1, length: 1, facing: 0, blocksMovement: true,
+    }],
+  };
+  const map = { id: 'fog-sync-map', name: 'Fog Test', board: baseBoard };
+  const fullView = buildSyncBoardView({ map, library: [], characters: [pc, enemy] }).view;
+  const hiddenView = buildSyncBoardView({
+    map: { ...map, board: { ...baseBoard, fogOfWarEnabled: true } },
+    library: [],
+    characters: [pc, enemy],
+  }).view;
+  assert.equal(isSyncBoardView(hiddenView), true);
+  assert.deepEqual(fullView.board.tokens.map(token => token.characterId), [pc.id, enemy.id]);
+  assert.deepEqual(hiddenView.board.tokens.map(token => token.characterId), [pc.id]);
+  assert.deepEqual(hiddenView.characters.map(character => character.id), [pc.id]);
+  const delta = diffBoardView(fullView, hiddenView, 1);
+  const applied = delta ? applyValidatedDelta(fullView, delta) : null;
+  assert.deepEqual(applied?.board.tokens.map(token => token.characterId), [pc.id],
+    'the host-filtered view remains filtered when delivered as a board delta');
 });
 
 test('tutorial targets, routes, actions, and step progression stay connected', () => {

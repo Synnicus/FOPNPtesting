@@ -1,10 +1,11 @@
 import { bufferSource, normalizeAssetPath, openBsa, type BsaArchive, type ByteSource } from './bsa.ts';
 import { buildRecordIndex, parseEsm, type Fo3Plugin, type Fo3RecordIndex } from './esm.ts';
+import { getCachedFo3Asset, putCachedFo3Asset } from '../../components/tactical/fo3AssetCache.ts';
 
 /**
- * Bring-your-own game files. Nothing from the games is bundled, uploaded or stored by the
- * app; archives are read from the folder the GM selects, and only the folder handle is kept
- * (in the browser's IndexedDB) so the GM can re-grant access on the next visit.
+ * Bring-your-own game files. Original game archives are never bundled, uploaded, or copied
+ * into app storage. The browser keeps the selected folder handle and parsed derivatives of
+ * NIF, DDS, and plugin data in IndexedDB so the GM can re-grant access on the next visit.
  */
 
 export type Fo3LibraryStatus = 'empty' | 'loading' | 'ready' | 'error';
@@ -24,7 +25,8 @@ interface DirHandle {
 
 const EMPTY: Fo3LibrarySnapshot = { status: 'empty', message: '', archives: [], plugins: [], index: null };
 let snapshot: Fo3LibrarySnapshot = EMPTY;
-let archives: BsaArchive[] = [];
+interface LoadedArchive { archive: BsaArchive; signature: string }
+let archives: LoadedArchive[] = [];
 const listeners = new Set<() => void>();
 
 function publish(next: Fo3LibrarySnapshot) {
@@ -46,6 +48,28 @@ export function fileSource(file: Blob): ByteSource {
   };
 }
 
+/** Sampled content fingerprint without reading a large archive into memory. */
+export async function fo3FileSignature(name: string, file: Blob): Promise<string> {
+  const fileMetadata = file as Blob & { lastModified?: number };
+  const sampleSize = Math.min(4096, file.size);
+  const maxStart = Math.max(0, file.size - sampleSize);
+  const sampleStarts = Array.from(new Set(
+    [0, 0.25, 0.5, 0.75, 1].map(fraction => Math.floor(maxStart * fraction)),
+  ));
+  const samples = await Promise.all(sampleStarts.map(async start =>
+    new Uint8Array(await file.slice(start, start + sampleSize).arrayBuffer()),
+  ));
+  let hash = 0x811c9dc5;
+  const update = (value: number) => { hash = Math.imul(hash ^ value, 0x01000193) >>> 0; };
+  const metadata = `${name.toLowerCase()}|${file.size}|${fileMetadata.lastModified ?? 0}|`;
+  for (let i = 0; i < metadata.length; i++) update(metadata.charCodeAt(i));
+  for (const sample of samples) {
+    for (const byte of sample) update(byte);
+    update(0xff);
+  }
+  return `fo3-file-v1-${hash.toString(16).padStart(8, '0')}-${file.size.toString(16)}`;
+}
+
 /** Load order: base game masters first, then DLC; later archives override earlier ones. */
 const ARCHIVE_ORDER = [/^fallout - /i, /^fallout3?\b/i, /^(?:meshes|textures|misc|sound|voices|animations)/i];
 
@@ -65,20 +89,37 @@ export async function loadFo3Files(files: { name: string; file: Blob }[]): Promi
     const espNames = sortGameFiles([...byName.keys()].filter(name => /\.(esm|esp)$/i.test(name)))
       .sort((a, b) => Number(/\.esp$/i.test(a)) - Number(/\.esp$/i.test(b)));
     if (bsaNames.length === 0) throw new Error('No .bsa archives were found. Choose the game\'s Data folder.');
-    const opened: BsaArchive[] = [];
-    for (const name of bsaNames) opened.push(await openBsa(name, fileSource(byName.get(name)!)));
+    const opened: LoadedArchive[] = [];
+    for (const name of bsaNames) {
+      const file = byName.get(name)!;
+      const signature = await fo3FileSignature(name, file);
+      opened.push({ archive: await openBsa(name, fileSource(file)), signature });
+    }
+    const pluginSignatures = await Promise.all(espNames.map(name => fo3FileSignature(name, byName.get(name)!)));
+    const catalogSignature = pluginSignatures.join('|') || 'no-plugins';
+    const catalogPath = `catalog-index:${espNames.map(name => name.toLowerCase()).join('|')}`;
+    let index = await getCachedFo3Asset<Fo3RecordIndex>('esm-index', catalogSignature, catalogPath);
+    const catalogCacheHit = !!index;
+    const pluginWarnings: string[] = [];
     const plugins: Fo3Plugin[] = [];
-    for (const name of espNames) {
-      const bytes = new Uint8Array(await byName.get(name)!.arrayBuffer());
-      try { plugins.push(parseEsm(name, bytes)); } catch { /* skip unreadable plugin */ }
+    if (!index) {
+      for (const name of espNames) {
+        const bytes = new Uint8Array(await byName.get(name)!.arrayBuffer());
+        try { plugins.push(parseEsm(name, bytes)); }
+        catch (error) { pluginWarnings.push(`${name}: ${error instanceof Error ? error.message : 'could not parse plugin'}`); }
+      }
+      index = buildRecordIndex(plugins);
+      if (pluginSignatures.length) await putCachedFo3Asset('esm-index', catalogSignature, catalogPath, index);
     }
     archives = opened;
     publish({
       status: 'ready',
-      message: `Loaded ${opened.length} archives and ${plugins.length} plugins.`,
+      message: `Loaded ${opened.length} archives and ${espNames.length} plugins${catalogCacheHit ? ' (catalog cache hit)' : ''}.${
+        pluginWarnings.length ? ` Skipped unreadable plugins: ${pluginWarnings.join('; ')}` : ''
+      }`,
       archives: bsaNames,
-      plugins: plugins.map(plugin => plugin.name),
-      index: buildRecordIndex(plugins),
+      plugins: espNames,
+      index,
     });
   } catch (error) {
     archives = [];
@@ -156,22 +197,41 @@ export async function restoreFo3DataFolder(): Promise<boolean> {
 
 export function hasFo3Asset(path: string): boolean {
   const key = normalizeAssetPath(path);
-  return archives.some(archive => archive.files.has(key));
+  return archives.some(({ archive }) => archive.files.has(key));
+}
+
+export interface Fo3ResolvedAsset {
+  bytes: Uint8Array;
+  archiveName: string;
+  archiveSignature: string;
+  internalPath: string;
+}
+
+export async function readFo3AssetSource(path: string): Promise<Fo3ResolvedAsset> {
+  const key = normalizeAssetPath(path);
+  for (let i = archives.length - 1; i >= 0; i--) {
+    const { archive, signature } = archives[i];
+    if (archive.files.has(key)) {
+      return {
+        bytes: await archive.read(key),
+        archiveName: archive.name,
+        archiveSignature: signature,
+        internalPath: key,
+      };
+    }
+  }
+  throw new Error(`${path} was not found in the loaded game archives.`);
 }
 
 export async function readFo3Asset(path: string): Promise<Uint8Array> {
-  const key = normalizeAssetPath(path);
-  for (let i = archives.length - 1; i >= 0; i--) {
-    if (archives[i].files.has(key)) return archives[i].read(key);
-  }
-  throw new Error(`${path} was not found in the loaded game archives.`);
+  return (await readFo3AssetSource(path)).bytes;
 }
 
 /** All archived paths under a folder prefix whose file name matches (used to find animations). */
 export function listFo3Assets(prefix: string, pattern?: RegExp): string[] {
   const start = normalizeAssetPath(prefix);
   const found = new Set<string>();
-  for (const archive of archives) {
+  for (const { archive } of archives) {
     for (const path of archive.files.keys()) {
       if (path.startsWith(start) && (!pattern || pattern.test(path))) found.add(path);
     }

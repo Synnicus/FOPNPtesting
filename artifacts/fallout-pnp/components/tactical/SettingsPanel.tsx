@@ -14,6 +14,7 @@ import {
   MIN_TACTICAL_GRID_LINE_WIDTH, type TacticalBoard,
 } from '@/data/tacticalBoard';
 import { DEFAULT_PILOT_TERRAIN_ID } from '@/data/vehicles';
+import type { FogBrushMode } from '@/data/fogOfWar';
 import { Btn, Label, Note, NumInput, Row, Section, Stepper } from './ui';
 import { tr } from './i18n';
 import { boardImageAssetTotal, pickBoardImage } from './boardAssets';
@@ -21,6 +22,9 @@ import PilotTerrainPicker from './PilotTerrainPicker';
 
 export default function SettingsPanel(props: {
   board: TacticalBoard; update: (fn: (b: TacticalBoard) => TacticalBoard) => void;
+  isGM?: boolean; fogBrushMode?: FogBrushMode | null;
+  onFogBrushModeChange?: (mode: FogBrushMode | null) => void;
+  onResetFog?: () => void; onRevealAllFog?: () => void;
 }) {
   const c = useColors();
   const { board } = props;
@@ -50,6 +54,7 @@ export default function SettingsPanel(props: {
   const northDirection = board.northDirection ?? DEFAULT_TACTICAL_NORTH_DIRECTION;
   const skyboxEnabled = board.skyboxEnabled !== false;
   const weatherLightingEnabled = board.weatherLightingEnabled !== false;
+  const fogEnabled = board.fogOfWarEnabled === true;
   const scenePenalty = tacticalLightingPenalty(lightingCondition, moonPhase);
   return (
     <View style={{ gap: 8 }}>
@@ -120,6 +125,50 @@ export default function SettingsPanel(props: {
           })}
         </View>
       </Section>
+      {props.isGM !== false && <Section title="FOG OF WAR">
+        <Btn
+          icon="eye"
+          label={fogEnabled ? 'FOG OF WAR: ON' : 'FOG OF WAR: OFF'}
+          active={fogEnabled}
+          testID="combat-fog-of-war-toggle"
+          onPress={() => {
+            props.update(b => ({ ...b, fogOfWarEnabled: !fogEnabled }));
+            if (!fogEnabled) props.onFogBrushModeChange?.(null);
+          }}
+        />
+        {fogEnabled && <>
+          <NumInput
+            label="BASE VISION (CELLS)"
+            value={board.baseVisionRange ?? 8}
+            onChange={value => Number.isInteger(value) && value >= 1 && value <= 200 && set({ baseVisionRange: value })}
+          />
+          <Note>Player characters gain 1 vision cell for every 2 Perception points above 5. Solid walls and closed doors block sight; climbable-only cover does not.</Note>
+          <Label>GM REVEAL / HIDE BRUSH</Label>
+          <Row>
+            <Btn
+              compact
+              icon="eye"
+              label="REVEAL"
+              active={props.fogBrushMode === 'reveal'}
+              testID="combat-fog-brush-reveal"
+              onPress={() => props.onFogBrushModeChange?.(props.fogBrushMode === 'reveal' ? null : 'reveal')}
+            />
+            <Btn
+              compact
+              icon="eye-off"
+              label="HIDE"
+              active={props.fogBrushMode === 'hide'}
+              testID="combat-fog-brush-hide"
+              onPress={() => props.onFogBrushModeChange?.(props.fogBrushMode === 'hide' ? null : 'hide')}
+            />
+          </Row>
+          <Row>
+            <Btn compact label="RESET FOG" testID="combat-fog-reset" onPress={() => props.onResetFog?.()} />
+            <Btn compact label="REVEAL ALL" testID="combat-fog-reveal-all" onPress={() => props.onRevealAllFog?.()} />
+          </Row>
+          {props.fogBrushMode && <Note>Tap or drag across board cells to {props.fogBrushMode} them. Select the active brush again to stop.</Note>}
+        </>}
+      </Section>}
       <Section title="GRID">
         <Row>
           <Btn label="HEX" active={board.grid === 'hex'} onPress={() => set({ grid: 'hex' })} />

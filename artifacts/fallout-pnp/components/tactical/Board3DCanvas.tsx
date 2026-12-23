@@ -18,7 +18,7 @@ import {
 } from './fo3Standee';
 import { shouldUseFo3CharacterModel } from '../../data/fo3/appearance';
 import { buildNifModel } from '../../data/fo3/model';
-import { hasFo3Asset, readFo3Asset } from '../../data/fo3/library';
+import { hasFo3Asset, readFo3AssetSource } from '../../data/fo3/library';
 import { isBoardModel } from '@/data/tacticalBoard';
 import { buildingMaterialUri } from '@/data/buildingMaterials';
 import { isCameraOnStandeeFront, standeeArtworkFrontHeading } from './cameraMath';
@@ -74,6 +74,7 @@ import {
   type BoardBurstCone, type BoardCell, type BoardObstacle, type BoardToken, type BuildingDefinition,
   type BuildingWallSide, type ObstacleLibrary, type TacticalBoard,
 } from '@/data/tacticalBoard';
+import { allTacticalBoardCells, computeBoardFogState, fogCellKey, fogCellState, type FogBrushMode } from '@/data/fogOfWar';
 import { useColors } from '@/hooks/useColors';
 import {
   applyBuiltInTerrainToSkirt,
@@ -133,6 +134,9 @@ interface Props {
   pathColor?: string;
   freeMovementEnabled?: boolean;
   freeMovementActive?: boolean;
+  fogPlayerView?: boolean;
+  fogBrushMode?: FogBrushMode | null;
+  onFogBrushCell?: (cell: BoardCell, mode: FogBrushMode) => void;
   sightlineCells?: BoardCell[] | null;
   /** Overrides the attacker/defender the sightline is drawn between (another player's aim). */
   sightAttackerId?: string | null;
@@ -1176,6 +1180,55 @@ function addCells(
   mesh.position.y = 0.035;
   parent.add(mesh);
   return mesh;
+}
+
+function addFilledCells(
+  parent: THREE.Group,
+  cells: readonly BoardCell[],
+  grid: TacticalBoard['grid'],
+  color: string,
+  opacity: number,
+): THREE.Mesh | null {
+  if (!cells.length) return null;
+  const positions: number[] = [];
+  for (const cell of cells) {
+    const center = cellPoint(cell, grid, CELL);
+    const corners = cellVertices(cell, grid);
+    for (let index = 0; index < corners.length; index++) {
+      positions.push(center.x, 0, center.y, corners[index].x, 0, corners[index].z,
+        corners[(index + 1) % corners.length].x, 0, corners[(index + 1) % corners.length].z);
+    }
+  }
+  const geometry = new THREE.BufferGeometry();
+  geometry.setAttribute('position', new THREE.Float32BufferAttribute(positions, 3));
+  geometry.computeVertexNormals();
+  const mesh = new THREE.Mesh(geometry, new THREE.MeshBasicMaterial({
+    color, transparent: opacity < 1, opacity, side: THREE.DoubleSide, depthWrite: false,
+  }));
+  mesh.position.y = 0.048;
+  mesh.renderOrder = 2;
+  parent.add(mesh);
+  return mesh;
+}
+
+function addFogOverlay(
+  parent: THREE.Group,
+  board: TacticalBoard,
+  characters: readonly Character[],
+  color: string,
+  playerView: boolean,
+): void {
+  if (board.fogOfWarEnabled !== true) return;
+  const state = computeBoardFogState(board, characters);
+  const unexplored: BoardCell[] = [];
+  const explored: BoardCell[] = [];
+  for (const cell of allTacticalBoardCells(board)) {
+    const kind = fogCellState(state, cell);
+    if (kind === 'unexplored') unexplored.push(cell);
+    else if (kind === 'explored') explored.push(cell);
+  }
+  addFilledCells(parent, unexplored, board.grid, color, playerView ? 1 : 0.34);
+  addFilledCells(parent, explored, board.grid, color, playerView ? 0.74 : 0.34);
 }
 
 function syncSelectionVisuals(runtime: Runtime, props: Props, color: ReturnType<typeof useColors>) {
@@ -3099,6 +3152,7 @@ function appendScene(runtime: Runtime, props: Props, color: ReturnType<typeof us
     else if (obstacle.providesCover) addCells(runtime.content, cells, board.grid, color.text, 0.16);
     else if (obstacle.difficultTerrain) addCells(runtime.content, cells, board.grid, color.secondary, 0.2);
   }
+  addFogOverlay(runtime.content, board, characters, color.background, props.fogPlayerView === true);
   if (!props.cinematicCameraActive && props.sightlineCells && props.sightlineCells.length > 1) {
     const sightSource = board.tokens.find(token => token.characterId === (props.sightAttackerId ?? props.attackerId));
     const sightTarget = board.tokens.find(token => token.characterId === (props.sightDefenderId ?? props.defenderId));
@@ -3913,7 +3967,8 @@ function appendScene(runtime: Runtime, props: Props, color: ReturnType<typeof us
         let built: Awaited<ReturnType<typeof buildNifModel>> | undefined;
         try {
           if (!hasFo3Asset(recipe.meshPath)) throw new Error(`Local mesh is unavailable: ${recipe.meshPath}`);
-          built = await buildNifModel(await readFo3Asset(recipe.meshPath));
+          const source = await readFo3AssetSource(recipe.meshPath);
+          built = await buildNifModel(source.bytes, { assetSource: source });
           built.root.userData.fo3ModelDispose = built.dispose;
           if (!runtime.running || runtime.generation !== generation) {
             built.dispose();
@@ -4229,6 +4284,7 @@ const Board3DCanvas = forwardRef<BoardCanvasHandle, Props>(function Board3DCanva
     sx: 0, sy: 0, start: { theta: 0.65, phi: 0.78, distance: 18, x: 5, z: 5 } as CameraPose,
     moved: false, freeMoveStarted: false, startDistance: 0, startMid: null as null | { x: number; y: number }, pinchActive: false, touchCount: 0,
     hit: null as BoardHit | null,
+    fogBrushActive: false, lastFogCellKey: null as string | null,
   });
   const middleMouseRef = useRef<{
     pointerId: number;
@@ -4676,8 +4732,7 @@ const Board3DCanvas = forwardRef<BoardCanvasHandle, Props>(function Board3DCanva
     const runtime = runtimeRef.current;
     if (runtime?.running) buildRef.current(runtime);
   }, [props.board, characterSceneKey, reduceMotion, speakerKey,
-    props.selectedObstacleId,
-    props.editingObstacleFootprint, props.showCollisionMeshes, isFo3RenderingActive(),
+    props.selectedObstacleId, props.editingObstacleFootprint, props.fogPlayerView, props.showCollisionMeshes, isFo3RenderingActive(),
     colors.background, colors.card, colors.text, colors.primary, colors.destructive, colors.border, colors.muted,
     colors.targetInRange, colors.targetLongRange, colors.targetUnavailable]);
 
@@ -4847,6 +4902,18 @@ const Board3DCanvas = forwardRef<BoardCanvasHandle, Props>(function Board3DCanva
     return () => window.removeEventListener('resize', handleWindowResize);
   }, []);
 
+  const paintFogAt = (runtime: Runtime, x: number, y: number) => {
+    const current = propsRef.current;
+    const mode = current.fogBrushMode;
+    if (!mode || current.board.fogOfWarEnabled !== true) return false;
+    const cell = pickAt(runtime, x, y, current.board, current.selectedId).cell;
+    const key = fogCellKey(cell);
+    const state = gestureRef.current;
+    if (key !== state.lastFogCellKey) current.onFogBrushCell?.(cell, mode);
+    state.lastFogCellKey = key;
+    return true;
+  };
+
   const responder = useRef(PanResponder.create({
     onStartShouldSetPanResponder: event => (event.nativeEvent as { button?: number }).button !== 1,
     onMoveShouldSetPanResponder: (_event, gesture) => Math.abs(gesture.dx) + Math.abs(gesture.dy) > 2,
@@ -4863,7 +4930,11 @@ const Board3DCanvas = forwardRef<BoardCanvasHandle, Props>(function Board3DCanva
       state.pinchActive = touches.length >= 2;
       state.touchCount = touches.length;
       const runtime = runtimeRef.current;
-      state.hit = runtime ? pickAt(runtime, state.sx, state.sy, propsRef.current.board, propsRef.current.selectedId).hit : null;
+      state.fogBrushActive = !!(runtime && paintFogAt(runtime, state.sx, state.sy));
+      if (state.fogBrushActive) state.lastFogCellKey = fogCellKey(pickAt(runtime!, state.sx, state.sy, propsRef.current.board, propsRef.current.selectedId).cell);
+      else state.lastFogCellKey = null;
+      state.hit = runtime && !state.fogBrushActive
+        ? pickAt(runtime, state.sx, state.sy, propsRef.current.board, propsRef.current.selectedId).hit : null;
       state.startDistance = touches.length >= 2 ? Math.hypot(touches[0].pageX - touches[1].pageX, touches[0].pageY - touches[1].pageY) : 0;
       state.startMid = touches.length >= 2 ? {
         x: (touches[0].pageX + touches[1].pageX) / 2,
@@ -4873,6 +4944,10 @@ const Board3DCanvas = forwardRef<BoardCanvasHandle, Props>(function Board3DCanva
     onPanResponderMove: (event, gesture) => {
       const state = gestureRef.current, runtime = runtimeRef.current;
       if (!runtime) return;
+      if (state.fogBrushActive) {
+        paintFogAt(runtime, state.sx + gesture.dx, state.sy + gesture.dy);
+        return;
+      }
       const touches = event.nativeEvent.touches ?? [];
       const start = state.start;
       if (touches.length >= 2) {
@@ -4917,6 +4992,13 @@ const Board3DCanvas = forwardRef<BoardCanvasHandle, Props>(function Board3DCanva
     },
     onPanResponderRelease: (event, gesture) => {
       const state = gestureRef.current, runtime = runtimeRef.current;
+      if (runtime && state.fogBrushActive) {
+        paintFogAt(runtime, state.sx + gesture.dx, state.sy + gesture.dy);
+        state.moved = false; state.freeMoveStarted = false; state.startDistance = 0; state.startMid = null;
+        state.pinchActive = false; state.touchCount = 0; state.hit = null;
+        state.fogBrushActive = false; state.lastFogCellKey = null;
+        return;
+      }
       if (!cinematicSequenceRef.current) propsRef.current.onCameraPoseChange?.({ ...poseRef.current });
       if (runtime && !state.moved) {
         const { cell, hit, point, position } = pickAt(runtime, state.sx || event.nativeEvent.locationX || gesture.x0,
@@ -4931,6 +5013,7 @@ const Board3DCanvas = forwardRef<BoardCanvasHandle, Props>(function Board3DCanva
         else propsRef.current.onDrop(state.hit.id, cell);
       }
       state.moved = false; state.freeMoveStarted = false; state.startDistance = 0; state.startMid = null; state.pinchActive = false; state.touchCount = 0; state.hit = null;
+      state.fogBrushActive = false; state.lastFogCellKey = null;
     },
     onPanResponderTerminate: () => {
       const state = gestureRef.current;
@@ -4942,6 +5025,8 @@ const Board3DCanvas = forwardRef<BoardCanvasHandle, Props>(function Board3DCanva
       state.pinchActive = false;
       state.touchCount = 0;
       state.hit = null;
+      state.fogBrushActive = false;
+      state.lastFogCellKey = null;
     },
   })).current;
   const webHover = Platform.OS === 'web' ? {
@@ -4965,6 +5050,13 @@ const Board3DCanvas = forwardRef<BoardCanvasHandle, Props>(function Board3DCanva
     },
     onPointerMove: (event: any) => {
       const pointer = event.nativeEvent;
+      const fogGesture = gestureRef.current;
+      if (fogGesture.fogBrushActive) {
+        event.preventDefault?.();
+        const runtime = runtimeRef.current;
+        if (runtime) paintFogAt(runtime, pointer.locationX ?? pointer.offsetX, pointer.locationY ?? pointer.offsetY);
+        return;
+      }
       const middleDrag = middleMouseRef.current;
       if (middleDrag && pointer.pointerId === middleDrag.pointerId) {
         event.preventDefault?.();
@@ -4991,6 +5083,15 @@ const Board3DCanvas = forwardRef<BoardCanvasHandle, Props>(function Board3DCanva
     },
     onPointerUp: (event: any) => {
       const pointer = event.nativeEvent;
+      const state = gestureRef.current;
+      if (state.fogBrushActive) {
+        const runtime = runtimeRef.current;
+        if (runtime) paintFogAt(runtime, pointer.locationX ?? pointer.offsetX, pointer.locationY ?? pointer.offsetY);
+        event.preventDefault?.();
+        state.fogBrushActive = false;
+        state.lastFogCellKey = null;
+        return;
+      }
       if (middleMouseRef.current?.pointerId !== pointer.pointerId) return;
       event.preventDefault?.();
       middleMouseRef.current = null;
@@ -4998,6 +5099,12 @@ const Board3DCanvas = forwardRef<BoardCanvasHandle, Props>(function Board3DCanva
     },
     onPointerCancel: (event: any) => {
       const pointer = event.nativeEvent;
+      const state = gestureRef.current;
+      if (state.fogBrushActive) {
+        state.fogBrushActive = false;
+        state.lastFogCellKey = null;
+        return;
+      }
       if (middleMouseRef.current?.pointerId !== pointer.pointerId) return;
       middleMouseRef.current = null;
       if (!cinematicSequenceRef.current) propsRef.current.onCameraPoseChange?.({ ...poseRef.current });

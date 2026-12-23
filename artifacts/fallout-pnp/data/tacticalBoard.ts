@@ -432,6 +432,15 @@ export interface TacticalBoard {
   metersPerCell: number;
   columns: number;
   rows: number;
+  /** Player line-of-sight shroud; omitted legacy saves remain fully revealed. */
+  fogOfWarEnabled?: boolean;
+  /** Base vision range in grid cells before a character's Perception bonus. */
+  baseVisionRange?: number;
+  /** Explored cells are retained so unseen terrain can render as a dim memory. */
+  exploredCells?: BoardCell[];
+  /** GM-painted visibility overrides, retained with the encounter. */
+  fogRevealedCells?: BoardCell[];
+  fogHiddenCells?: BoardCell[];
   backgroundDataUri?: string;
   /** Map bounds the terrain image originally covered, retained as the map expands. */
   backgroundTextureColumns?: number;
@@ -572,6 +581,7 @@ export const MIN_TACTICAL_GRID_LINE_WIDTH = 0.25;
 export const MAX_TACTICAL_GRID_LINE_WIDTH = 3;
 export const createTacticalBoard = (): TacticalBoard => ({
   version: 1, grid: 'hex', movementMode: 'grid-snap', metersPerCell: 1, columns: 80, rows: 60,
+  fogOfWarEnabled: false, baseVisionRange: 8, exploredCells: [], fogRevealedCells: [], fogHiddenCells: [],
   gridLineWidth: DEFAULT_TACTICAL_GRID_LINE_WIDTH,
   backgroundScale: 1, tokens: [], obstacles: [], movementTerrain: 1,
   pilotTerrainId: DEFAULT_PILOT_TERRAIN_ID,
@@ -674,6 +684,11 @@ export function isTacticalBoard(value: unknown): value is TacticalBoard {
     || (b.movementMode !== undefined && !['grid-snap', 'free'].includes(b.movementMode))
     || !finite(b.metersPerCell, 0.25, 100) || !finite(b.columns, 10, 200) || !finite(b.rows, 10, 200)
     || !Number.isInteger(b.columns) || !Number.isInteger(b.rows)
+    || (b.fogOfWarEnabled !== undefined && typeof b.fogOfWarEnabled !== 'boolean')
+    || (b.baseVisionRange !== undefined && !finite(b.baseVisionRange, 1, 200))
+    || (b.exploredCells !== undefined && (!Array.isArray(b.exploredCells) || b.exploredCells.length > b.columns * b.rows || !b.exploredCells.every(cellValid)))
+    || (b.fogRevealedCells !== undefined && (!Array.isArray(b.fogRevealedCells) || b.fogRevealedCells.length > b.columns * b.rows || !b.fogRevealedCells.every(cellValid)))
+    || (b.fogHiddenCells !== undefined && (!Array.isArray(b.fogHiddenCells) || b.fogHiddenCells.length > b.columns * b.rows || !b.fogHiddenCells.every(cellValid)))
     || (b.removeBases !== undefined && typeof b.removeBases !== 'boolean')
     || (b.animateStandeeGifs !== undefined && typeof b.animateStandeeGifs !== 'boolean')
     || (b.cinematicCameraEnabled !== undefined && typeof b.cinematicCameraEnabled !== 'boolean')
@@ -1497,14 +1512,28 @@ export function sightlineCells(from: BoardCell, to: BoardCell, board: TacticalBo
   return cells;
 }
 /** Choose the shortest clear footprint-to-footprint ray; if none is clear, return a blocked preview. */
-export function boardSightline(source: BoardToken, target: BoardToken, board: TacticalBoard): BoardSightline {
+export function boardSightline(
+  source: BoardToken,
+  target: BoardToken,
+  board: TacticalBoard,
+  options: { fogVision?: boolean } = {},
+): BoardSightline {
   const sourceCells = footprint(source, board.grid);
   const targetCells = footprint(target, board.grid);
   const candidates = sourceCells.flatMap(from => targetCells.map(to => ({
     from, to, distance: cellDistance(from, to, board.grid),
   }))).sort((a, b) => a.distance - b.distance);
-  const blockers = board.obstacles.filter(obstacle => obstacle.blocksSight === true
-    || (obstacle.displayMode === 'building' && obstacle.doorwayBlocksSight === true));
+  const solidMovementBlocker = (obstacle: BoardObstacle) => {
+    const climbableLowCover = obstacle.climbable === true
+      && obstacle.height !== undefined && obstacle.height <= 1.25;
+    return options.fogVision === true && obstacle.blocksMovement === true && !climbableLowCover;
+  };
+  const doorwayBlocksVision = (obstacle: BoardObstacle) => obstacle.doorwayBlocksSight === true
+    || (options.fogVision === true && obstacle.doorwayBlocksMovement === true);
+  const obstacleBlocksVision = (obstacle: BoardObstacle) => obstacle.blocksSight === true
+    || solidMovementBlocker(obstacle);
+  const blockers = board.obstacles.filter(obstacle => obstacleBlocksVision(obstacle)
+    || (obstacle.displayMode === 'building' && doorwayBlocksVision(obstacle)));
   const cover = board.obstacles.filter(obstacle => obstacle.providesCover === true);
   const blockerCells = new Map<string, BoardObstacle[]>();
   for (const obstacle of blockers.filter(item => item.displayMode !== 'vertical' && item.displayMode !== 'building')) for (const cell of obstacleOccupiedCells(obstacle, board.grid)) {
@@ -1561,8 +1590,8 @@ export function boardSightline(source: BoardToken, target: BoardToken, board: Ta
         if (rayHeight < wallBottom || rayHeight > wallTop) continue;
         const doorway = buildingDoorwayContains(obstacle, crossing, board.metersPerCell, rayHeight);
         if (doorway
-          ? obstacle.doorwayBlocksSight === true
-          : obstacle.blocksSight === true) hits.add(obstacle.id);
+          ? doorwayBlocksVision(obstacle)
+          : obstacleBlocksVision(obstacle)) hits.add(obstacle.id);
       }
     }
     if (!hits.size) {

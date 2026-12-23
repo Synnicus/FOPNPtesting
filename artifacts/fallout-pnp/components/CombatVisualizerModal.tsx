@@ -69,6 +69,7 @@ import CombatVisualizerRadioWidget from './CombatVisualizerRadioWidget';
 import { MultiplayerStatusPill } from '@/components/MultiplayerLobby';
 import EncounterPresetControls from './EncounterPresetControls';
 import { createBoardRangedMotionAnimationsFromEvents } from '@/data/combatShotVisuals';
+import { paintFogCell, resetBoardFog, revealAllBoardFog, type FogBrushMode } from '@/data/fogOfWar';
 import type {
   BoardCombatMotionFrame,
   BoardMeleeAnimation,
@@ -329,6 +330,7 @@ function LocalCombatVisualizerModal(p: CombatVisualizerModalProps) {
   const initiativeSuppressClickUntilRef = useRef(0);
   const previousActiveIdRef = useRef<string | null>(null);
   const [tab, setTab] = useState<Tab>(null);
+  const [fogBrushMode, setFogBrushMode] = useState<FogBrushMode | null>(null);
   const [drivePanelOpen, setDrivePanelOpen] = useState(false);
   const [cinematicCameraActive, setCinematicCameraActive] = useState(false);
   const [vehicleMovementActive, setVehicleMovementActive] = useState(false);
@@ -533,6 +535,16 @@ function LocalCombatVisualizerModal(p: CombatVisualizerModalProps) {
   const isStatusPanel = tab === 'vehicleStatus' || tab === 'characterStatus';
   const statusPanelHeight = Math.min(300, Math.max(150, Math.round(winH * 0.24)));
   const update = (fn: (b: TacticalBoard) => TacticalBoard) => { try { app.updateTacticalBoard(fn); setNotice(''); } catch (e) { setNotice(e instanceof Error ? e.message : 'Board update rejected.'); } };
+  const isFogGM = multiplayerCtx?.role !== 'player';
+  const paintFogBoardCell = (cell: BoardCell, mode: FogBrushMode) => update(current => paintFogCell(current, cell, mode));
+  const resetFogBoard = () => {
+    setFogBrushMode(null);
+    update(resetBoardFog);
+  };
+  const revealAllFog = () => {
+    setFogBrushMode(null);
+    update(revealAllBoardFog);
+  };
   const patch = (id: string, pt: Partial<BoardToken>) => {
     const appearancePatch = boardAppearancePatchFromTokenPatch(pt);
     const character = chars.find(item => item.id === id);
@@ -2256,6 +2268,11 @@ function LocalCombatVisualizerModal(p: CombatVisualizerModalProps) {
               </View>
               <SettingsPanel
                 board={board}
+                isGM={isFogGM}
+                fogBrushMode={fogBrushMode}
+                onFogBrushModeChange={setFogBrushMode}
+                onResetFog={resetFogBoard}
+                onRevealAllFog={revealAllFog}
                 update={fn => {
                   setMapSaveNotice('');
                   update(fn);
@@ -2662,6 +2679,9 @@ function LocalCombatVisualizerModal(p: CombatVisualizerModalProps) {
               centerRef={centerRef} panMode={cameraPan} cameraControlsEnabled={cameraControlsEnabled} dragEnabled={tokenDragEnabled}
               freeMovementEnabled={board.movementMode === 'free' && !pendingPlacement}
               freeMovementActive={board.movementMode === 'free' && movementMode}
+              fogPlayerView={multiplayerCtx?.role === 'player'}
+              fogBrushMode={isFogGM ? fogBrushMode : null}
+              onFogBrushCell={paintFogBoardCell}
               dragTokenId={pendingPlacement?.characterId ?? (movementMode ? movementCharacterId ?? movementActor?.id : selectedId)} onTap={onTap}
               onFreeMoveStart={beginFreeDragMovement}
               onHover={movementMode ? (cell, _hit, position) => {
@@ -2696,6 +2716,9 @@ function LocalCombatVisualizerModal(p: CombatVisualizerModalProps) {
               dragEnabled={tokenDragEnabled} dragTokenId={pendingPlacement?.characterId ?? (movementMode ? movementCharacterId ?? movementActor?.id : selectedId)}
               freeMovementEnabled={board.movementMode === 'free' && !pendingPlacement}
               freeMovementActive={board.movementMode === 'free' && movementMode}
+              fogPlayerView={multiplayerCtx?.role === 'player'}
+              fogBrushMode={isFogGM ? fogBrushMode : null}
+              onFogBrushCell={paintFogBoardCell}
               onFreeMoveStart={beginFreeDragMovement}
               cameraControlsEnabled={cameraControlsEnabled} centerRef={centerRef} onTap={onTap}
               onHover={movementMode ? (cell, _hit, position) => {

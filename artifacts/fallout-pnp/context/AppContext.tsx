@@ -47,6 +47,7 @@ import { clampConditionBoxes, CONDITION_BOXES_MAX, markConditionSemanticsV2, mig
 import { computeModEffects } from '@/data/mods';
 import { computeCustomWeaponModEffects, countCampaignRuleTagUsage, countCampaignStatusUsage, recoverMissingCustomGearTagLabels, retainReferencedCampaignStatuses } from '@/data/customRules';
 import { isCampaignStatusDefinition, normalizeCharacterAddictions, rememberDeletedChemName, resolveHpChange, setCharacterAddiction } from '@/data/conditions';
+import { updateExploredFogCells } from '@/data/fogOfWar';
 import { discardLoadedAmmoForDeletedType, spendLoadedAmmo } from '@/data/ammo';
 import {
   getBuiltInRaceTagId, getCharacterRaceDefinition, preserveRemovedCustomRaceProfiles, validateCustomRace,
@@ -2055,6 +2056,16 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
   const replicaRef = useRef<{ stash: AppState; baseline: ReplicaSlice } | null>(null);
   const loadedRef = useRef(false);
   loadedRef.current = loaded;
+  useEffect(() => {
+    if (!loaded || replicaRef.current || state.tacticalBoard.fogOfWarEnabled !== true) return;
+    const nextBoard = updateExploredFogCells(state.tacticalBoard, state.characters);
+    if (nextBoard === state.tacticalBoard) return;
+    setState(current => {
+      if (replicaRef.current || current.tacticalBoard.fogOfWarEnabled !== true) return current;
+      const updatedBoard = updateExploredFogCells(current.tacticalBoard, current.characters);
+      return updatedBoard === current.tacticalBoard ? current : { ...current, tacticalBoard: updatedBoard };
+    });
+  }, [loaded, setState, state.characters, state.tacticalBoard]);
   useEffect(() => subscribeReplica(message => {
     if (message.type === 'exit') {
       const active = replicaRef.current;

@@ -62,7 +62,10 @@ function boundsOf(points: number[], scale: number): Omit<Fo3CollisionBounds, 'so
  * ignored, which is accurate for the usual single-root building and object meshes.
  */
 export function extractCollisionBounds(bytes: Uint8Array): Fo3CollisionBounds | null {
-  const file = parseNif(bytes);
+  return extractCollisionBoundsFromNif(parseNif(bytes));
+}
+
+export function extractCollisionBoundsFromNif(file: NifFile): Fo3CollisionBounds | null {
   const havok = boundsOf(collectPoints(file).flat(), HAVOK_TO_GAMEBRYO);
   if (havok && havok.width > 0 && havok.length > 0) return { source: 'havok', ...havok };
   const vertices: number[] = [];

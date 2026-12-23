@@ -34,6 +34,8 @@ export interface NifGeometryData {
   uvs: Float32Array | null;
   colors: Float32Array | null;
   indices: Uint32Array;
+  triangleCountBeforePartition: number;
+  partitionFallbackTriangles: number;
 }
 
 export interface NifShaderProperty { kind: 'shader'; textureSet: number }
@@ -61,6 +63,8 @@ export interface NifSkinPartition {
     weightsPerVertex: number;
     vertexWeights: Float32Array | null;
     boneIndices: Uint8Array | null;
+    triangles?: Uint32Array;
+    strips?: Uint32Array[];
   }[];
 }
 
@@ -217,6 +221,16 @@ function readFloatKeys(r: Reader): KeyGroup<number> {
   return readKeyGroup(r, () => r.f32(), type => (type === 2 ? 8 : type === 3 ? 12 : 0));
 }
 
+function triangulateStrip(strip: ArrayLike<number>): number[] {
+  const triangles: number[] = [];
+  for (let i = 2; i < strip.length; i++) {
+    const a = strip[i - 2], b = strip[i - 1], c = strip[i];
+    if (a === b || b === c || a === c) continue;
+    if (i % 2 === 0) triangles.push(a, b, c); else triangles.push(b, a, c);
+  }
+  return triangles;
+}
+
 function readTransformData(r: Reader): NifTransformData {
   const rotationCount = r.count();
   let rotationType = 1;
@@ -286,11 +300,7 @@ function readGeometryData(r: Reader, ctx: Context, strips: boolean): NifGeometry
       for (const length of lengths) {
         const strip: number[] = [];
         for (let i = 0; i < length; i++) strip.push(r.u16());
-        for (let i = 2; i < strip.length; i++) {
-          const a = strip[i - 2], b = strip[i - 1], c = strip[i];
-          if (a === b || b === c || a === c) continue;
-          if (i % 2 === 0) out.push(a, b, c); else out.push(b, a, c);
-        }
+        out.push(...triangulateStrip(strip));
       }
     }
     indices = Uint32Array.from(out);
@@ -298,7 +308,16 @@ function readGeometryData(r: Reader, ctx: Context, strips: boolean): NifGeometry
   for (const index of indices) {
     if (index >= vertexCount) throw new Error('NIF triangle index is outside the vertex list.');
   }
-  return { kind: 'geometry', vertices, normals, uvs, colors, indices };
+  return {
+    kind: 'geometry',
+    vertices,
+    normals,
+    uvs,
+    colors,
+    indices,
+    triangleCountBeforePartition: indices.length / 3,
+    partitionFallbackTriangles: 0,
+  };
 }
 
 function readTransform(r: Reader): NifTransform {
@@ -440,17 +459,26 @@ function parseBlock(type: string, r: Reader, ctx: Context): NifBlockData | null 
           ? Float32Array.from({ length: vertexCount * weightsPerVertex }, () => r.f32())
           : null;
         const stripLengths = Array.from({ length: stripCount }, () => r.u16());
+        const strips: Uint32Array[] = [];
+        const triangles: number[] = [];
         if (r.u8() !== 0) {
           if (stripCount > 0) {
-            for (const length of stripLengths) r.skip(length * 2);
+            for (const length of stripLengths) {
+              const strip = Uint32Array.from({ length }, () => r.u16());
+              strips.push(strip);
+              triangles.push(...triangulateStrip(strip));
+            }
           } else {
-            r.skip(triangleCount * 6);
+            for (let j = 0; j < triangleCount * 3; j++) triangles.push(r.u16());
           }
         }
         const boneIndices = r.u8() !== 0
           ? Uint8Array.from({ length: vertexCount * weightsPerVertex }, () => r.u8())
           : null;
-        partitions.push({ bones, vertexMap, weightsPerVertex, vertexWeights, boneIndices });
+        partitions.push({
+          bones, vertexMap, weightsPerVertex, vertexWeights, boneIndices,
+          triangles: Uint32Array.from(triangles), strips,
+        });
       }
       return { kind: 'skinPartition', partitions };
     }
@@ -568,7 +596,31 @@ export function parseNif(bytes: Uint8Array): NifFile {
   const rootCount = r.count();
   const roots: number[] = [];
   for (let i = 0; i < rootCount; i++) roots.push(r.i32());
-  return { version, bsVersion, blocks, roots };
+  const file: NifFile = { version, bsVersion, blocks, roots };
+  for (const block of blocks) {
+    if (block.data?.kind !== 'shape' || block.data.skinInstance < 0) continue;
+    const geometry = blockData(file, block.data.data, 'geometry');
+    const skin = blockData(file, block.data.skinInstance, 'skinInstance');
+    const partition = skin && blockData(file, skin.partition, 'skinPartition');
+    if (!geometry || !skin || !partition || geometry.vertices.length === 0 || geometry.indices.length > 0) continue;
+    const fallback: number[] = [];
+    for (const part of partition.partitions) {
+      for (const localIndex of part.triangles ?? []) {
+        const vertexIndex = part.vertexMap?.[localIndex] ?? localIndex;
+        if (!Number.isInteger(vertexIndex) || vertexIndex < 0 || vertexIndex >= geometry.vertices.length / 3) {
+          fallback.length = 0;
+          break;
+        }
+        fallback.push(vertexIndex);
+      }
+      if (fallback.length === 0 && (part.triangles?.length ?? 0) > 0) break;
+    }
+    if (fallback.length > 0) {
+      geometry.indices = Uint32Array.from(fallback);
+      geometry.partitionFallbackTriangles = fallback.length / 3;
+    }
+  }
+  return file;
 }
 
 export function blockData<T extends NifBlockData['kind']>(

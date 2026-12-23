@@ -5,6 +5,8 @@ import { bufferSource, normalizeAssetPath, openBsa } from './bsa.ts';
 import { buildRecordIndex, fo3RecordModelPaths, parseEsm, searchRecords } from './esm.ts';
 import { blockData, evalBSpline, parseKf, parseNif, shapeDiffuseTexture } from './nif.ts';
 import { buildNifModel } from './model.ts';
+import { fo3FileSignature } from './library.ts';
+import { fo3AssetCacheKey } from '../../components/tactical/fo3AssetCache.ts';
 
 class Writer {
   parts: number[] = [];
@@ -219,28 +221,81 @@ function avObject(w: Writer, nameIndex: number, tx = 0) {
   return w;
 }
 
-function triShapeData() {
-  const w = new Writer().i32(0).u16(3).u8(0).u8(0).u8(1);
-  [0, 0, 0, 1, 0, 0, 0, 1, 0].forEach(v => w.f32(v));
+function triShapeData(partitionFallback = false) {
+  const vertices = partitionFallback
+    ? [0, 0, 0, 1, 0, 0, 0, 1, 0, 1, 1, 0]
+    : [0, 0, 0, 1, 0, 0, 0, 1, 0];
+  const triangles = partitionFallback ? [] : [0, 1, 2];
+  const uvs = partitionFallback ? [0, 0, 1, 0, 0, 1, 1, 1] : [0, 0, 1, 0, 0, 1];
+  const w = new Writer().i32(0).u16(vertices.length / 3).u8(0).u8(0).u8(1);
+  vertices.forEach(v => w.f32(v));
   w.u16(1).u8(0).f32(0).f32(0).f32(0).f32(1).u8(0);
-  [0, 0, 1, 0, 0, 1].forEach(v => w.f32(v));
-  w.u16(0).i32(-1).u16(1).u32(3).u8(1).u16(0).u16(1).u16(2).u16(0);
+  uvs.forEach(v => w.f32(v));
+  w.u16(0).i32(-1).u16(triangles.length / 3).u32(triangles.length).u8(triangles.length ? 1 : 0);
+  triangles.forEach(index => w.u16(index));
+  w.u16(0);
   return w.done();
 }
 
-function triStripsData() {
+function triStripsData(empty = false) {
   const w = new Writer().i32(0).u16(4).u16(0).u8(1);
   [0, 0, 0, 1, 0, 0, 0, 1, 0, 1, 1, 0].forEach(v => w.f32(v));
   w.u16(0).u8(0); // no normals
   [0, 0, 0, 1].forEach(v => w.f32(v)); // bounds
   w.u8(0).u16(0).i32(-1); // colors, consistency, additional data
-  w.u16(2).u16(1).u16(4).u8(1);
-  [0, 1, 2, 3].forEach(index => w.u16(index));
+  if (empty) w.u16(0).u16(0).u8(0);
+  else {
+    w.u16(2).u16(1).u16(4).u8(1);
+    [0, 1, 2, 3].forEach(index => w.u16(index));
+  }
   return w.done();
 }
 
 function nifTransform(w: Writer) {
   [1, 0, 0, 0, 1, 0, 0, 0, 1, 0, 0, 0, 1].forEach(value => w.f32(value));
+}
+
+function skinDataForFourVertices() {
+  const skinData = new Writer();
+  nifTransform(skinData);
+  skinData.u32(1).u8(1);
+  nifTransform(skinData);
+  for (let i = 0; i < 16; i++) skinData.u8(0);
+  skinData.u16(4);
+  for (let vertex = 0; vertex < 4; vertex++) skinData.u16(vertex).f32(1);
+  return skinData.done();
+}
+
+function skinPartitionData(useStrip: boolean, vertexMap = [0, 1, 2, 3]) {
+  const stripCount = useStrip ? 1 : 0;
+  const w = new Writer().u32(1).u16(4).u16(2).u16(1).u16(stripCount).u16(1);
+  w.u16(0); // partition bone table
+  w.u8(1);
+  vertexMap.forEach(vertex => w.u16(vertex));
+  w.u8(1);
+  for (let i = 0; i < 4; i++) w.f32(1);
+  if (useStrip) w.u16(4);
+  w.u8(1); // faces present
+  (useStrip ? [0, 1, 2, 3] : [0, 1, 2, 2, 1, 3]).forEach(index => w.u16(index));
+  w.u8(1);
+  for (let i = 0; i < 4; i++) w.u8(0);
+  return w.done();
+}
+
+function skinnedNifWithPartition(useStrips: boolean, vertexMap?: number[]) {
+  const root = avObject(new Writer(), 0).u32(2).i32(1).i32(2);
+  const shape = avObject(new Writer(), 1).i32(3).i32(4);
+  const bone = avObject(new Writer(), 2).u32(0);
+  const skinInstance = new Writer().i32(5).i32(6).i32(0).u32(1).i32(2).done();
+  return nifFile([
+    { type: 'NiNode', data: root.done() },
+    { type: useStrips ? 'NiTriStrips' : 'NiTriShape', data: shape.done() },
+    { type: 'NiNode', data: bone.done() },
+    { type: useStrips ? 'NiTriStripsData' : 'NiTriShapeData', data: useStrips ? triStripsData(true) : triShapeData(true) },
+    { type: 'NiSkinInstance', data: skinInstance },
+    { type: 'NiSkinData', data: skinDataForFourVertices() },
+    { type: 'NiSkinPartition', data: skinPartitionData(useStrips, vertexMap) },
+  ], ['Root', 'Body', 'Bip01']);
 }
 
 test('NIF reader builds nodes, shapes, geometry and texture lookups', () => {
@@ -317,6 +372,55 @@ test('NiTriStrips and BSDismember skin build correctly and missing bones fall ba
   assert.notEqual(fallback?.isSkinnedMesh, true);
   assert.equal(fallback?.frustumCulled, false);
   missingBone.dispose();
+});
+
+test('NiSkinPartition restores missing NiTriShapeData triangles and reports before/after counts', async () => {
+  const file = parseNif(skinnedNifWithPartition(false));
+  const geometry = blockData(file, 3, 'geometry')!;
+  assert.equal(geometry.triangleCountBeforePartition, 0);
+  assert.equal(geometry.partitionFallbackTriangles, 2);
+  assert.deepEqual(Array.from(geometry.indices), [0, 1, 2, 2, 1, 3]);
+
+  const built = await buildNifModel(skinnedNifWithPartition(false));
+  assert.equal(built.diagnostic.verticesBeforePartition, 4);
+  assert.equal(built.diagnostic.verticesAfterPartition, 4);
+  assert.equal(built.diagnostic.trianglesBeforePartition, 0);
+  assert.equal(built.diagnostic.trianglesAfterPartition, 2);
+  assert.equal(built.diagnostic.partitionFallbackTriangles, 2);
+  built.dispose();
+});
+
+test('NiSkinPartition strip fallback remaps local vertices through its vertex map', () => {
+  const file = parseNif(skinnedNifWithPartition(true, [2, 0, 3, 1]));
+  const geometry = blockData(file, 3, 'geometry')!;
+  assert.equal(geometry.triangleCountBeforePartition, 0);
+  assert.deepEqual(Array.from(geometry.indices), [2, 0, 3, 3, 0, 1]);
+});
+
+test('FO3 cache keys normalize internal paths and separate kinds and archive signatures', () => {
+  assert.equal(
+    fo3AssetCacheKey('nif-geometry', 'archive-a', 'Meshes/Characters/Head.NIF'),
+    fo3AssetCacheKey('nif-geometry', 'archive-a', 'meshes\\characters\\head.nif'),
+  );
+  assert.notEqual(
+    fo3AssetCacheKey('nif-geometry', 'archive-a', 'meshes\\characters\\head.nif'),
+    fo3AssetCacheKey('dds-texture', 'archive-a', 'meshes\\characters\\head.nif'),
+  );
+  assert.notEqual(
+    fo3AssetCacheKey('nif-geometry', 'archive-a', 'meshes\\characters\\head.nif'),
+    fo3AssetCacheKey('nif-geometry', 'archive-b', 'meshes\\characters\\head.nif'),
+  );
+});
+
+test('FO3 file signatures are stable and notice sampled archive-content changes', async () => {
+  const original = new Uint8Array(40_000);
+  const changed = original.slice();
+  changed[20_000] = 1;
+  const first = await fo3FileSignature('Fallout3.esm', new Blob([original]));
+  const same = await fo3FileSignature('Fallout3.esm', new Blob([original]));
+  const edited = await fo3FileSignature('Fallout3.esm', new Blob([changed]));
+  assert.equal(first, same);
+  assert.notEqual(first, edited);
 });
 
 test('KF reader converts keyframe and B-spline sequences', () => {
