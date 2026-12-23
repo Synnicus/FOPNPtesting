@@ -1,8 +1,12 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import {
+  CAMPAIGN_AUTO_BACKUP_EDIT_INTERVAL_MS,
+  CAMPAIGN_AUTO_BACKUP_LIMIT,
   compactCampaignSnapshotState,
+  createCampaignAutoBackup,
   createCampaignSaveAttemptTracker,
+  listCampaignAutoBackups,
   loadCampaignSnapshot,
   restoreCampaignBoardAppearances,
   saveCampaignSnapshot,
@@ -54,6 +58,109 @@ async function withFailedIndexedDbWrite<T>(operation: () => Promise<T>): Promise
       Reflect.deleteProperty(globalThis, 'indexedDB');
     }
   }
+}
+
+async function withIndexedDbUnavailable<T>(operation: () => Promise<T>): Promise<T> {
+  const previousDescriptor = Object.getOwnPropertyDescriptor(globalThis, 'indexedDB');
+  Object.defineProperty(globalThis, 'indexedDB', { configurable: true, value: undefined });
+  try {
+    return await operation();
+  } finally {
+    if (previousDescriptor) {
+      Object.defineProperty(globalThis, 'indexedDB', previousDescriptor);
+    } else {
+      Reflect.deleteProperty(globalThis, 'indexedDB');
+    }
+  }
+}
+
+async function withMemoryIndexedDb<T>(operation: (openedNames: string[]) => Promise<T>): Promise<T> {
+  const previousDescriptor = Object.getOwnPropertyDescriptor(globalThis, 'indexedDB');
+  const databases = new Map<string, Map<string, Map<IDBValidKey, unknown>>>();
+  const openedNames: string[] = [];
+  const factory = {
+    open(name: string) {
+      openedNames.push(name);
+      const request = {
+        result: null as unknown as IDBDatabase,
+        error: null,
+        onblocked: null as ((event: Event) => void) | null,
+        onerror: null as ((event: Event) => void) | null,
+        onupgradeneeded: null as ((event: IDBVersionChangeEvent) => void) | null,
+        onsuccess: null as ((event: Event) => void) | null,
+      };
+      queueMicrotask(() => {
+        let stores = databases.get(name);
+        const isNew = !stores;
+        if (!stores) {
+          stores = new Map();
+          databases.set(name, stores);
+        }
+        const namedStores = stores;
+        const database = {
+          close: () => {},
+          objectStoreNames: { contains: (storeName: string) => namedStores.has(storeName) },
+          createObjectStore: (storeName: string) => {
+            namedStores.set(storeName, new Map());
+            return {} as IDBObjectStore;
+          },
+          transaction: (storeName: string) => {
+            const transaction = {
+              error: null,
+              onabort: null as ((event: Event) => void) | null,
+              oncomplete: null as ((event: Event) => void) | null,
+              onerror: null as ((event: Event) => void) | null,
+              objectStore: () => {
+                const store = namedStores.get(storeName)!;
+                return {
+                  get: (key: IDBValidKey) => {
+                    const getRequest = {
+                      result: undefined as unknown,
+                      error: null,
+                      onsuccess: null as ((event: Event) => void) | null,
+                      onerror: null as ((event: Event) => void) | null,
+                    };
+                    queueMicrotask(() => {
+                      getRequest.result = store.get(key);
+                      getRequest.onsuccess?.({} as Event);
+                      queueMicrotask(() => transaction.oncomplete?.({} as Event));
+                    });
+                    return getRequest;
+                  },
+                  put: (value: unknown, key: IDBValidKey) => store.set(key, value),
+                } as unknown as IDBObjectStore;
+              },
+            };
+            return transaction as unknown as IDBTransaction;
+          },
+        } as unknown as IDBDatabase;
+        request.result = database;
+        if (isNew) request.onupgradeneeded?.({} as IDBVersionChangeEvent);
+        request.onsuccess?.({} as Event);
+      });
+      return request as unknown as IDBOpenDBRequest;
+    },
+  } as unknown as IDBFactory;
+
+  Object.defineProperty(globalThis, 'indexedDB', { configurable: true, value: factory });
+  try {
+    return await operation(openedNames);
+  } finally {
+    if (previousDescriptor) {
+      Object.defineProperty(globalThis, 'indexedDB', previousDescriptor);
+    } else {
+      Reflect.deleteProperty(globalThis, 'indexedDB');
+    }
+  }
+}
+
+function autoBackupStorage() {
+  const values = new Map<string, string>();
+  return {
+    values,
+    getItem: async (key: string) => values.get(key) ?? null,
+    setItem: async (key: string, value: string) => { values.set(key, value); },
+  };
 }
 
 function boardWithToken(modelDataUri?: string): TacticalBoard {
@@ -300,4 +407,135 @@ test('campaign snapshot loading falls back to platform storage when IndexedDB is
     setItem: async () => {},
   };
   assert.equal(await loadCampaignSnapshot(storage, 'campaign'), storedValue);
+});
+
+test('campaign auto-backup history keeps only five newest snapshots per campaign', async () => {
+  await withIndexedDbUnavailable(async () => {
+    const storage = autoBackupStorage();
+    for (let index = 0; index < CAMPAIGN_AUTO_BACKUP_LIMIT + 2; index += 1) {
+      await createCampaignAutoBackup(storage, {
+        campaignName: 'Wasteland Run',
+        serializedState: JSON.stringify({ edit: index }),
+        reason: 'before-time',
+        timestamp: 1000 + index,
+      });
+    }
+    await createCampaignAutoBackup(storage, {
+      campaignName: 'Second Campaign',
+      serializedState: '{"separate":true}',
+      reason: 'before-encounter',
+      timestamp: 2000,
+    });
+
+    const backups = await listCampaignAutoBackups(storage, 'Wasteland Run');
+    assert.equal(backups.length, CAMPAIGN_AUTO_BACKUP_LIMIT);
+    assert.deepEqual(backups.map(backup => backup.createdAt), [1006, 1005, 1004, 1003, 1002]);
+    assert.equal(backups[0]?.serializedState, '{"edit":6}');
+    assert.equal((await listCampaignAutoBackups(storage, 'Second Campaign')).length, 1);
+  });
+});
+
+test('campaign recovery identity survives renames and separates same-named campaigns', async () => {
+  await withIndexedDbUnavailable(async () => {
+    const storage = autoBackupStorage();
+    await createCampaignAutoBackup(storage, {
+      campaignName: 'Shared Name',
+      campaignId: 'device-campaign-one',
+      serializedState: '{"campaign":1}',
+      reason: 'before-time',
+      timestamp: 100,
+    });
+    await createCampaignAutoBackup(storage, {
+      campaignName: 'Shared Name',
+      campaignId: 'device-campaign-two',
+      serializedState: '{"campaign":2}',
+      reason: 'before-time',
+      timestamp: 200,
+    });
+
+    const renamedHistory = await listCampaignAutoBackups(storage, 'Renamed Campaign', 'device-campaign-one');
+    const secondCampaignHistory = await listCampaignAutoBackups(storage, 'Shared Name', 'device-campaign-two');
+    assert.deepEqual(renamedHistory.map(backup => backup.serializedState), ['{"campaign":1}']);
+    assert.deepEqual(secondCampaignHistory.map(backup => backup.serializedState), ['{"campaign":2}']);
+  });
+});
+
+test('campaign recovery snapshots use their dedicated IndexedDB database and retain five slots', async () => {
+  await withMemoryIndexedDb(async openedNames => {
+    const storage = autoBackupStorage();
+    for (let index = 0; index < CAMPAIGN_AUTO_BACKUP_LIMIT + 1; index += 1) {
+      await createCampaignAutoBackup(storage, {
+        campaignName: 'IndexedDB Campaign',
+        serializedState: JSON.stringify({ version: index }),
+        reason: 'before-encounter',
+        timestamp: 5000 + index,
+      });
+    }
+    const backups = await listCampaignAutoBackups(storage, 'IndexedDB Campaign');
+    assert.equal(backups.length, CAMPAIGN_AUTO_BACKUP_LIMIT);
+    assert.equal(backups[0]?.serializedState, '{"version":5}');
+    assert.ok(openedNames.every(name => name === 'fallout-pnp-auto-backups'));
+  });
+});
+
+test('campaign edit auto-backups are throttled to one per ten minutes', async () => {
+  await withIndexedDbUnavailable(async () => {
+    const storage = autoBackupStorage();
+    const first = await createCampaignAutoBackup(storage, {
+      campaignName: 'Throttled Campaign',
+      serializedState: '{"edit":1}',
+      reason: 'edit',
+      timestamp: 50_000,
+    });
+    const tooSoon = await createCampaignAutoBackup(storage, {
+      campaignName: 'Throttled Campaign',
+      serializedState: '{"edit":2}',
+      reason: 'edit',
+      timestamp: 50_000 + CAMPAIGN_AUTO_BACKUP_EDIT_INTERVAL_MS - 1,
+    });
+    const afterWindow = await createCampaignAutoBackup(storage, {
+      campaignName: 'Throttled Campaign',
+      serializedState: '{"edit":3}',
+      reason: 'edit',
+      timestamp: 50_000 + CAMPAIGN_AUTO_BACKUP_EDIT_INTERVAL_MS,
+    });
+
+    assert.ok(first);
+    assert.equal(tooSoon, null);
+    assert.ok(afterWindow);
+    assert.deepEqual(
+      (await listCampaignAutoBackups(storage, 'Throttled Campaign')).map(backup => backup.serializedState),
+      ['{"edit":3}', '{"edit":1}'],
+    );
+  });
+});
+
+test('campaign time and encounter pre-change snapshots bypass edit throttling and preserve prior state', async () => {
+  await withIndexedDbUnavailable(async () => {
+    const storage = autoBackupStorage();
+    await createCampaignAutoBackup(storage, {
+      campaignName: 'Pre-change Campaign',
+      serializedState: '{"campaignElapsedMinutes":0,"encounter":"old"}',
+      reason: 'edit',
+      timestamp: 100_000,
+    });
+    const beforeTime = await createCampaignAutoBackup(storage, {
+      campaignName: 'Pre-change Campaign',
+      serializedState: '{"campaignElapsedMinutes":0,"encounter":"old"}',
+      reason: 'before-time',
+      timestamp: 100_001,
+    });
+    const beforeEncounter = await createCampaignAutoBackup(storage, {
+      campaignName: 'Pre-change Campaign',
+      serializedState: '{"campaignElapsedMinutes":60,"encounter":"old"}',
+      reason: 'before-encounter',
+      timestamp: 100_002,
+    });
+
+    assert.equal(beforeTime?.reason, 'before-time');
+    assert.equal(beforeTime?.serializedState, '{"campaignElapsedMinutes":0,"encounter":"old"}');
+    assert.equal(beforeEncounter?.reason, 'before-encounter');
+    assert.equal(beforeEncounter?.serializedState, '{"campaignElapsedMinutes":60,"encounter":"old"}');
+    assert.equal((await listCampaignAutoBackups(storage, 'Pre-change Campaign')).length, 3);
+  });
 });

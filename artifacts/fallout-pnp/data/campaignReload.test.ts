@@ -3019,8 +3019,11 @@ test('AppProvider campaign storage lifecycle', async (t) => {
           'the active character retains all healed records and their order');
         assert.deepEqual(imported.injuries.map(injury => injury.isActive), [false, false, false],
           'all imported healed injuries remain inactive');
-        assert.deepEqual(writes.slice(writesBeforeImport), [STORAGE_KEY],
+        const importWrites = writes.slice(writesBeforeImport);
+        assert.deepEqual(importWrites.filter(key => key === STORAGE_KEY), [STORAGE_KEY],
           'the individual character import is saved to app storage');
+        assert.ok(importWrites.some(key => key.startsWith('@fallout_pnp_auto_backups_v1:')),
+          'the edit also creates a local recovery snapshot');
         const savedCharacter = (JSON.parse(storage.get(STORAGE_KEY)!) as CampaignStateSnapshot)
           .characters.find(item => item.id === importedCharacter.id);
         assert.ok(savedCharacter, 'the app storage snapshot contains the imported character');
@@ -6100,8 +6103,11 @@ test('AppProvider campaign storage lifecycle', async (t) => {
         assert.equal(savedCharacter.equippedHelmetId, customHelmet.id);
         assert.deepEqual(savedCharacter.armorConditionStates, transferredCharacter.armorConditionStates,
           'the saved character keeps independent wear on both pieces');
-        assert.deepEqual(writes.slice(writesBeforeImport), [STORAGE_KEY],
+        const importWrites = writes.slice(writesBeforeImport);
+        assert.deepEqual(importWrites.filter(key => key === STORAGE_KEY), [STORAGE_KEY],
           'the character transfer commits one saved campaign snapshot');
+        assert.ok(importWrites.some(key => key.startsWith('@fallout_pnp_auto_backups_v1:')),
+          'the character transfer also creates a local recovery snapshot');
 
         await act(async () => renderer!.unmount());
         renderer = undefined;

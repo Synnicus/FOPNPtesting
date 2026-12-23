@@ -31,6 +31,7 @@ import { AppTourTarget } from '@/components/AppTourTarget';
 import { useAppTour } from '@/context/AppTourContext';
 import QuickRulesReference from '@/components/ManualQuickRulesReference';
 import type { Armor, Character, VehicleProfile, Weapon } from '@/context/types';
+import type { CampaignAutoBackup } from '@/data/campaignPersistence';
 import type { ObstacleLibraryItem } from '@/data/tacticalBoard';
 import {
   isCustomCombatWeaponSoundProfileCollection,
@@ -78,6 +79,37 @@ function defaultExportName(campaignName: string) {
     .replace(/\s+/g, '-')
     .slice(0, 80) || 'My-Campaign';
   return `${stem}-${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}`;
+}
+
+function campaignAutoBackupPreview(backup: CampaignAutoBackup) {
+  try {
+    const state = JSON.parse(backup.serializedState) as Record<string, unknown>;
+    const characters = Array.isArray(state.characters) ? state.characters : [];
+    const board = state.tacticalBoard && typeof state.tacticalBoard === 'object'
+      ? state.tacticalBoard as Record<string, unknown>
+      : {};
+    const tokens = Array.isArray(board.tokens) ? board.tokens : [];
+    const maps = Array.isArray(state.tacticalMaps) ? state.tacticalMaps : [];
+    const activeMapId = typeof state.activeTacticalMapId === 'string' ? state.activeTacticalMapId : '';
+    const activeMap = maps.find(map => !!map && typeof map === 'object'
+      && (map as Record<string, unknown>).id === activeMapId) as Record<string, unknown> | undefined;
+    return {
+      campaignName: typeof state.campaignName === 'string' ? state.campaignName : backup.campaignName,
+      characters: characters.length,
+      tokens: tokens.length,
+      campaignElapsedMinutes: typeof state.campaignElapsedMinutes === 'number'
+        && Number.isFinite(state.campaignElapsedMinutes)
+        ? state.campaignElapsedMinutes
+        : 0,
+      currentRound: typeof state.currentRound === 'number' && Number.isFinite(state.currentRound)
+        ? state.currentRound
+        : 1,
+      activeMapName: typeof activeMap?.name === 'string' ? activeMap.name : 'Current battlefield',
+      combatActive: state.combatActive === true,
+    };
+  } catch {
+    return null;
+  }
 }
 
 function sanitizeFilename(name: string) {
@@ -288,6 +320,9 @@ export default function CampaignScreen() {
     campaignName,
     campaignElapsedMinutes,
     advanceCampaignTime,
+    campaignAutoBackupError,
+    listCampaignAutoBackups,
+    restoreCampaignAutoBackup,
     characters,
     customWeapons,
     customArmor,
@@ -341,6 +376,11 @@ export default function CampaignScreen() {
   const [showCampaignLibrary, setShowCampaignLibrary] = useState(false);
   const [showCampaignToolChest, setShowCampaignToolChest] = useState(false);
   const [showCampaignTagManager, setShowCampaignTagManager] = useState(false);
+  const [showAutoBackupModal, setShowAutoBackupModal] = useState(false);
+  const [autoBackups, setAutoBackups] = useState<CampaignAutoBackup[]>([]);
+  const [selectedAutoBackupId, setSelectedAutoBackupId] = useState<string | null>(null);
+  const [autoBackupsLoading, setAutoBackupsLoading] = useState(false);
+  const [autoBackupRestoring, setAutoBackupRestoring] = useState(false);
   const [expandedExportCategory, setExpandedExportCategory] = useState<CampaignExportCategory | null>(null);
   const [showExportModal, setShowExportModal] = useState(false);
   const [exportName, setExportName] = useState(defaultExportName(campaignName));
@@ -356,10 +396,61 @@ export default function CampaignScreen() {
   const vehicleCharacters = characters.filter(c => !!c.vehicle);
   const npcs = characters.filter(c => c.type === 'npc' && !c.vehicle);
   const customPropBuildingItems = obstacleLibrary.items.filter(item => !item.id.startsWith('preset-'));
+  const selectedAutoBackup = autoBackups.find(backup => backup.id === selectedAutoBackupId) ?? null;
+  const selectedAutoBackupPreview = selectedAutoBackup ? campaignAutoBackupPreview(selectedAutoBackup) : null;
 
   const showStatus = (type: 'success' | 'warning' | 'error', message: string, durationMs = 3000) => {
     setStatus({ type, message });
     setTimeout(() => setStatus(null), durationMs);
+  };
+
+  const openAutoBackupModal = async () => {
+    setShowAutoBackupModal(true);
+    setAutoBackupsLoading(true);
+    try {
+      const backups = await listCampaignAutoBackups();
+      setAutoBackups(backups);
+      setSelectedAutoBackupId(backups[0]?.id ?? null);
+    } catch {
+      setAutoBackups([]);
+      setSelectedAutoBackupId(null);
+      showStatus('error', 'Campaign recovery history could not be opened.');
+    } finally {
+      setAutoBackupsLoading(false);
+    }
+  };
+
+  const restoreSelectedAutoBackup = async () => {
+    if (!selectedAutoBackupId || autoBackupRestoring) return;
+    const selected = autoBackups.find(backup => backup.id === selectedAutoBackupId);
+    if (!selected) return;
+    const preview = campaignAutoBackupPreview(selected);
+    if (!preview) {
+      showStatus('error', 'This recovery snapshot could not be previewed.');
+      return;
+    }
+    const confirmed = await confirmCampaignReplacement(
+      'Restore this auto-backup?',
+      `Restore ${new Date(selected.createdAt).toLocaleString()} for ${preview.campaignName}? The current campaign will be saved as a recovery point before it is replaced.`,
+    );
+    if (!confirmed) return;
+    setAutoBackupRestoring(true);
+    try {
+      const restored = await restoreCampaignAutoBackup(selected.id);
+      if (!restored) {
+        showStatus('error', campaignAutoBackupError
+          ?? 'The recovery snapshot could not be restored. The current campaign was kept.');
+        return;
+      }
+      setShowAutoBackupModal(false);
+      showStatus('success', `Restored campaign from ${new Date(selected.createdAt).toLocaleString()}.`);
+    } catch (error) {
+      showStatus('error', error instanceof Error
+        ? error.message
+        : 'The recovery snapshot could not be restored. The current campaign was kept.');
+    } finally {
+      setAutoBackupRestoring(false);
+    }
   };
 
   const requestConflictChoice = (title: string, message: string) =>
@@ -1228,7 +1319,13 @@ export default function CampaignScreen() {
                 accessibilityRole="button"
                 accessibilityLabel={`Advance campaign time by ${hours} hour${hours === 1 ? '' : 's'}`}
                 disabled={isPlayerClient}
-                onPress={() => advanceCampaignTime(hours)}
+                onPress={() => {
+                  void advanceCampaignTime(hours).catch(error => {
+                    showStatus('error', error instanceof Error
+                      ? `Time was not advanced: ${error.message}`
+                      : 'Time was not advanced because a recovery snapshot could not be saved.');
+                  });
+                }}
                 style={{ flexGrow: 1, alignItems: 'center', justifyContent: 'center', paddingHorizontal: 10, paddingVertical: 9, borderRadius: 6, borderWidth: 1, borderColor: isPlayerClient ? colors.border : colors.primary + '77', backgroundColor: isPlayerClient ? colors.secondary : colors.background, opacity: isPlayerClient ? 0.55 : 1 }}
               >
                 <Text style={{ fontSize: 10, fontFamily: 'Inter_700Bold', color: isPlayerClient ? colors.mutedForeground : colors.primary }}>+{hours} HOUR{hours === 1 ? '' : 'S'}</Text>
@@ -1239,6 +1336,33 @@ export default function CampaignScreen() {
             {isPlayerClient ? 'Synced from the GM host.' : 'Advance time to resolve recovery, withdrawal, radiation, poison, and chem timers.'}
           </Text>
         </View>
+
+        {!isPlayerClient ? (
+          <TouchableOpacity
+            testID="campaign-auto-backup-open"
+            accessibilityRole="button"
+            accessibilityLabel="Restore Auto-Backup"
+            onPress={() => void openAutoBackupModal()}
+            style={{
+              flexDirection: 'row',
+              alignItems: 'center',
+              justifyContent: 'center',
+              gap: 9,
+              minHeight: 46,
+              paddingHorizontal: 14,
+              marginBottom: 16,
+              backgroundColor: colors.card,
+              borderWidth: 1,
+              borderColor: colors.primary + '77',
+              borderRadius: colors.radius,
+            }}
+          >
+            <Feather name="rotate-ccw" size={16} color={colors.primary} />
+            <Text style={{ color: colors.primary, fontFamily: 'Inter_700Bold', fontSize: 11, letterSpacing: 0.8 }}>
+              RESTORE AUTO-BACKUP
+            </Text>
+          </TouchableOpacity>
+        ) : null}
 
         {/* Status */}
         {status && (
@@ -1541,6 +1665,200 @@ export default function CampaignScreen() {
                 <Text style={{ color: busyAction === null && exportName.trim() ? colors.primaryForeground : colors.mutedForeground, fontSize: 12, fontFamily: 'Inter_700Bold' }}>Export Campaign</Text>
               </TouchableOpacity>
             </View>
+          </View>
+        </View>
+      </Modal>
+
+      <Modal
+        visible={showAutoBackupModal}
+        animationType="slide"
+        onRequestClose={() => {
+          if (!autoBackupRestoring) setShowAutoBackupModal(false);
+        }}
+      >
+        <View style={{
+          flex: 1,
+          paddingTop: insets.top,
+          paddingBottom: insets.bottom,
+          paddingHorizontal: 12,
+          backgroundColor: colors.background,
+        }}>
+          <View style={{
+            flex: 1,
+            width: '100%',
+            maxWidth: 680,
+            alignSelf: 'center',
+            backgroundColor: colors.card,
+            borderWidth: 1,
+            borderColor: colors.border,
+            borderRadius: colors.radius,
+            overflow: 'hidden',
+          }}>
+            <View style={{
+              flexDirection: 'row',
+              alignItems: 'center',
+              justifyContent: 'space-between',
+              paddingHorizontal: 16,
+              paddingVertical: 14,
+              borderBottomWidth: 1,
+              borderBottomColor: colors.border,
+            }}>
+              <View style={{ flexDirection: 'row', alignItems: 'center', gap: 9 }}>
+                <Feather name="rotate-ccw" size={17} color={colors.primary} />
+                <Text style={{ color: colors.primary, fontFamily: 'Inter_700Bold', fontSize: 13, letterSpacing: 1.2 }}>
+                  RESTORE AUTO-BACKUP
+                </Text>
+              </View>
+              <TouchableOpacity
+                testID="campaign-auto-backup-close"
+                accessibilityRole="button"
+                accessibilityLabel="Close auto-backup history"
+                disabled={autoBackupRestoring}
+                onPress={() => setShowAutoBackupModal(false)}
+                style={{ padding: 5, opacity: autoBackupRestoring ? 0.5 : 1 }}
+              >
+                <Feather name="x" size={21} color={colors.mutedForeground} />
+              </TouchableOpacity>
+            </View>
+            <ScrollView contentContainerStyle={{ padding: 14, gap: 12 }}>
+              <Text style={{ color: colors.mutedForeground, fontSize: 11, lineHeight: 17 }}>
+                Up to five recent recovery points are kept on this device. Select one to preview it before restoring.
+              </Text>
+              {campaignAutoBackupError ? (
+                <Text testID="campaign-auto-backup-error" style={{ color: colors.destructive, fontSize: 11, lineHeight: 16 }}>
+                  {campaignAutoBackupError}
+                </Text>
+              ) : null}
+              {autoBackupsLoading ? (
+                <View style={{ alignItems: 'center', paddingVertical: 28 }}>
+                  <ActivityIndicator color={colors.primary} />
+                  <Text style={{ color: colors.mutedForeground, fontSize: 11, marginTop: 8 }}>Loading recovery points…</Text>
+                </View>
+              ) : autoBackups.length === 0 ? (
+                <View testID="campaign-auto-backup-empty" style={{
+                  alignItems: 'center',
+                  padding: 20,
+                  gap: 8,
+                  borderWidth: 1,
+                  borderColor: colors.border,
+                  borderRadius: colors.radius,
+                  backgroundColor: colors.background,
+                }}>
+                  <Feather name="archive" size={22} color={colors.mutedForeground} />
+                  <Text style={{ color: colors.foreground, fontFamily: 'Inter_600SemiBold', fontSize: 13 }}>
+                    No auto-backups yet
+                  </Text>
+                  <Text style={{ color: colors.mutedForeground, fontSize: 11, textAlign: 'center', lineHeight: 16 }}>
+                    A recovery point is created as you edit the campaign, advance time, or load an encounter.
+                  </Text>
+                </View>
+              ) : (
+                <View testID="campaign-auto-backup-list" style={{ gap: 7 }}>
+                  {autoBackups.map(backup => {
+                    const selected = backup.id === selectedAutoBackupId;
+                    return (
+                      <TouchableOpacity
+                        key={backup.id}
+                        testID={`campaign-auto-backup-row-${backup.id}`}
+                        accessibilityRole="button"
+                        accessibilityLabel={`Recovery snapshot ${new Date(backup.createdAt).toLocaleString()}`}
+                        accessibilityState={{ selected }}
+                        onPress={() => setSelectedAutoBackupId(backup.id)}
+                        style={{
+                          flexDirection: 'row',
+                          alignItems: 'center',
+                          gap: 10,
+                          padding: 11,
+                          minHeight: 48,
+                          borderWidth: 1,
+                          borderColor: selected ? colors.primary : colors.border,
+                          borderRadius: colors.radius,
+                          backgroundColor: selected ? colors.primary + '18' : colors.background,
+                        }}
+                      >
+                        <Feather name={selected ? 'check-circle' : 'clock'} size={17} color={selected ? colors.primary : colors.mutedForeground} />
+                        <View style={{ flex: 1, gap: 3 }}>
+                          <Text style={{ color: colors.foreground, fontFamily: 'Inter_600SemiBold', fontSize: 12 }}>
+                            {new Date(backup.createdAt).toLocaleString()}
+                          </Text>
+                          <Text style={{ color: colors.mutedForeground, fontSize: 10 }}>
+                            {backup.reason === 'before-time'
+                              ? 'Before advancing campaign time'
+                              : backup.reason === 'before-encounter'
+                                ? 'Before loading an encounter'
+                                : backup.reason === 'before-restore'
+                                  ? 'Before restoring another backup'
+                                  : 'Campaign edit recovery point'}
+                          </Text>
+                        </View>
+                      </TouchableOpacity>
+                    );
+                  })}
+                </View>
+              )}
+              {selectedAutoBackup && selectedAutoBackupPreview ? (
+                <View testID="campaign-auto-backup-preview" style={{
+                  padding: 13,
+                  gap: 8,
+                  borderWidth: 1,
+                  borderColor: colors.primary + '77',
+                  borderRadius: colors.radius,
+                  backgroundColor: colors.background,
+                }}>
+                  <Text style={{ color: colors.primary, fontFamily: 'Inter_700Bold', fontSize: 10, letterSpacing: 1 }}>
+                    SNAPSHOT PREVIEW
+                  </Text>
+                  <Text style={{ color: colors.foreground, fontFamily: 'Inter_600SemiBold', fontSize: 13 }}>
+                    {selectedAutoBackupPreview.campaignName}
+                  </Text>
+                  <Text style={{ color: colors.mutedForeground, fontSize: 11, lineHeight: 17 }}>
+                    {selectedAutoBackupPreview.activeMapName} · {selectedAutoBackupPreview.characters} characters · {selectedAutoBackupPreview.tokens} board tokens
+                  </Text>
+                  <Text style={{ color: colors.mutedForeground, fontSize: 11, lineHeight: 17 }}>
+                    Campaign time: {formatCampaignDuration(selectedAutoBackupPreview.campaignElapsedMinutes)} · Round {selectedAutoBackupPreview.currentRound}
+                    {selectedAutoBackupPreview.combatActive ? ' · Combat active' : ''}
+                  </Text>
+                </View>
+              ) : selectedAutoBackup ? (
+                <Text style={{ color: colors.destructive, fontSize: 11 }}>
+                  This snapshot could not be previewed and cannot be restored.
+                </Text>
+              ) : null}
+              <TouchableOpacity
+                testID="campaign-auto-backup-confirm-restore"
+                accessibilityRole="button"
+                accessibilityLabel="Restore selected auto-backup"
+                disabled={autoBackupsLoading || autoBackupRestoring || !selectedAutoBackup || !selectedAutoBackupPreview}
+                accessibilityState={{
+                  disabled: autoBackupsLoading || autoBackupRestoring || !selectedAutoBackup || !selectedAutoBackupPreview,
+                }}
+                onPress={() => void restoreSelectedAutoBackup()}
+                style={{
+                  alignItems: 'center',
+                  justifyContent: 'center',
+                  minHeight: 48,
+                  marginTop: 2,
+                  borderRadius: colors.radius,
+                  backgroundColor: selectedAutoBackup && selectedAutoBackupPreview && !autoBackupRestoring
+                    ? colors.primary
+                    : colors.secondary,
+                  opacity: autoBackupRestoring ? 0.65 : 1,
+                }}
+              >
+                {autoBackupRestoring ? (
+                  <ActivityIndicator color={colors.primaryForeground} />
+                ) : (
+                  <Text style={{
+                    color: selectedAutoBackup && selectedAutoBackupPreview ? colors.primaryForeground : colors.mutedForeground,
+                    fontFamily: 'Inter_700Bold',
+                    fontSize: 11,
+                    letterSpacing: 0.8,
+                  }}>
+                    RESTORE SELECTED SNAPSHOT
+                  </Text>
+                )}
+              </TouchableOpacity>
+            </ScrollView>
           </View>
         </View>
       </Modal>

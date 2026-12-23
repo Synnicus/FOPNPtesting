@@ -5,10 +5,14 @@ import React, { createContext, useCallback, useContext, useEffect, useMemo, useR
 import AsyncStorage from '@react-native-async-storage/async-storage';
 import {
   compactCampaignSnapshotState,
+  createCampaignAutoBackup,
   createCampaignSaveAttemptTracker,
+  listCampaignAutoBackups,
   loadCampaignSnapshot,
   restoreCampaignBoardAppearances,
   saveCampaignSnapshot,
+  type CampaignAutoBackup,
+  type CampaignAutoBackupReason,
 } from '@/data/campaignPersistence';
 import {
   createTacticalBoard, isTacticalBoard, isTacticalMapCollection, crewLinksForCharacters, MAX_TACTICAL_MAPS,
@@ -482,6 +486,8 @@ interface AppState extends CampaignOptions {
   activeTacticalMapId: string;
   tacticalError: string | null;
   campaignName: string;
+  /** Device-local identity for recovery history; excluded from portable campaign files. */
+  localCampaignRecoveryId: string;
   /** Elapsed campaign time in integer minutes; GM-authored and replicated to players. */
   campaignElapsedMinutes: number;
   radioStations: RadioStation[];
@@ -1146,6 +1152,10 @@ function normalizePersistedState(parsed: AppState): AppState {
     campaignName: typeof normalized.campaignName === 'string' && normalized.campaignName.trim()
       ? normalized.campaignName.trim().slice(0, 80)
       : 'My Campaign',
+    localCampaignRecoveryId: typeof normalized.localCampaignRecoveryId === 'string'
+      && normalized.localCampaignRecoveryId.trim()
+      ? normalized.localCampaignRecoveryId.trim().slice(0, 120)
+      : genId(),
     campaignElapsedMinutes,
     ...normalizeCampaignOptions(normalized),
     combatLogEntries: normalizeCombatLogEntries(normalized.combatLogEntries),
@@ -1234,8 +1244,11 @@ interface AppContextValue extends AppState {
   combatVisualizerRadioExpanded: boolean;
   setCombatVisualizerRadioExpanded: (expanded: boolean) => void;
   applyPlayerPatch: (patch: PlayerStatePatch, selfCharacterId: string | null, restricted: boolean) => string | null;
-  advanceCampaignTime: (hours: 1 | 6 | 12 | 24) => void;
+  advanceCampaignTime: (hours: 1 | 6 | 12 | 24) => Promise<void>;
   campaignLoadRevision: number;
+  campaignAutoBackupError: string | null;
+  listCampaignAutoBackups: () => Promise<CampaignAutoBackup[]>;
+  restoreCampaignAutoBackup: (backupId: string) => Promise<boolean>;
   campaignRuleTagUsage: Record<string, CampaignRuleTagUsageCounts>;
   campaignStatusUsage: Record<string, CampaignStatusUsageCounts>;
   dismissPendingVehicleTreadCrash: (eventId: string) => void;
@@ -1422,7 +1435,7 @@ interface AppContextValue extends AppState {
   saveEncounterPreset: (name: string) => EncounterPreset;
   storeEncounterPreset: (preset: EncounterPreset) => EncounterPreset;
   removeEncounterPreset: (presetId: string) => void;
-  loadEncounterPreset: (preset: EncounterPreset, mode: EncounterPresetLoadMode) => void;
+  loadEncounterPreset: (preset: EncounterPreset, mode: EncounterPresetLoadMode) => Promise<void>;
   saveCustomRules: (rules: {
     customWeaponMods: CustomWeaponMod[];
     customPerks: CustomPerkDefinition[];
@@ -1452,6 +1465,7 @@ const defaultState: AppState = markConditionSemanticsV2({
   activeTacticalMapId: 'map-default',
   tacticalError: null,
   campaignName: 'My Campaign',
+  localCampaignRecoveryId: `${Date.now()}-${Math.random().toString(36).slice(2, 11)}`,
   campaignElapsedMinutes: 0,
   radioStations: DEFAULT_RADIO_STATIONS.map(station => ({
     ...station,
@@ -1556,6 +1570,7 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
   const [campaignSaveSucceeded, setCampaignSaveSucceeded] = useState(false);
   const [campaignSaveSuccessId, setCampaignSaveSuccessId] = useState(0);
   const [campaignSaveRetrying, setCampaignSaveRetrying] = useState(false);
+  const [campaignAutoBackupError, setCampaignAutoBackupError] = useState<string | null>(null);
   const saveAttemptTrackerRef = useRef<ReturnType<typeof createCampaignSaveAttemptTracker> | null>(null);
   if (!saveAttemptTrackerRef.current) {
     saveAttemptTrackerRef.current = createCampaignSaveAttemptTracker(saved => {
@@ -2019,6 +2034,8 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
   const [loaded, setLoaded] = useState(false);
   const [campaignLoadRevision, setCampaignLoadRevision] = useState(0);
   const skipNextPersistRef = useRef<string | null>(null);
+  const autoBackupObservedStateRef = useRef<string | null>(null);
+  const autoBackupLoadRevisionRef = useRef(campaignLoadRevision);
 
   const persistCampaignSnapshot = useCallback((serialized: string) => {
     const tracker = saveAttemptTrackerRef.current!;
@@ -2056,6 +2073,63 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
   const replicaRef = useRef<{ stash: AppState; baseline: ReplicaSlice } | null>(null);
   const loadedRef = useRef(false);
   loadedRef.current = loaded;
+  const saveAutoBackup = useCallback(async (
+    reason: CampaignAutoBackupReason,
+    snapshot: AppState = latestState.current,
+  ): Promise<CampaignAutoBackup | null> => {
+    const compact = compactCampaignSnapshotState(snapshot);
+    const backup = await createCampaignAutoBackup(AsyncStorage, {
+      campaignName: snapshot.campaignName,
+      campaignId: snapshot.localCampaignRecoveryId,
+      serializedState: JSON.stringify(compact),
+      reason,
+    });
+    if (backup) {
+      setCampaignAutoBackupError(null);
+    } else if (reason !== 'edit') {
+      throw new Error('A campaign recovery snapshot could not be created.');
+    }
+    return backup;
+  }, []);
+  const getCampaignAutoBackups = useCallback(
+    () => listCampaignAutoBackups(
+      AsyncStorage,
+      latestState.current.campaignName,
+      latestState.current.localCampaignRecoveryId,
+    ),
+    [],
+  );
+  const restoreCampaignAutoBackup = useCallback(async (backupId: string): Promise<boolean> => {
+    if (replicaRef.current) return false;
+    const current = latestState.current;
+    const backup = (await listCampaignAutoBackups(
+      AsyncStorage,
+      current.campaignName,
+      current.localCampaignRecoveryId,
+    ))
+      .find(item => item.id === backupId);
+    if (!backup) return false;
+
+    await saveAutoBackup('before-restore', current);
+    let restoredState: AppState;
+    try {
+      const parsed = JSON.parse(backup.serializedState) as unknown;
+      if (!isRecord(parsed) || !Array.isArray(parsed.characters)) return false;
+      restoredState = reconcileInitiativeCharacters(normalizePersistedState(parsed as unknown as AppState));
+    } catch {
+      return false;
+    }
+    const serialized = JSON.stringify(compactCampaignSnapshotState(restoredState));
+    if (!await persistCampaignSnapshot(serialized)) {
+      setCampaignAutoBackupError('The restored campaign could not be saved. The current campaign was kept.');
+      return false;
+    }
+    skipNextPersistRef.current = serialized;
+    autoBackupObservedStateRef.current = serialized;
+    setState(restoredState);
+    setCampaignLoadRevision(revision => revision + 1);
+    return true;
+  }, [persistCampaignSnapshot, saveAutoBackup, setState]);
   useEffect(() => {
     if (!loaded || replicaRef.current || state.tacticalBoard.fogOfWarEnabled !== true) return;
     const nextBoard = updateExploredFogCells(state.tacticalBoard, state.characters);
@@ -2136,6 +2210,24 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
     skipNextPersistRef.current = null;
     void persistCampaignSnapshot(serialized);
   }, [state, loaded, persistCampaignSnapshot]);
+
+  useEffect(() => {
+    if (!loaded || replicaRef.current) return;
+    const serialized = JSON.stringify(compactCampaignSnapshotState(state));
+    if (autoBackupObservedStateRef.current === null
+      || autoBackupLoadRevisionRef.current !== campaignLoadRevision) {
+      autoBackupObservedStateRef.current = serialized;
+      autoBackupLoadRevisionRef.current = campaignLoadRevision;
+      return;
+    }
+    if (autoBackupObservedStateRef.current === serialized) return;
+    autoBackupObservedStateRef.current = serialized;
+    void saveAutoBackup('edit').catch(error => {
+      setCampaignAutoBackupError(error instanceof Error
+        ? error.message
+        : 'A campaign recovery snapshot could not be saved.');
+    });
+  }, [campaignLoadRevision, loaded, saveAutoBackup, state]);
 
   const activePortraitUris = state.characters
     .map(character => character.portrait)
@@ -3511,7 +3603,9 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
   }, []);
 
   // ─── Active effects (chems) ───────────────────────────────────────────────────
-  const advanceCampaignTime = useCallback((hours: 1 | 6 | 12 | 24) => {
+  const advanceCampaignTime = useCallback(async (hours: 1 | 6 | 12 | 24) => {
+    if (replicaRef.current) return;
+    await saveAutoBackup('before-time');
     if (replicaRef.current) return;
     setState(s => {
       if (replicaRef.current) return s;
@@ -3533,7 +3627,7 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
         combatLogEntries: [...(s.combatLogEntries ?? []), ...logEntries],
       };
     });
-  }, []);
+  }, [saveAutoBackup, setState]);
 
   const addEffect = useCallback((characterId: string, effect: ActiveEffect) => {
     setState(s => {
@@ -4726,7 +4820,11 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
     // State updates are applied synchronously to latestState before React
     // renders them. Campaign-library saves can run in the same event turn as
     // cleanup, so serialize that latest snapshot rather than a stale closure.
-    const { fallout3RadiationDebuffs: _legacy, ...portableState } = {
+    const {
+      fallout3RadiationDebuffs: _legacy,
+      localCampaignRecoveryId: _localRecoveryId,
+      ...portableState
+    } = {
       ...latestState.current,
       customAmmo: latestState.current.customAmmo ?? [],
       hardcoreRadiationRules: latestState.current.hardcoreRadiationRules,
@@ -4796,13 +4894,14 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
       encounterPresets: state.encounterPresets.filter(preset => preset.id !== presetId),
     }));
   }, [setState]);
-  const loadEncounterPreset = useCallback((preset: EncounterPreset, mode: EncounterPresetLoadMode) => {
+  const loadEncounterPreset = useCallback(async (preset: EncounterPreset, mode: EncounterPresetLoadMode) => {
+    await saveAutoBackup('before-encounter');
     setState(state => ({
       ...state,
       ...applyEncounterPreset(state, preset, mode, genId),
       tacticalError: null,
     }));
-  }, [setState]);
+  }, [saveAutoBackup, setState]);
   const saveCustomRules = useCallback((rules: {
     customWeaponMods: CustomWeaponMod[];
     customPerks: CustomPerkDefinition[];
@@ -5020,6 +5119,7 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
       importedState = {
         ...defaultState,
         ...reconcileInitiativeCharacters(normalizePersistedState(parsed)),
+        localCampaignRecoveryId: genId(),
       };
       serialized = JSON.stringify(compactCampaignSnapshotState(importedState));
     } catch {
@@ -5309,6 +5409,9 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
       combatVisualizerRadioExpanded,
       setCombatVisualizerRadioExpanded,
       campaignLoadRevision,
+      campaignAutoBackupError,
+      listCampaignAutoBackups: getCampaignAutoBackups,
+      restoreCampaignAutoBackup,
       applyPlayerPatch,
       advanceCampaignTime,
       campaignRuleTagUsage,

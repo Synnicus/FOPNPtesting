@@ -192,7 +192,7 @@ export default function EncounterPresetControls({
     const mode = await choosePresetMode(dialog, preset.name);
     if (!mode) return;
     try {
-      app.loadEncounterPreset(preset, mode);
+      await app.loadEncounterPreset(preset, mode);
       onLoaded?.();
       await dialog.alert('Encounter loaded', `${preset.name} was ${mode === 'replace' ? 'loaded as the active battlefield' : 'merged with the active battlefield'}.`);
     } catch (error) {
@@ -220,7 +220,7 @@ export default function EncounterPresetControls({
       }
       const mode = await choosePresetMode(dialog, parsed.preset.name);
       if (!mode) return;
-      app.loadEncounterPreset(parsed.preset, mode);
+      await app.loadEncounterPreset(parsed.preset, mode);
       app.storeEncounterPreset({ ...parsed.preset, id: uniqueId(), savedAt: Date.now() });
       onLoaded?.();
       await dialog.alert('Encounter imported', `${parsed.preset.name} was loaded and saved to the campaign Encounters list.`);
