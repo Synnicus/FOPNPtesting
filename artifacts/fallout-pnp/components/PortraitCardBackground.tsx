@@ -44,8 +44,8 @@ export function PortraitCardBackground({
     .padStart(2, '0');
   const cropX = Math.max(0, Math.min(1, offset?.x ?? 0.5));
   const cropY = Math.max(0, Math.min(1, offset?.y ?? 0.5));
-  const nativeCropEnabled = Platform.OS !== 'web' && fit === 'cover' && !!offset && frame.width > 0 && frame.height > 0;
-  const nativeImageStyle = nativeCropEnabled
+  const positionedCropEnabled = fit === 'cover' && !!offset && frame.width > 0 && frame.height > 0;
+  const positionedImageStyle = positionedCropEnabled
     ? {
         position: 'absolute' as const,
         width: frame.width * 2,
@@ -60,7 +60,7 @@ export function PortraitCardBackground({
     <View
       pointerEvents="none"
       accessible={false}
-      onLayout={Platform.OS === 'web' ? undefined : onLayout}
+      onLayout={onLayout}
       style={StyleSheet.absoluteFill}
     >
       {/* Keep bundled sources in RN Image; only explicit URIs use the web <img> path. */}
@@ -87,7 +87,7 @@ export function PortraitCardBackground({
           } as any}
         />
       ) : (
-        <Image source={imageSource} resizeMode={fit} style={nativeImageStyle} />
+        <Image source={imageSource} resizeMode={fit} style={positionedImageStyle} />
       )}
       <View style={[StyleSheet.absoluteFill, { backgroundColor: `${scrimColor}${alpha}` }]} />
       {overlayColor ? (

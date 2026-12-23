@@ -67,7 +67,7 @@ test('bestiary summary cards open full details and no longer expose a spawn butt
   assert.match(card, /<RacePortraitCardArt/);
   assert.match(card, /source=\{defaultRacePortrait\(template\.race, template\.raceTags \?\? \[\]\)\}/);
   assert.match(card, /defaultRaceCardPortraitFraming\(/);
-  assert.match(source, /import \{ defaultRaceCardBackground, defaultRacePortrait, defaultRaceCardPortraitFraming \} from '@\/data\/raceStandees'/);
+  assert.match(source, /import \{ defaultRaceCardBackground, defaultRaceCardBackgroundOffset, defaultRacePortrait, defaultRaceCardPortraitFraming \} from '@\/data\/raceStandees'/);
   assert.match(card, /\['HP', template\.maxHp\]/);
   assert.match(card, /\['AC', template\.armorClass\]/);
   assert.match(card, /\['AP', template\.maxAP\]/);

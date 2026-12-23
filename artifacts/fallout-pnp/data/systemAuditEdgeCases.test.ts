@@ -2,7 +2,7 @@ import assert from 'node:assert/strict';
 import test from 'node:test';
 import { readFileSync } from 'node:fs';
 import * as THREE from 'three';
-import type { Character } from '../context/types.ts';
+import type { CampaignBarterSession, CampaignCurrency, CampaignMerchantShop, Character } from '../context/types.ts';
 import {
   applySwiftLearnerXp, applyTaggedBonus, calcBaseSkills, calcCarryWeight, calcHealingRate,
   calcMaxAP, calcMeleeDamageBonus, calcSequence, calcSkillPointsPerLevel, calcStrRequirementPenalty,
@@ -15,6 +15,8 @@ import { calculateSkillPointsPerLevel, calculateTotalSkillPointPool } from './ef
 import { createDefaultPlayerCharacter } from './playerCharacterEdit.ts';
 import { changeCharacterCaps, awardCharacterCaps, splitCapsEvenly } from './campaignCaps.ts';
 import { currencyToCaps, getCampaignCurrencies } from './currencies.ts';
+import { applyBarterDeal } from './campaignCommerce.ts';
+import { calculateBarterUnitPrice, effectiveBarterSkill, reconcileCapsDifference } from './barter.ts';
 import {
   createDefaultEnemyLootTables,
   resolveEnemyLootTable,
@@ -1472,4 +1474,110 @@ test('Caps adjustments reject overdrafts and party splitting conserves the award
   assert.deepEqual(shares, [4, 4, 3]);
   assert.equal(shares?.reduce((total, share) => total + share, 0), 11);
   assert.equal(splitCapsEvenly(-1, 3), null);
+});
+
+function barterTestCharacter(id: string, overrides: Partial<Character> = {}): Character {
+  return { ...createDefaultPlayerCharacter(id), ...overrides };
+}
+
+test('Barter skill scales offers, including Master Trader, Salesman, and condition', () => {
+  assert.equal(calculateBarterUnitPrice(100, 50, 50, 100), 100);
+  assert.equal(calculateBarterUnitPrice(100, 150, 50, 100), 60);
+  assert.equal(calculateBarterUnitPrice(100, 50, 50, 40), 40);
+  const base = createDefaultPlayerCharacter('barter-skill');
+  const character = barterTestCharacter('barter-skill', {
+    skills: { ...base.skills, barter: 50 },
+    perks: [{ perkId: 'master_trader', rank: 1 }, { perkId: 'salesman', rank: 1 }] as Character['perks'],
+  });
+  const skill = effectiveBarterSkill(character);
+  assert.equal(skill, 100);
+  assert.equal(calculateBarterUnitPrice(100, skill, 50), 75);
+});
+
+test('Barter reconciliation balances net Caps value with Caps or convertible currency', () => {
+  const custom: CampaignCurrency[] = [{ id: 'scrip', name: 'Scrip', capsPerUnit: 10 }];
+  assert.deepEqual(reconcileCapsDifference({
+    leftValue: 150,
+    rightValue: 100,
+    leftWallet: { caps: 0 },
+    rightWallet: { caps: 80 },
+    currencies: custom,
+  }), { debtor: 'right', capsEquivalent: 50, currencyId: 'caps', currencyQuantity: 50 });
+  assert.deepEqual(reconcileCapsDifference({
+    leftValue: 150,
+    rightValue: 100,
+    leftWallet: {},
+    rightWallet: { scrip: 5 },
+    currencies: custom,
+  }), { debtor: 'right', capsEquivalent: 50, currencyId: 'scrip', currencyQuantity: 5 });
+});
+
+test('Barter transfers inventory and Caps atomically and requires mutual acceptance', () => {
+  const first = barterTestCharacter('barter-first', {
+    inventoryItems: [{ category: 'ammo', itemId: 'rounds', quantity: 4 }],
+  });
+  const second = barterTestCharacter('barter-second', { caps: 7 });
+  const deal: CampaignBarterSession = {
+    id: 'party-deal',
+    kind: 'player',
+    leftCharacterId: first.id,
+    rightCharacterId: second.id,
+    leftOffer: [{ itemType: 'ammo', itemId: 'rounds', quantity: 2 }],
+    rightOffer: [{ itemType: 'caps', itemId: 'caps', quantity: 3 }],
+    leftAccepted: true,
+    rightAccepted: true,
+  };
+  const result = applyBarterDeal([first, second], [], deal);
+  assert.ok(result);
+  assert.equal(result.characters[0].inventoryItems?.[0].quantity, 2);
+  assert.equal(result.characters[0].caps, 3);
+  assert.equal(result.characters[1].caps, 4);
+  assert.equal(result.characters[1].inventoryItems?.[0].quantity, 2);
+  assert.equal(applyBarterDeal([first, second], [], { ...deal, rightAccepted: false }), null);
+  assert.equal(applyBarterDeal([first, second], [], {
+    ...deal,
+    leftOffer: [{ itemType: 'ammo', itemId: 'rounds', quantity: 99 }],
+  }), null);
+  assert.equal(first.inventoryItems?.[0].quantity, 4);
+  assert.equal(second.caps, 7);
+});
+
+test('Merchant barter transfers stock and Caps reserves in one validated deal', () => {
+  const buyer = barterTestCharacter('merchant-buyer', {
+    caps: 50,
+    inventoryItems: [{ category: 'ammo', itemId: 'shells', quantity: 8 }],
+  });
+  const shop: CampaignMerchantShop = {
+    id: 'merchant-shop',
+    name: 'Trading Post',
+    capsReserve: 10,
+    stock: [{
+      id: 'rifle-row',
+      itemType: 'weapon',
+      itemId: 'rifle',
+      quantity: 2,
+      price: 40,
+      currencyId: 'caps',
+    }],
+  };
+  const deal: CampaignBarterSession = {
+    id: 'merchant-deal',
+    kind: 'merchant',
+    shopId: shop.id,
+    leftCharacterId: buyer.id,
+    leftOffer: [
+      { itemType: 'caps', itemId: 'caps', quantity: 15 },
+      { itemType: 'ammo', itemId: 'shells', quantity: 3 },
+    ],
+    rightOffer: [{ itemType: 'weapon', itemId: 'rifle', quantity: 1 }],
+    leftAccepted: true,
+    rightAccepted: true,
+  };
+  const result = applyBarterDeal([buyer], [shop], deal);
+  assert.ok(result);
+  assert.equal(result.characters[0].caps, 35);
+  assert.equal(result.characters[0].inventoryItems?.find(item => item.itemId === 'shells')?.quantity, 5);
+  assert.equal(result.characters[0].inventoryWeaponCounts?.rifle, 1);
+  assert.equal(result.shops[0].capsReserve, 25);
+  assert.equal(result.shops[0].stock[0].quantity, 1);
 });

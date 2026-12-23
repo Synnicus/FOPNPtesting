@@ -654,12 +654,38 @@ export interface CampaignMerchantStock {
   /** Price per item in the selected currency. */
   price: number;
   currencyId: string;
+  conditionPercent?: number;
 }
 
 export interface CampaignMerchantShop {
   id: string;
   name: string;
+  ownerName?: string;
+  portraitDataUri?: string;
+  barterSkill?: number;
+  capsReserve?: number;
+  currencyReserves?: Record<string, number>;
   stock: CampaignMerchantStock[];
+}
+
+/** Ephemeral peer-to-peer barter state; it is never written into a campaign save. */
+export interface BarterOfferItem {
+  itemType: CampaignLootItemType;
+  itemId: string;
+  quantity: number;
+  conditionPercent?: number;
+}
+
+export interface CampaignBarterSession {
+  id: string;
+  kind: 'merchant' | 'player';
+  shopId?: string;
+  leftCharacterId: string;
+  rightCharacterId?: string;
+  leftOffer: BarterOfferItem[];
+  rightOffer: BarterOfferItem[];
+  leftAccepted: boolean;
+  rightAccepted: boolean;
 }
 
 export interface CampaignMapMarker {

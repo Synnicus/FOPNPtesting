@@ -386,6 +386,12 @@ export default function MultiplayerLobby() {
                   {m.peers.map(peer => {
                     const assignedCharacter = playerCharacters.find(item => item.id === m.assignments[peer.userId]);
                     const canAssign = m.role === 'host' && !peer.roles.includes('admin');
+                    const otherAssignedCharacter = playerCharacters.find(item =>
+                      item.id !== assignedCharacter?.id && Object.values(m.assignments).includes(item.id));
+                    const canTrade = !!assignedCharacter && !peer.roles.includes('admin')
+                      && (m.role === 'player'
+                        ? !!m.assignedCharacter && assignedCharacter.id !== m.assignedCharacter.id
+                        : !!otherAssignedCharacter);
                     const speaking = !!m.playerForCharacter(m.assignments[peer.userId])?.speaking;
                     const peerCopyStatus = peer.roles.includes('admin')
                       ? 'HOST'
@@ -430,6 +436,21 @@ export default function MultiplayerLobby() {
                       >
                         {peerCopyStatus.toUpperCase()}
                       </Text>
+                      {canTrade ? (
+                        <TouchableOpacity
+                          testID={`multiplayer-trade-${peer.userId}`}
+                          accessibilityRole="button"
+                          accessibilityLabel={`Trade with ${assignedCharacter?.name ?? peer.displayName}`}
+                          onPress={() => {
+                            if (!assignedCharacter) return;
+                            if (m.role === 'player') void m.requestPlayerTrade(assignedCharacter.id);
+                            else if (otherAssignedCharacter) m.openPlayerTrade(otherAssignedCharacter.id, assignedCharacter.id);
+                          }}
+                          style={{ minHeight: 32, justifyContent: 'center', paddingHorizontal: 8, borderWidth: 1, borderColor: c.primary, borderRadius: 6, backgroundColor: c.card }}
+                        >
+                          <Text style={{ color: c.primary, fontSize: 8, fontFamily: 'Inter_700Bold' }}>TRADE</Text>
+                        </TouchableOpacity>
+                      ) : null}
                     </View>
                     );
                   })}

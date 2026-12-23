@@ -14,6 +14,7 @@ import { publishReplica, setReplicaEndTurn, setReplicaUploader } from '@/data/re
 import { Platform } from 'react-native';
 import { router } from 'expo-router';
 import { useApp } from '@/context/AppContext';
+import type { CampaignBarterSession } from '@/context/types';
 import { useVaultRadioStatus } from '@/context/VaultRadioContext';
 import { computeBoardFogState } from '@/data/fogOfWar';
 import { isVaultRadioBroadcastState, type VaultRadioBroadcastState } from '@/data/vaultRadio';
@@ -46,6 +47,7 @@ import {
   type PlayerDMResponseIntent,
   type PlayerIntentResult,
   type PlayerTokenMoveIntent,
+  isValidBarterSession,
   type SessionParticipantProfile,
   type SessionSnapshot,
 } from '@/data/multiplayer';
@@ -322,6 +324,13 @@ interface MultiplayerContextValue {
   /** Players: animation events (moves, attacks, damage, healing, stance changes) from the GM. */
   subscribeSyncEvents: (listener: (events: SyncEvent[]) => void) => () => void;
   assignedCharacter: AssignedCharacterSheet | null;
+  barterSession: CampaignBarterSession | null;
+  openMerchantBarter: (shopId: string, characterId: string, pushToPlayer?: boolean) => void;
+  openPlayerTrade: (leftCharacterId: string, rightCharacterId: string) => void;
+  requestPlayerTrade: (partnerCharacterId: string) => Promise<void>;
+  updateBarterSession: (session: CampaignBarterSession) => Promise<void>;
+  acceptBarterSession: () => Promise<void>;
+  closeBarterSession: () => void;
   dmMessages: PlayerDMMessage[];
   assignments: Record<string, string>;
   selfUserId: string | null;
@@ -396,6 +405,7 @@ export function MultiplayerProvider({ children }: { children: React.ReactNode })
   const lastCharacterArtworkRef = useRef<CharacterArtworkSnapshot>([]);
   const syncListenersRef = useRef(new Set<(events: SyncEvent[]) => void>());
   const [assignedCharacter, setAssignedCharacter] = useState<AssignedCharacterSheet | null>(null);
+  const [barterSession, setBarterSessionState] = useState<CampaignBarterSession | null>(null);
   const [intentResult, setIntentResult] = useState<PlayerIntentResult | null>(null);
   const [combatVisualizerRequested, setCombatVisualizerRequested] = useState(false);
   const [requests, setRequests] = useState<PlayerDMMessage[]>([]);
@@ -483,6 +493,10 @@ export function MultiplayerProvider({ children }: { children: React.ReactNode })
   const publicDiceRollActionRef = useRef<import('trystero').MessageAction<PublicDiceRollRequest> | null>(null);
   const playerMoveActionRef = useRef<import('trystero').MessageAction<PlayerTokenMoveIntent> | null>(null);
   const playerCombatActionRef = useRef<import('trystero').MessageAction<PlayerCombatActionIntent> | null>(null);
+  const barterSessionActionRef = useRef<import('trystero').MessageAction<CampaignBarterSession | null> | null>(null);
+  const barterSessionRef = useRef<CampaignBarterSession | null>(barterSession);
+  const barterBroadcastRef = useRef(true);
+  barterSessionRef.current = barterSession;
   const playerAssignmentActionRef = useRef<import('trystero').MessageAction<PlayerCharacterAssignmentIntent> | null>(null);
   const replicaPushActionRef = useRef<import('trystero').MessageAction<{ refresh: true }> | null>(null);
   const replicaStatusActionRef = useRef<import('trystero').MessageAction<PlayerCampaignCopyStatusIntent> | null>(null);
@@ -542,6 +556,24 @@ export function MultiplayerProvider({ children }: { children: React.ReactNode })
   assignmentsRef.current = assignments;
   const restrictPlayersRef = useRef(restrictPlayers);
   restrictPlayersRef.current = restrictPlayers;
+  const publishBarterSession = useCallback((next: CampaignBarterSession | null, broadcast = true) => {
+    const previous = barterSessionRef.current;
+    barterSessionRef.current = next;
+    barterBroadcastRef.current = broadcast;
+    setBarterSessionState(next);
+    if (!isHostRef.current || !broadcast) return;
+    const room = roomRef.current;
+    const action = barterSessionActionRef.current;
+    if (!room || !action) return;
+    const participantIds = new Set([
+      ...(next ? [next.leftCharacterId, ...(next.rightCharacterId ? [next.rightCharacterId] : [])] : []),
+      ...(previous ? [previous.leftCharacterId, ...(previous.rightCharacterId ? [previous.rightCharacterId] : [])] : []),
+    ]);
+    for (const [peerId, peer] of Object.entries(room.getPeers())) {
+      if (peer.roles.includes('admin') || !peer.userId || !participantIds.has(assignmentsRef.current[peer.userId])) continue;
+      action.send(next, { target: peerId }).catch(() => {});
+    }
+  }, []);
 
   const available = Platform.OS === 'web';
 
@@ -812,6 +844,10 @@ export function MultiplayerProvider({ children }: { children: React.ReactNode })
     publicDiceRollActionRef.current = null;
     playerMoveActionRef.current = null;
     playerCombatActionRef.current = null;
+    barterSessionActionRef.current = null;
+    barterSessionRef.current = null;
+    barterBroadcastRef.current = true;
+    setBarterSessionState(null);
     playerAssignmentActionRef.current = null;
     replicaPushActionRef.current = null;
     replicaStatusActionRef.current = null;
@@ -1040,6 +1076,7 @@ export function MultiplayerProvider({ children }: { children: React.ReactNode })
       const responseAction = makeBoundedAction<PlayerDMResponseIntent>('player-dm-response', { roles: 'admin' });
       const playerMoveAction = makeBoundedAction<PlayerTokenMoveIntent>('player-token-move');
       const playerCombatAction = makeBoundedAction<PlayerCombatActionIntent>('player-combat-action');
+      const barterSessionAction = makeBoundedAction<CampaignBarterSession | null>('campaign-barter-session', { roles: 'admin' });
       const playerAssignmentAction = makeBoundedAction<PlayerCharacterAssignmentIntent>('player-character-assignment');
       const playerAppearanceAction = makeBoundedAction<PlayerAppearanceUpdateIntent>('player-appearance-update');
       const playerCharacterEditAction = makeBoundedAction<PlayerCharacterEditIntent>('player-update-assigned-character');
@@ -1074,6 +1111,7 @@ export function MultiplayerProvider({ children }: { children: React.ReactNode })
       responseActionRef.current = responseAction;
       playerMoveActionRef.current = playerMoveAction;
       playerCombatActionRef.current = playerCombatAction;
+      barterSessionActionRef.current = barterSessionAction;
       playerAssignmentActionRef.current = playerAssignmentAction;
       replicaPushActionRef.current = replicaPushAction;
       replicaStatusActionRef.current = replicaStatusAction;
@@ -1734,6 +1772,14 @@ export function MultiplayerProvider({ children }: { children: React.ReactNode })
           });
         }
       }));
+      unsubsRef.current.push(barterSessionAction.onMessage((incoming, ctx) => {
+        if (isHostRef.current || !ctx.roles.includes('admin')) return;
+        if (incoming === null) {
+          setBarterSessionState(null);
+          return;
+        }
+        if (isValidBarterSession(incoming)) setBarterSessionState(incoming);
+      }));
       unsubsRef.current.push(playerCombatAction.onMessage((intent, ctx) => {
         if (!isHostRef.current || ctx.roles.includes('admin') || !validatePlayerCombatAction(intent)) return;
         const rejected = allowIntent(
@@ -1741,7 +1787,7 @@ export function MultiplayerProvider({ children }: { children: React.ReactNode })
           intent.characterId,
           ctx.peerId,
           intent.stage === undefined || intent.stage === 'action',
-          intent.stage !== 'loot-claim' && intent.stage !== 'shop-purchase',
+          intent.stage !== 'loot-claim' && intent.stage !== 'shop-purchase' && intent.stage !== 'barter',
         );
         if (rejected) return reportIntent(ctx.peerId, { id: intent.id, ok: false, message: rejected });
         const current = latestAppRef.current;
@@ -1775,6 +1821,73 @@ export function MultiplayerProvider({ children }: { children: React.ReactNode })
             ok: purchased,
             message: purchased ? 'Purchase completed by the host.' : 'The stock, price, or your funds changed. Refresh and try again.',
           });
+        }
+        if (intent.stage === 'barter') {
+          const command = intent.barterAction!;
+          if (command.type === 'open-player') {
+            const partnerId = command.partnerCharacterId;
+            const initiator = current.characters.find(character =>
+              character.id === intent.characterId && character.type === 'pc' && !character.inStorage && !character.vehicle);
+            const partner = partnerId ? current.characters.find(character =>
+              character.id === partnerId && character.type === 'pc' && !character.inStorage && !character.vehicle) : null;
+            const partnerUserId = partnerId
+              ? Object.entries(assignmentsRef.current).find(([, assignedId]) => assignedId === partnerId)?.[0]
+              : undefined;
+            const partnerPeerId = partnerUserId
+              ? Object.entries(room.getPeers()).find(([peerId, peer]) =>
+                peerId !== ctx.peerId && peer.userId === partnerUserId && !peer.roles.includes('admin'))?.[0]
+              : undefined;
+            if (!initiator || !partner || !partnerPeerId || !partnerId || partnerId === intent.characterId) {
+              return reportIntent(ctx.peerId, { id: intent.id, ok: false, message: 'Both characters must be assigned to connected players before trading.' });
+            }
+            const session: CampaignBarterSession = {
+              id: `barter-${Date.now()}-${Math.random().toString(36).slice(2, 8)}`,
+              kind: 'player',
+              leftCharacterId: initiator.id,
+              rightCharacterId: partner.id,
+              leftOffer: [],
+              rightOffer: [],
+              leftAccepted: false,
+              rightAccepted: false,
+            };
+            publishBarterSession(session);
+            return reportIntent(ctx.peerId, { id: intent.id, ok: true, message: 'Trade opened for both players.' });
+          }
+          const activeSession = barterSessionRef.current;
+          if (!activeSession || command.sessionId !== activeSession.id) {
+            return reportIntent(ctx.peerId, { id: intent.id, ok: false, message: 'That trade is no longer open.' });
+          }
+          const side = intent.characterId === activeSession.leftCharacterId ? 'left'
+            : intent.characterId === activeSession.rightCharacterId ? 'right' : null;
+          if (!side) return reportIntent(ctx.peerId, { id: intent.id, ok: false, message: 'Your character is not part of this trade.' });
+          if (command.type === 'cancel') {
+            publishBarterSession(null);
+            return reportIntent(ctx.peerId, { id: intent.id, ok: true, message: 'Trade cancelled.' });
+          }
+          let updatedSession = activeSession;
+          if (command.type === 'update' && command.session) {
+            updatedSession = {
+              ...activeSession,
+              ...(side === 'left'
+                ? { leftOffer: command.session.leftOffer, leftAccepted: false, rightAccepted: false }
+                : { rightOffer: command.session.rightOffer, leftAccepted: false, rightAccepted: false }),
+            };
+          } else if (command.type === 'accept') {
+            updatedSession = side === 'left'
+              ? { ...activeSession, leftAccepted: true }
+              : { ...activeSession, rightAccepted: true };
+          } else {
+            return reportIntent(ctx.peerId, { id: intent.id, ok: false, message: 'That trade update is invalid.' });
+          }
+          if (updatedSession.leftAccepted && updatedSession.rightAccepted) {
+            if (!current.completeBarterDeal(updatedSession)) {
+              return reportIntent(ctx.peerId, { id: intent.id, ok: false, message: 'The items or funds changed. Refresh the offer and try again.' });
+            }
+            publishBarterSession(null);
+            return reportIntent(ctx.peerId, { id: intent.id, ok: true, message: 'Trade completed.' });
+          }
+          publishBarterSession(updatedSession);
+          return reportIntent(ctx.peerId, { id: intent.id, ok: true, message: 'Trade updated.' });
         }
         const combatFx = intent.combatFx;
         const attackerOwnedByPlayer = !!combatFx && combatFxAttackerBelongsToCharacter(
@@ -2536,6 +2649,115 @@ export function MultiplayerProvider({ children }: { children: React.ReactNode })
     });
   }, [role]);
 
+  const openMerchantBarter = useCallback((shopId: string, characterId: string, pushToPlayer = false) => {
+    if (role !== 'host') return;
+    const shop = app.merchantShops.find(item => item.id === shopId);
+    const character = app.characters.find(item => item.id === characterId && item.type === 'pc' && !item.inStorage);
+    if (!shop || !character) return;
+    const session: CampaignBarterSession = {
+      id: `barter-${Date.now()}-${Math.random().toString(36).slice(2, 8)}`,
+      kind: 'merchant',
+      shopId,
+      leftCharacterId: characterId,
+      leftOffer: [],
+      rightOffer: [],
+      leftAccepted: false,
+      rightAccepted: false,
+    };
+    publishBarterSession(session, pushToPlayer);
+  }, [app.characters, app.merchantShops, publishBarterSession, role]);
+
+  const openPlayerTrade = useCallback((leftCharacterId: string, rightCharacterId: string) => {
+    if (role !== 'host' || !leftCharacterId || !rightCharacterId || leftCharacterId === rightCharacterId) return;
+    const bothPc = [leftCharacterId, rightCharacterId].every(id => app.characters.some(character =>
+      character.id === id && character.type === 'pc' && !character.inStorage && !character.vehicle));
+    if (!bothPc) return;
+    publishBarterSession({
+      id: `barter-${Date.now()}-${Math.random().toString(36).slice(2, 8)}`,
+      kind: 'player',
+      leftCharacterId,
+      rightCharacterId,
+      leftOffer: [],
+      rightOffer: [],
+      leftAccepted: false,
+      rightAccepted: false,
+    });
+  }, [app.characters, publishBarterSession, role]);
+
+  const requestPlayerTrade = useCallback(async (partnerCharacterId: string) => {
+    if (role !== 'player' || !assignedCharacter) throw new Error('Only an assigned player can request a party trade.');
+    await submitCombatAction({
+      characterId: assignedCharacter.id,
+      kind: 'interact',
+      summary: 'Request party trade',
+      apCost: 0,
+      stage: 'barter',
+      barterAction: { type: 'open-player', partnerCharacterId },
+    });
+  }, [assignedCharacter, role, submitCombatAction]);
+
+  const updateBarterSession = useCallback(async (session: CampaignBarterSession) => {
+    if (!isValidBarterSession(session)) throw new Error('That trade offer is invalid.');
+    if (role === 'host') {
+      publishBarterSession(session, barterBroadcastRef.current);
+      return;
+    }
+    if (role !== 'player' || !assignedCharacter) throw new Error('Join a session and select an assigned character first.');
+    await submitCombatAction({
+      characterId: assignedCharacter.id,
+      kind: 'interact',
+      summary: 'Update barter offer',
+      apCost: 0,
+      stage: 'barter',
+      barterAction: { type: 'update', sessionId: session.id, session },
+    });
+  }, [assignedCharacter, publishBarterSession, role, submitCombatAction]);
+
+  const acceptBarterSession = useCallback(async () => {
+    const session = barterSessionRef.current;
+    if (!session) return;
+    if (role === 'host') {
+      if (session.kind !== 'merchant') return;
+      const approved = barterBroadcastRef.current
+        ? { ...session, rightAccepted: true }
+        : { ...session, leftAccepted: true, rightAccepted: true };
+      if (approved.leftAccepted && app.completeBarterDeal(approved)) {
+        publishBarterSession(null, barterBroadcastRef.current);
+      } else {
+        publishBarterSession(approved, barterBroadcastRef.current);
+      }
+      return;
+    }
+    if (role !== 'player' || !assignedCharacter) return;
+    await submitCombatAction({
+      characterId: assignedCharacter.id,
+      kind: 'interact',
+      summary: 'Accept barter offer',
+      apCost: 0,
+      stage: 'barter',
+      barterAction: { type: 'accept', sessionId: session.id },
+    });
+  }, [app, assignedCharacter, publishBarterSession, role, submitCombatAction]);
+
+  const closeBarterSession = useCallback(() => {
+    const session = barterSessionRef.current;
+    if (!session) return;
+    if (role === 'host') {
+      publishBarterSession(null, barterBroadcastRef.current);
+      return;
+    }
+    if (role === 'player' && assignedCharacter) {
+      void submitCombatAction({
+        characterId: assignedCharacter.id,
+        kind: 'interact',
+        summary: 'Cancel barter offer',
+        apCost: 0,
+        stage: 'barter',
+        barterAction: { type: 'cancel', sessionId: session.id },
+      }).catch(() => setBarterSessionState(null));
+    }
+  }, [assignedCharacter, publishBarterSession, role, submitCombatAction]);
+
   const submitPublicDiceRoll = useCallback(async (formula: string) => {
     if (role !== 'player') throw new Error('Only connected players need to request a GM dice roll.');
     const parsed = parseDiceFormula(formula);
@@ -3015,7 +3237,7 @@ export function MultiplayerProvider({ children }: { children: React.ReactNode })
     discordActivityError: discordInviteError ?? discordPresenceError, discordChannelId, discordConfigMissing,
      discordParticipants, discordCurrentUserName, snapshot, liveCombat,
      liveCombatSessions: Object.values(liveCombatSessions).sort((a, b) => b.sentAt - a.sentAt),
-      publishLiveCombat, syncedBoard, characterArtwork, replicaReady: role === 'player' && !!replicaData && !!syncedBoard, replicaStatus: { campaignCopy: !!replicaData, board: !!syncedBoard, error: replicaTransferError }, playerCampaignCopyStatuses, remoteAims, publishAim, syncProgress, subscribeSyncEvents, assignedCharacter, dmMessages: privateDMHistory, assignments, selfUserId, displayName, passphrase, lastSession,
+      publishLiveCombat, syncedBoard, characterArtwork, replicaReady: role === 'player' && !!replicaData && !!syncedBoard, replicaStatus: { campaignCopy: !!replicaData, board: !!syncedBoard, error: replicaTransferError }, playerCampaignCopyStatuses, remoteAims, publishAim, syncProgress, subscribeSyncEvents, assignedCharacter, barterSession, openMerchantBarter, openPlayerTrade, requestPlayerTrade, updateBarterSession, acceptBarterSession, closeBarterSession, dmMessages: privateDMHistory, assignments, selfUserId, displayName, passphrase, lastSession,
     restrictPlayers, playerControlsRestricted: playerControlsRestricted(role, restrictPlayers),
     autoAcceptPlayerSheetEdits, pendingCharacterEdits: pendingCharacterEdits.map(({ intent: _intent, ...item }) => item),
     setRestrictPlayers, setAutoAcceptPlayerSheetEdits, resolveCharacterEdit, submitPlayerCharacterEdit,

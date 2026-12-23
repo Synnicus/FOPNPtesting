@@ -127,7 +127,7 @@ test('visualizer stages successful trap placements for adjustment before confirm
   assert.match(blastPanel, /PLACE MINES & TRAPS/);
   assert.match(blastPanel, /Search mines and traps/);
   assert.match(blastPanel, /AOE DAMAGE/);
-  assert.match(blastPanel, /OPEN AOE DAMAGE/);
+  assert.match(blastPanel, /APPLY \/ CONFIRM BLAST/);
   assert.match(visualizer, /traps=\{app\.allWeapons\.filter\(weapon => weapon\.category === 'minesTraps'\)\}/);
   assert.match(visualizer, /onTrapPlacementRequest\(pendingTrapPlacementId, cell\)/);
   assert.match(source, /setPendingLayPlacementCell\(cell\)/);
@@ -162,11 +162,29 @@ test('visualizer trap placement is a GM action with no selected-character or AP 
 
 test('AOE resolver opens with a configured profile even without an impact or automatic targets', () => {
   const blastPanel = readFileSync(new URL('../components/tactical/BlastPanel.tsx', import.meta.url), 'utf8');
-  assert.match(blastPanel, /label="OPEN AOE DAMAGE"[\s\S]*?onPress=\{\(\) => props\.onConfirm\(profile\.id, final\)\}/);
+  assert.match(blastPanel, /label="APPLY \/ CONFIRM BLAST"[\s\S]*?onPress=\{\(\) => props\.onConfirm\(profile\.id, final\)\}/);
   assert.doesNotMatch(blastPanel, /disabled=\{!props\.impact \|\| !Object\.keys\(final\)\.length\}/);
-  assert.match(blastPanel, /choose blast zones there/);
+  assert.match(blastPanel, /does not apply damage until you resolve it there/);
   assert.match(source, /setAreaAttackPreset\(\{ kind: profile\.effects\[0\]\.kind, rawDamage: 0, profileId, targetZones: assignments/);
   assert.match(source, /setShowAreaAttack\(true\)/);
+});
+
+test('blast placer activates from the toolbar or weapon HUD and drags without panning the board', () => {
+  const visualizer = readFileSync(new URL('../components/CombatVisualizerModal.tsx', import.meta.url), 'utf8');
+  const hud = readFileSync(new URL('../components/tactical/CombatHudDock.tsx', import.meta.url), 'utf8');
+  const blastPanel = readFileSync(new URL('../components/tactical/BlastPanel.tsx', import.meta.url), 'utf8');
+  const board2d = readFileSync(new URL('../components/tactical/BoardCanvas.tsx', import.meta.url), 'utf8');
+  const board3d = readFileSync(new URL('../components/tactical/Board3DCanvas.tsx', import.meta.url), 'utf8');
+  assert.match(visualizer, /const activateBlastPlacement = \(profileId\?: string\)/);
+  assert.match(visualizer, /p\.activeBlastProfileId/);
+  assert.match(visualizer, /x\.t === 'blast' \? activateBlastPlacement\(\)/);
+  assert.match(hud, /testID="combat-hud-open-blast"/);
+  assert.match(hud, /selectedHudWeapon\?\.modes\.some\(mode => mode\.key === 'B'\)/);
+  assert.match(visualizer, /blastPlacementActive=\{tab === 'blast' && !pendingTrapPlacementId\}/);
+  assert.match(board2d, /blastPlacementActive[\s\S]*?onHover/);
+  assert.match(board3d, /blastPlacementActive[\s\S]*?onHover/);
+  assert.match(visualizer, /blastTargetIds=\{blastTargetIds\}/);
+  assert.match(blastPanel, /targets highlighted/);
 });
 
 test('AOE profile choices wrap onto more rows instead of requiring horizontal scrolling', () => {

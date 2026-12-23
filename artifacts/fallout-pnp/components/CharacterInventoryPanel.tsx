@@ -51,6 +51,8 @@ interface Props {
   currencies?: readonly CampaignCurrency[];
   canAdjustCaps?: boolean;
   onCapsChange?: (characterId: string, change: number, reason?: string) => boolean;
+  tradePartners?: readonly { id: string; name: string }[];
+  onTradeWithPartyMember?: (characterId: string) => void;
 }
 
 function weightLabel(weight: number | undefined, ammoWeightEnabled = true): string {
@@ -73,6 +75,8 @@ export function CharacterInventoryPanel({
   currencies = [],
   canAdjustCaps = false,
   onCapsChange = () => false,
+  tradePartners = [],
+  onTradeWithPartyMember,
 }: Props) {
   const colors = useColors();
   const [picker, setPicker] = useState<PickerCategory | null>(null);
@@ -348,6 +352,28 @@ export function CharacterInventoryPanel({
   });
   return (
     <View style={{ gap: 12 }}>
+      {tradePartners.length ? (
+        <View style={{ padding: 12, borderWidth: 1, borderColor: colors.primary + '66', borderRadius: colors.radius, backgroundColor: colors.secondary, gap: 8 }}>
+          <Text style={{ fontSize: 10, fontFamily: 'Inter_700Bold', color: colors.primary, letterSpacing: 1 }}>
+            TRADE WITH PARTY MEMBER
+          </Text>
+          <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: 6 }}>
+            {tradePartners.map(partner => (
+              <TouchableOpacity
+                key={partner.id}
+                testID={`inventory-trade-${partner.id}`}
+                accessibilityRole="button"
+                accessibilityLabel={`Trade with ${partner.name}`}
+                onPress={() => onTradeWithPartyMember?.(partner.id)}
+                style={{ minHeight: 36, flexDirection: 'row', alignItems: 'center', gap: 6, paddingHorizontal: 10, borderWidth: 1, borderColor: colors.primary, borderRadius: 6, backgroundColor: colors.card }}
+              >
+                <Feather name="repeat" size={13} color={colors.primary} />
+                <Text numberOfLines={1} style={{ maxWidth: 130, color: colors.primary, fontSize: 9, fontFamily: 'Inter_700Bold' }}>{partner.name}</Text>
+              </TouchableOpacity>
+            ))}
+          </View>
+        </View>
+      ) : null}
       <View style={{
         padding: 14,
         borderRadius: colors.radius,

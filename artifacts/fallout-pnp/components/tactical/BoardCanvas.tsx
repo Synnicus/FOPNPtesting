@@ -65,6 +65,7 @@ interface Props {
   pathColor?: string;
   freeMovementEnabled?: boolean;
   freeMovementActive?: boolean;
+  blastPlacementActive?: boolean;
   fogPlayerView?: boolean;
   fogBrushMode?: FogBrushMode | null;
   onFogBrushCell?: (cell: BoardCell, mode: FogBrushMode) => void;
@@ -72,6 +73,7 @@ interface Props {
   sightlineColor?: string;
   impact?: BoardCell | null;
   blastZoneCells?: BoardCellHighlight[];
+  blastTargetIds?: readonly string[];
   shotAnimations?: readonly BoardShotAnimation[];
   meleeAnimations?: readonly BoardMeleeAnimation[];
   rangedMotionAnimations?: readonly BoardRangedMotionAnimation[];
@@ -398,6 +400,14 @@ const BoardCanvas = forwardRef<BoardCanvasHandle, Props>(function BoardCanvas(pr
         paintFogAt(g.sx + gs.dx, g.sy + gs.dy);
         return;
       }
+      if (propsRef.current.blastPlacementActive) {
+        if (Math.hypot(gs.dx, gs.dy) > 6) g.moved = true;
+        if (g.moved) {
+          const cell = toCell(g.sx + gs.dx, g.sy + gs.dy);
+          propsRef.current.onHover?.(cell, hitAt(cell, g.sx + gs.dx, g.sy + gs.dy), cell);
+        }
+        return;
+      }
       const touches = e.nativeEvent.touches;
       if (touches && touches.length >= 2) {
         if (!propsRef.current.cameraControlsEnabled) { g.moved = true; return; }
@@ -663,6 +673,7 @@ const BoardCanvas = forwardRef<BoardCanvasHandle, Props>(function BoardCanvas(pr
     const deadCharacter = !!ch && !veh && ch.currentHp <= 0;
     const statusBadges = ch && !veh ? combatStatusBadgesFor(ch) : [];
     const targetingBand = props.targetingHighlights?.find(highlight => highlight.characterId === t.characterId)?.band;
+    const blastTargeted = props.blastTargetIds?.includes(t.characterId) ?? false;
     const targetingColor = targetingBand === 'inRange'
       ? c.targetInRange
       : targetingBand === 'longRange'
@@ -766,6 +777,7 @@ const BoardCanvas = forwardRef<BoardCanvasHandle, Props>(function BoardCanvas(pr
         opacity={drag?.kind === 'token' && drag.id === t.characterId ? 0.45 : 1}
         transform={`translate(${off.x + motionX} ${off.y + motionY})`}>
         {fp.map((f, i) => shape(f, sel ? c.primary : hue, role ?? (act ? c.primary : c.mutedForeground), `${t.characterId}-${i}`, veh ? 0.18 : 0.12))}
+        {blastTargeted ? <Circle cx={p.x} cy={p.y} r={tokenR + 5} fill="none" stroke={c.destructive} strokeWidth={3} strokeDasharray="6 4" /> : null}
         {props.showFacingIndicator && !veh ? (
           <G transform={`translate(${p.x} ${p.y}) rotate(${facing})`}>
             <Path
@@ -1101,7 +1113,7 @@ const BoardCanvas = forwardRef<BoardCanvasHandle, Props>(function BoardCanvas(pr
       paintFogAt(px, py);
       e.preventDefault?.();
     },
-    onPointerMove: (e: { nativeEvent: { locationX?: number; locationY?: number; offsetX?: number; offsetY?: number }; preventDefault?: () => void }) => {
+    onPointerMove: (e: { nativeEvent: { locationX?: number; locationY?: number; offsetX?: number; offsetY?: number; buttons?: number }; preventDefault?: () => void }) => {
       const px = e.nativeEvent.locationX ?? e.nativeEvent.offsetX;
       const py = e.nativeEvent.locationY ?? e.nativeEvent.offsetY;
       if (px === undefined || py === undefined) return;
@@ -1110,6 +1122,7 @@ const BoardCanvas = forwardRef<BoardCanvasHandle, Props>(function BoardCanvas(pr
         e.preventDefault?.();
         return;
       }
+      if (propsRef.current.blastPlacementActive && !e.nativeEvent.buttons) return;
       if (!propsRef.current.onHover) return;
       const cell = toCell(px, py);
       const position = propsRef.current.freeMovementActive ? toFreePosition(px, py) : cell;

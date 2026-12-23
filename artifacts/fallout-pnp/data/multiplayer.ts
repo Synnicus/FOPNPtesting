@@ -1,4 +1,4 @@
-import type { Armor, Character, CombatLogEntry, InitiativeEntry, NaturalProtection } from '../context/types';
+import type { Armor, BarterOfferItem, CampaignBarterSession, Character, CombatLogEntry, InitiativeEntry, NaturalProtection } from '../context/types';
 import type { CustomPerkDefinition, Fo3Appearance } from '../context/types';
 import { assetLengthFromId } from './multiplayerSync.ts';
 import { isCombatFxEvent, type CombatFxEvent } from './combatFx.ts';
@@ -207,7 +207,13 @@ export interface PlayerCombatActionIntent {
   apCost: number;
   targetCharacterId?: string;
   combatFx?: CombatFxEvent;
-  stage?: 'action' | 'spend' | 'result' | 'damage' | 'loot-claim' | 'shop-purchase';
+  stage?: 'action' | 'spend' | 'result' | 'damage' | 'loot-claim' | 'shop-purchase' | 'barter';
+  barterAction?: {
+    type: 'open-player' | 'update' | 'accept' | 'cancel';
+    partnerCharacterId?: string;
+    sessionId?: string;
+    session?: CampaignBarterSession;
+  };
   lootDropId?: string;
   shopId?: string;
   stockId?: string;
@@ -246,6 +252,38 @@ export interface PlayerAppearanceUpdateIntent {
 const safeId = (value: unknown): value is string =>
   typeof value === 'string' && value.length > 0 && value.length <= 128;
 
+function isBarterOffer(value: unknown): value is BarterOfferItem[] {
+  return Array.isArray(value) && value.length <= 40 && value.every(item =>
+    !!item && typeof item === 'object'
+      && Object.keys(item).every(key => ['itemType', 'itemId', 'quantity', 'conditionPercent'].includes(key))
+      && ['caps', 'currency', 'weapon', 'armor', 'ammo', 'consumable', 'tool'].includes(item.itemType)
+      && safeId(item.itemId)
+      && Number.isInteger(item.quantity) && item.quantity > 0 && item.quantity <= 1_000_000
+      && (item.conditionPercent === undefined
+        || (Number.isInteger(item.conditionPercent) && item.conditionPercent >= 0 && item.conditionPercent <= 100)),
+  );
+}
+
+export function isValidBarterSession(value: unknown): value is CampaignBarterSession {
+  if (!value || typeof value !== 'object') return false;
+  const session = value as Partial<CampaignBarterSession>;
+  return Object.keys(session).every(key => [
+    'id', 'kind', 'shopId', 'leftCharacterId', 'rightCharacterId',
+    'leftOffer', 'rightOffer', 'leftAccepted', 'rightAccepted',
+  ].includes(key))
+    && safeId(session.id)
+    && (session.kind === 'merchant' || session.kind === 'player')
+    && (session.shopId === undefined || safeId(session.shopId))
+    && safeId(session.leftCharacterId)
+    && (session.rightCharacterId === undefined || safeId(session.rightCharacterId))
+    && (session.kind !== 'player' || !!session.rightCharacterId)
+    && (session.kind !== 'merchant' || !!session.shopId)
+    && isBarterOffer(session.leftOffer)
+    && isBarterOffer(session.rightOffer)
+    && typeof session.leftAccepted === 'boolean'
+    && typeof session.rightAccepted === 'boolean';
+}
+
 export function validatePlayerTokenMove(value: unknown): value is PlayerTokenMoveIntent {
   if (!value || typeof value !== 'object' || jsonUtf8ByteLength(value) > MAX_MULTIPLAYER_PACKET_BYTES) return false;
   const intent = value as Partial<PlayerTokenMoveIntent>;
@@ -275,7 +313,15 @@ export function validatePlayerCombatAction(value: unknown): value is PlayerComba
     && (intent.targetCharacterId === undefined || safeId(intent.targetCharacterId));
   if (!baseValid) return false;
   if (intent.combatFx !== undefined && !isCombatFxEvent(intent.combatFx)) return false;
-  if (intent.stage !== undefined && !['action', 'spend', 'result', 'damage', 'loot-claim', 'shop-purchase'].includes(intent.stage)) return false;
+  if (intent.stage !== undefined && !['action', 'spend', 'result', 'damage', 'loot-claim', 'shop-purchase', 'barter'].includes(intent.stage)) return false;
+  if (intent.barterAction !== undefined) {
+    const barter = intent.barterAction;
+    if (!barter || typeof barter !== 'object'
+      || !['open-player', 'update', 'accept', 'cancel'].includes(barter.type)
+      || (barter.partnerCharacterId !== undefined && !safeId(barter.partnerCharacterId))
+      || (barter.sessionId !== undefined && !safeId(barter.sessionId))
+      || (barter.session !== undefined && !isValidBarterSession(barter.session))) return false;
+  }
   if (intent.lootDropId !== undefined && !safeId(intent.lootDropId)) return false;
   if (intent.shopId !== undefined && !safeId(intent.shopId)) return false;
   if (intent.stockId !== undefined && !safeId(intent.stockId)) return false;
@@ -307,6 +353,7 @@ export function validatePlayerCombatAction(value: unknown): value is PlayerComba
   if (intent.stage === 'loot-claim' && (intent.kind !== 'interact' || !intent.lootDropId || intent.apCost !== 0)) return false;
   if (intent.stage === 'shop-purchase' && (intent.kind !== 'interact' || !intent.shopId || !intent.stockId
     || !intent.quantity || intent.apCost !== 0)) return false;
+  if (intent.stage === 'barter' && (intent.kind !== 'interact' || intent.apCost !== 0 || !intent.barterAction)) return false;
   return true;
 }
 

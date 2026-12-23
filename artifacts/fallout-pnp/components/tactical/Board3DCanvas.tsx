@@ -134,6 +134,7 @@ interface Props {
   pathColor?: string;
   freeMovementEnabled?: boolean;
   freeMovementActive?: boolean;
+  blastPlacementActive?: boolean;
   fogPlayerView?: boolean;
   fogBrushMode?: FogBrushMode | null;
   onFogBrushCell?: (cell: BoardCell, mode: FogBrushMode) => void;
@@ -145,6 +146,7 @@ interface Props {
   aimedBodyPart?: VisualAimPart;
   impact?: BoardCell | null;
   blastZoneCells?: BoardCellHighlight[];
+  blastTargetIds?: readonly string[];
   shotAnimations?: readonly BoardShotAnimation[];
   meleeAnimations?: readonly BoardMeleeAnimation[];
   rangedMotionAnimations?: readonly BoardRangedMotionAnimation[];
@@ -1409,6 +1411,18 @@ function syncAimOverlay(runtime: Runtime, props: Props, color: ReturnType<typeof
     );
     ring.rotation.x = -Math.PI / 2;
     ring.position.set(point.x, 0.11, point.y);
+    group.add(ring);
+  }
+  for (const characterId of props.blastTargetIds ?? []) {
+    const token = tokenFor(characterId);
+    if (!token) continue;
+    const point = cellPoint(token, board.grid, CELL);
+    const ring = new THREE.Mesh(
+      new THREE.TorusGeometry(0.82, 0.035, 6, 40),
+      new THREE.MeshBasicMaterial({ color: colorHex(color.destructive), transparent: true, opacity: 0.95 }),
+    );
+    ring.rotation.x = -Math.PI / 2;
+    ring.position.set(point.x, 0.13, point.y);
     group.add(ring);
   }
 }
@@ -4948,6 +4962,15 @@ const Board3DCanvas = forwardRef<BoardCanvasHandle, Props>(function Board3DCanva
         paintFogAt(runtime, state.sx + gesture.dx, state.sy + gesture.dy);
         return;
       }
+      if (propsRef.current.blastPlacementActive) {
+        if (Math.hypot(gesture.dx, gesture.dy) > 6) state.moved = true;
+        if (state.moved) {
+          const picked = pickAt(runtime, state.sx + gesture.dx, state.sy + gesture.dy,
+            propsRef.current.board, propsRef.current.selectedId);
+          propsRef.current.onHover?.(picked.cell, picked.hit, picked.cell);
+        }
+        return;
+      }
       const touches = event.nativeEvent.touches ?? [];
       const start = state.start;
       if (touches.length >= 2) {
@@ -5075,6 +5098,7 @@ const Board3DCanvas = forwardRef<BoardCanvasHandle, Props>(function Board3DCanva
       const current = propsRef.current;
       const runtime = runtimeRef.current;
       if (!current.onHover || !runtime) return;
+      if (current.blastPlacementActive && !pointer.buttons) return;
       const x = pointer.locationX ?? pointer.offsetX;
       const y = pointer.locationY ?? pointer.offsetY;
       if (x === undefined || y === undefined) return;

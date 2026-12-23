@@ -26,7 +26,7 @@ import {
 } from '@/data/tacticalBoard';
 import { Platform } from 'react-native';
 import { Directory, Paths } from 'expo-file-system';
-import { Character, CharacterInventoryCategory, CharacterPerk, CombatLogEntry, InitiativeEntry, Injury, PositionType, SPECIALStats, Weapon, Armor, WeaponAmmoState, ActiveEffect, BestiaryTemplate, VehicleProfile, CampaignMap, CampaignTable, CampaignRaceTag, CampaignChemTag, CampaignRuleTag, CampaignRuleTagUsageCounts, CampaignStatusDefinition, CampaignStatusUsageCounts, CustomPerkDefinition, CustomRaceDefinition, CustomWeaponMod, CustomConsumable, CustomToolProfile, SkillType, CustomCombatVoiceProfile, CustomCombatWeaponSoundProfile, CatalogPortraitSelection, CatalogPortraitSettings, CampaignCurrency, CampaignLootBatch, CampaignMerchantShop, CampaignLootDrop, EMPTY_NATURAL_PROTECTION } from '@/context/types';
+import { CampaignBarterSession, Character, CharacterInventoryCategory, CharacterPerk, CombatLogEntry, InitiativeEntry, Injury, PositionType, SPECIALStats, Weapon, Armor, WeaponAmmoState, ActiveEffect, BestiaryTemplate, VehicleProfile, CampaignMap, CampaignTable, CampaignRaceTag, CampaignChemTag, CampaignRuleTag, CampaignRuleTagUsageCounts, CampaignStatusDefinition, CampaignStatusUsageCounts, CustomPerkDefinition, CustomRaceDefinition, CustomWeaponMod, CustomConsumable, CustomToolProfile, SkillType, CustomCombatVoiceProfile, CustomCombatWeaponSoundProfile, CatalogPortraitSelection, CatalogPortraitSettings, CampaignCurrency, CampaignLootBatch, CampaignMerchantShop, CampaignLootDrop, EMPTY_NATURAL_PROTECTION } from '@/context/types';
 import { BUILT_IN_WEAPONS, getWeaponAttackModes, getWeaponHands } from '@/data/weapons';
 import { BUILT_IN_ARMOR } from '@/data/armor';
 import { calcBaseSkills, calcMaxHP } from '@/data/derived';
@@ -44,7 +44,8 @@ import { isValidCharacterCaps } from '@/data/campaignCaps';
 import { awardCharacterCaps, changeCharacterCaps, splitCapsEvenly } from '@/data/campaignCaps';
 import { BUILT_IN_CURRENCIES, normalizeCampaignCurrencies } from '@/data/currencies';
 import { createDefaultEnemyLootTables, rollEnemyLoot, resolveEnemyLootTable, type CampaignLootCatalog } from '@/data/campaignLoot';
-import { isValidCampaignMerchantShops, normalizeCampaignMerchantShops } from '@/data/campaignCommerce';
+import { applyBarterDeal, isValidCampaignMerchantShops, normalizeCampaignMerchantShops } from '@/data/campaignCommerce';
+import { calculateBarterUnitPrice, effectiveBarterSkill } from '@/data/barter';
 import {
   applyEncounterPreset,
   createEncounterPreset,
@@ -1574,6 +1575,7 @@ interface AppContextValue extends AppState {
   generateDefeatedEnemyLoot: (enemyIds?: string[]) => number;
   claimLootDrop: (characterId: string, dropId: string) => boolean;
   purchaseMerchantStock: (characterId: string, shopId: string, stockId: string, quantity?: number) => boolean;
+  completeBarterDeal: (session: CampaignBarterSession) => boolean;
   saveEncounterPreset: (name: string) => EncounterPreset;
   storeEncounterPreset: (preset: EncounterPreset) => EncounterPreset;
   removeEncounterPreset: (presetId: string) => void;
@@ -5252,20 +5254,45 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
     const catalog = campaignLootCatalog(current);
     if (!resolveLootDropCatalogItem(catalog, stock.itemType, stock.itemId)) return false;
     const currency = catalog.currencies.find(item => item.id === stock.currencyId);
-    const totalPrice = stock.price * quantity;
+    const unitPrice = calculateBarterUnitPrice(
+      stock.price,
+      effectiveBarterSkill(buyer),
+      shop.barterSkill ?? 0,
+      stock.conditionPercent ?? 100,
+    );
+    const totalPrice = unitPrice * quantity;
     if (!currency || !Number.isSafeInteger(totalPrice) || totalPrice < 0) return false;
     const costCanBePaid = stock.currencyId === 'caps'
       ? isValidCharacterCaps(buyer.caps ?? 0) && (buyer.caps ?? 0) >= totalPrice
       : getInventoryItemQuantity(buyer.inventoryItems, 'currency', stock.currencyId) >= totalPrice;
     if (!costCanBePaid) return false;
+    const currentReserve = stock.currencyId === 'caps'
+      ? shop.capsReserve ?? 0
+      : shop.currencyReserves?.[stock.currencyId] ?? 0;
+    if (!Number.isSafeInteger(currentReserve + totalPrice) || currentReserve + totalPrice > 1_000_000_000) return false;
+    if (stock.itemType === 'weapon') {
+      if ((buyer.inventoryWeaponCounts?.[stock.itemId] ?? 0) + quantity > 1_000_000) return false;
+    } else {
+      const category: CharacterInventoryCategory = stock.itemType === 'armor' ? 'armor'
+        : stock.itemType === 'ammo' ? 'ammo'
+          : stock.itemType === 'tool' ? 'tool'
+            : stock.itemType === 'consumable' ? 'consumable'
+              : 'currency';
+      if (getInventoryItemQuantity(buyer.inventoryItems, category, stock.itemId) + quantity > 1_000_000) return false;
+    }
     setState(s => {
       const character = s.characters.find(item =>
         item.id === characterId && item.type === 'pc' && !item.inStorage && !item.vehicle);
       const targetShop = s.merchantShops.find(item => item.id === shopId);
       const targetStock = targetShop?.stock.find(item => item.id === stockId);
       if (!character || !targetShop || !targetStock || targetStock.quantity < quantity) return s;
-      const price = targetStock.price * quantity;
-      if (!Number.isInteger(price)) return s;
+      const price = calculateBarterUnitPrice(
+        targetStock.price,
+        effectiveBarterSkill(character),
+        targetShop.barterSkill ?? 0,
+        targetStock.conditionPercent ?? 100,
+      ) * quantity;
+      if (!Number.isSafeInteger(price) || price < 0) return s;
       let updatedCharacter: Character = character;
       if (targetStock.currencyId === 'caps') {
         const updated = changeCharacterCaps(character, -price);
@@ -5283,6 +5310,7 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
       }
       if (targetStock.itemType === 'weapon') {
         const existing = updatedCharacter.inventoryWeaponCounts?.[targetStock.itemId] ?? 0;
+        if (existing + quantity > 1_000_000) return s;
         updatedCharacter = {
           ...updatedCharacter,
           inventoryWeaponIds: [...new Set([...(updatedCharacter.inventoryWeaponIds ?? []), targetStock.itemId])],
@@ -5298,6 +5326,7 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
               : targetStock.itemType === 'consumable' ? 'consumable'
                 : 'currency';
         const existing = getInventoryItemQuantity(updatedCharacter.inventoryItems, category, targetStock.itemId);
+        if (existing + quantity > 1_000_000) return s;
         updatedCharacter = {
           ...updatedCharacter,
           inventoryItems: setInventoryItemQuantity(
@@ -5315,14 +5344,54 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
         kind: 'action',
         attackerId: characterId,
       };
+      const reserveAmount = targetStock.currencyId === 'caps'
+        ? (targetShop.capsReserve ?? 0) + price
+        : (targetShop.currencyReserves?.[targetStock.currencyId] ?? 0) + price;
+      if (!Number.isSafeInteger(reserveAmount) || reserveAmount > 1_000_000_000) return s;
       return {
         ...s,
         characters: s.characters.map(item => item.id === characterId ? updatedCharacter : item),
         merchantShops: s.merchantShops.map(item => item.id !== shopId ? item : {
           ...item,
+          capsReserve: targetStock.currencyId === 'caps'
+            ? (item.capsReserve ?? 0) + price
+            : item.capsReserve,
+          currencyReserves: targetStock.currencyId === 'caps'
+            ? item.currencyReserves
+            : {
+              ...(item.currencyReserves ?? {}),
+              [targetStock.currencyId]: (item.currencyReserves?.[targetStock.currencyId] ?? 0) + price,
+            },
           stock: item.stock.map(row => row.id === stockId ? { ...row, quantity: row.quantity - quantity } : row),
         }),
         combatLogEntries: [...s.combatLogEntries, entry].slice(-2_000),
+      };
+    });
+    return true;
+  }, []);
+  const completeBarterDeal = useCallback((session: CampaignBarterSession) => {
+    const current = latestState.current;
+    const preview = applyBarterDeal(current.characters, current.merchantShops, session);
+    if (!preview) return false;
+    const leftName = current.characters.find(character => character.id === session.leftCharacterId)?.name ?? 'A character';
+    const rightName = session.rightCharacterId
+      ? current.characters.find(character => character.id === session.rightCharacterId)?.name ?? 'another character'
+      : current.merchantShops.find(shop => shop.id === session.shopId)?.name ?? 'a merchant';
+    setState(state => {
+      const result = applyBarterDeal(state.characters, state.merchantShops, session);
+      if (!result) return state;
+      const entry: CombatLogEntry = {
+        id: genId(),
+        createdAt: Date.now(),
+        text: `${leftName} completed a trade with ${rightName}.`,
+        kind: 'action',
+        attackerId: session.leftCharacterId,
+      };
+      return {
+        ...state,
+        characters: result.characters,
+        merchantShops: normalizeCampaignMerchantShops(result.shops, campaignLootCatalog(state)),
+        combatLogEntries: [...state.combatLogEntries, entry].slice(-2_000),
       };
     });
     return true;
@@ -5941,7 +6010,7 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
        saveBuiltInBestiaryOverride, removeBuiltInBestiaryTemplate, restoreBuiltInBestiaryDefaults,
       setBestiaryPortrait, setVehicleCatalogPortrait,
        exportCampaign, importCampaign, saveCampaignTools, saveCampaignCurrencies, saveCampaignMerchantShops,
-       adjustCharacterCaps, awardCapsToParty, generateDefeatedEnemyLoot, claimLootDrop, purchaseMerchantStock,
+        adjustCharacterCaps, awardCapsToParty, generateDefeatedEnemyLoot, claimLootDrop, purchaseMerchantStock, completeBarterDeal,
        saveCustomRules, saveCustomCombatVoiceProfiles, saveCustomCombatWeaponSoundProfiles, saveCustomRaces, saveCampaignRaceTags, saveCampaignStatuses, saveCampaignChemTags,
       saveEncounterPreset, storeEncounterPreset, removeEncounterPreset, loadEncounterPreset,
       updateTacticalBoard, updateObstacleLibrary, createTacticalMap, renameTacticalMap, duplicateTacticalMap,

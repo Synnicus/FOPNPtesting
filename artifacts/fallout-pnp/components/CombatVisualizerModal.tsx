@@ -40,7 +40,7 @@ import {
 import { resolveVehiclePerformance, vehicleBoardFootprint } from '@/data/vehicles';
 import BoardCanvas, { type BoardCanvasHandle, type BoardCellHighlight, type BoardHit } from './tactical/BoardCanvas';
 import Board3DCanvas from './tactical/Board3DCanvas';
-import BlastPanel, { ZONE_COLORS, blastZones } from './tactical/BlastPanel';
+import BlastPanel, { autoAssign as assignBlastTargets, ZONE_COLORS, blastZones } from './tactical/BlastPanel';
 import DrivingPanel, { PilotCheckPanel } from './tactical/DrivingPanel';
 import CrewPanel from './tactical/CrewPanel';
 import TokenPanel from './tactical/TokenPanel';
@@ -57,7 +57,7 @@ import { tr } from './tactical/i18n';
 import { translateText } from '@/data/localization';
 import CombatantPortrait from './tactical/CombatantPortrait';
 import CombatHudDock, { CombatHudLogButton, type CombatHudWeaponSlot } from './tactical/CombatHudDock';
-import { assignVehicleSeatExclusive, findVehicleCrewAssignment, vehicleCrewIds } from './tactical/crew';
+import { assignVehicleSeatExclusive, findVehicleCrewAssignment, vehicleCrewIds, visibleTokens } from './tactical/crew';
 import VehicleStatusPanel from './tactical/VehicleStatusPanel';
 import CharacterStatusPanel from './tactical/CharacterStatusPanel';
 import VehicleCrashResolutionModal from './tactical/VehicleCrashResolutionModal';
@@ -123,6 +123,8 @@ export interface CombatVisualizerModalProps {
   selectedAttackWeaponId: string | null;
   targetingRangeProfile?: TargetingRangeProfile;
   targetingBlastProfileId?: string | null;
+  /** Area template associated with the currently selected weapon, if any. */
+  activeBlastProfileId?: string | null;
   /** Area-profile lookup for placed devices, keyed by their character ID. */
   deviceBlastProfileIds?: Readonly<Record<string, string>>;
   attackResolved?: boolean;
@@ -1061,6 +1063,13 @@ function LocalCombatVisualizerModal(p: CombatVisualizerModalProps) {
     ? buildBlastZoneCellHighlights(board, impact, zones, ZONE_COLORS)
     : EMPTY_BLAST_ZONE_CELLS,
   [tab, board.grid, board.columns, board.rows, board.metersPerCell, impact?.q, impact?.r, zones]);
+  const blastTargetIds = useMemo(() => {
+    if (tab !== 'blast' || !impact) return [];
+    const assignments = assignBlastTargets(board, zones, impact, visibleTokens(board, chars));
+    return Object.entries(assignments)
+      .filter(([, zoneId]) => !!zoneId)
+      .map(([characterId]) => characterId);
+  }, [tab, board, chars, zones, impact?.q, impact?.r]);
   const targetingBlastProfile = useMemo(
     () => p.targetingBlastProfileId
       ? p.areaProfiles.find(candidate => candidate.id === p.targetingBlastProfileId)
@@ -1283,6 +1292,7 @@ function LocalCombatVisualizerModal(p: CombatVisualizerModalProps) {
       }
       return;
     }
+    if (tab === 'blast') { setImpact(cell); return; }
     if (gm && !targetingStep && hit?.kind === 'token') {
       clearTargetSelection();
       setPopup(null);
@@ -1303,7 +1313,6 @@ function LocalCombatVisualizerModal(p: CombatVisualizerModalProps) {
       if (tab === 'vehicleStatus' || tab === 'characterStatus') closeStatusPanel();
       return;
     }
-    if (tab === 'blast') { setImpact(cell); return; }
     if (hit?.kind === 'token' || hit?.kind === 'crew') {
       if (targetingStep === 'attacker') {
         setSelectedId(hit.id);
@@ -1558,6 +1567,17 @@ function LocalCombatVisualizerModal(p: CombatVisualizerModalProps) {
     setTab(nextTab);
     setPathCells(null);
     if (t === 'place') completeAction('visualizer-place-opened');
+  };
+  const activateBlastPlacement = (profileId?: string) => {
+    if (tab === 'blast') {
+      openTab('blast');
+      return;
+    }
+    openTab('blast');
+    const activeProfile = profileId ?? p.activeBlastProfileId ?? undefined;
+    if (activeProfile) setBlastId(activeProfile);
+    const defenderToken = board.tokens.find(token => token.characterId === p.defenderId);
+    if (defenderToken) setImpact({ q: defenderToken.q, r: defenderToken.r });
   };
   const toggleDrivingPanel = () => {
     if (drivePanelOpen) {
@@ -2699,12 +2719,14 @@ function LocalCombatVisualizerModal(p: CombatVisualizerModalProps) {
               sightlineCells={sightline?.cells} sightlineColor={sightline?.clear ? c.primary : c.destructive}
               sightAttackerId={visualAim?.attackerId} sightDefenderId={visualAim?.defenderId}
               impact={tab === 'blast' ? impact : null} blastZoneCells={displayedBlastZoneCellHighlights}
+              blastTargetIds={blastTargetIds}
               rings={tab === 'blast' ? rings : EMPTY_AREA_RINGS}
               burstCone={burst?.cone} burstTargetIds={burstTargetIds} selectedObstacleId={obstacleId}
               editingObstacleFootprint={editingObstacleFootprint}
               centerRef={centerRef} panMode={cameraPan} cameraControlsEnabled={cameraControlsEnabled} dragEnabled={tokenDragEnabled}
               freeMovementEnabled={board.movementMode === 'free' && !pendingPlacement}
               freeMovementActive={board.movementMode === 'free' && movementMode}
+              blastPlacementActive={tab === 'blast' && !pendingTrapPlacementId}
               fogPlayerView={multiplayerCtx?.role === 'player'}
               fogBrushMode={isFogGM ? fogBrushMode : null}
               onFogBrushCell={paintFogBoardCell}
@@ -2713,6 +2735,8 @@ function LocalCombatVisualizerModal(p: CombatVisualizerModalProps) {
               onHover={movementMode ? (cell, _hit, position) => {
                 const next = board.movementMode === 'free' ? position ?? cell : cell;
                 setMovementHoverCell(current => current?.q === next?.q && current?.r === next?.r ? current : next);
+              } : tab === 'blast' && !pendingTrapPlacementId ? cell => {
+                if (cell) setImpact(current => current?.q === cell.q && current?.r === cell.r ? current : cell);
               } : undefined}
               onDrop={handleTokenDrop}
               onFallback={message => { setNotice(message); setThreeD(false); setCameraPan(false); }}
@@ -2737,11 +2761,13 @@ function LocalCombatVisualizerModal(p: CombatVisualizerModalProps) {
               pathColor={movementMode ? (movementPreview?.error ? c.destructive : '#39c96a') : visibleDrivePathBlocked ? c.destructive : undefined}
               sightlineCells={sightline?.cells} sightlineColor={sightline?.clear ? c.primary : c.destructive}
               impact={tab === 'blast' ? impact : null} blastZoneCells={displayedBlastZoneCellHighlights}
+              blastTargetIds={blastTargetIds}
               rings={tab === 'blast' ? rings : EMPTY_AREA_RINGS}
               burstCone={burst?.cone} burstTargetIds={burstTargetIds} selectedObstacleId={obstacleId}
               dragEnabled={tokenDragEnabled} dragTokenId={pendingPlacement?.characterId ?? (movementMode ? movementCharacterId ?? movementActor?.id : selectedId)}
               freeMovementEnabled={board.movementMode === 'free' && !pendingPlacement}
               freeMovementActive={board.movementMode === 'free' && movementMode}
+              blastPlacementActive={tab === 'blast' && !pendingTrapPlacementId}
               fogPlayerView={multiplayerCtx?.role === 'player'}
               fogBrushMode={isFogGM ? fogBrushMode : null}
               onFogBrushCell={paintFogBoardCell}
@@ -2750,6 +2776,8 @@ function LocalCombatVisualizerModal(p: CombatVisualizerModalProps) {
               onHover={movementMode ? (cell, _hit, position) => {
                 const next = board.movementMode === 'free' ? position ?? cell : cell;
                 setMovementHoverCell(current => current?.q === next?.q && current?.r === next?.r ? current : next);
+              } : tab === 'blast' && !pendingTrapPlacementId ? cell => {
+                if (cell) setImpact(current => current?.q === cell.q && current?.r === cell.r ? current : cell);
               } : undefined}
               onDrop={handleTokenDrop}
               />
@@ -2779,7 +2807,7 @@ function LocalCombatVisualizerModal(p: CombatVisualizerModalProps) {
             {(playerLimited ? [] : tools).map(x => {
               const button = <Btn key={x.t} compact icon={x.icon}
                 a11y={x.t === 'place' ? tr('PLACE CHARACTER') : tr(x.label)}
-                active={tab === x.t} onPress={() => openTab(x.t)} label=""
+                active={tab === x.t} onPress={() => x.t === 'blast' ? activateBlastPlacement() : openTab(x.t)} label=""
                 testID={`combat-visualizer-tool-${x.t}`} />;
               return x.t === 'place' ? (
                 <AppTourTarget
@@ -3405,6 +3433,7 @@ function LocalCombatVisualizerModal(p: CombatVisualizerModalProps) {
                   setPopup('attack');
                 });
               }}
+              onOpenBlastPlacement={activateBlastPlacement}
               onOpenActions={() => {
                 const characterId = hudCharacter?.id;
                 if (!characterId) return;

@@ -75,6 +75,7 @@ const stubModules: Record<string, string> = {
   `,
   'test:campaign-map-tour-overlay': `export const AppTourGuideLayer = () => null;`,
   'test:campaign-map-tour-context': `export const useAppTour = () => ({ completeAction: () => {} });`,
+  'test:campaign-map-multiplayer': `export const useOptionalMultiplayer = () => null;`,
   'test:campaign-map-app-context': `export const useApp = () => ({
     encounterPresets: [], tacticalBoard: { obstacles: [], grid: 'hex', metersPerCell: 1 },
     tacticalMaps: [], obstacleLibrary: { items: [], removedPresetIds: [], removedItemIds: [] },
@@ -136,6 +137,7 @@ async function loadPanel() {
           '@/components/AppTourOverlay': 'test:campaign-map-tour-overlay',
           '@/context/AppTourContext': 'test:campaign-map-tour-context',
           '@/context/AppContext': 'test:campaign-map-app-context',
+          '@/context/MultiplayerContext': 'test:campaign-map-multiplayer',
           '@/data/localization': 'test:campaign-map-localization',
           '@/components/CampaignMapEditorModal': 'test:campaign-map-editor',
           '@/components/CampaignMapPngExporter': 'test:campaign-map-exporter',

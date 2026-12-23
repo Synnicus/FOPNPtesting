@@ -41,7 +41,7 @@ import CharacterAvatar from '@/components/CharacterAvatar';
 import { PortraitCardBackground } from '@/components/PortraitCardBackground';
 import { RacePortraitCardArt } from '@/components/RacePortraitCardArt';
 import { useStaticArtworkUri } from '@/components/useStaticArtworkUri';
-import { defaultRaceCardBackground, defaultRacePortrait, defaultRaceCardPortraitFraming } from '@/data/raceStandees';
+import { defaultRaceCardBackground, defaultRaceCardBackgroundOffset, defaultRacePortrait, defaultRaceCardPortraitFraming } from '@/data/raceStandees';
 import { AppTourTarget } from '@/components/AppTourTarget';
 import { AppTourGuideLayer } from '@/components/AppTourOverlay';
 import GasMaskIcon from '@/components/GasMaskIcon';
@@ -434,7 +434,7 @@ function CharacterFormModal({ character, onSave, onClose, visible, playerEditMod
   const insets = useSafeAreaInsets();
   const modalTopInset = mobileWebLandscape ? 8 : Math.max(insets.top, Platform.OS === 'web' ? 67 : 56);
   const {
-    allWeapons, allArmor, allAmmo, ammoWeightProfiles, ammoWeightEnabled, campaignRuleTags,
+    characters, allWeapons, allArmor, allAmmo, ammoWeightProfiles, ammoWeightEnabled, campaignRuleTags,
     customConsumables, customTools, customPerks: campaignCustomPerks, hardcoreRadiationRules,
     mutantGhoulRadiationRules, ghoulRadiationHealingOption,
     customRaces, campaignRaceTags, saveCustomRaces, saveCampaignRaceTags, campaignStatuses,
@@ -2803,6 +2803,25 @@ function CharacterFormModal({ character, onSave, onClose, visible, playerEditMod
               customConsumables={customConsumables}
               customTools={customTools}
               currencies={customCurrencies}
+              tradePartners={char.type === 'pc' && !char.vehicle
+                && (multiplayer.role !== 'player' || multiplayer.assignedCharacter?.id === char.id)
+                ? multiplayer.peers.flatMap(peer => {
+                  if (peer.roles.includes('admin')) return [];
+                  const characterId = multiplayer.assignments[peer.userId];
+                  const partner = characters.find(candidate => candidate.id === characterId && candidate.type === 'pc' && !candidate.inStorage);
+                  if (!partner || partner.id === char.id) return [];
+                  return [{ id: partner.id, name: partner.name }];
+                })
+                : []}
+              onTradeWithPartyMember={characterId => {
+                if (multiplayer.role === 'player') {
+                  void multiplayer.requestPlayerTrade(characterId).catch(cause => {
+                    if (Platform.OS === 'web') void pipBoyDialog.alert('', cause instanceof Error ? cause.message : 'Could not open the trade.');
+                  });
+                } else {
+                  multiplayer.openPlayerTrade(char.id, characterId);
+                }
+              }}
               canAdjustCaps={multiplayer.role !== 'player' && char.type === 'pc' && !char.vehicle}
               onCapsChange={(characterId, change, reason) => {
                 const updated = adjustCharacterCaps(characterId, change, reason);
@@ -3914,7 +3933,7 @@ function CharacterCard({ character, campaignElapsedMinutes, hardcoreRadiationRul
           raceTagIds,
         )}
         fit={character.portraitFit ?? 'cover'}
-        offset={character.portraitOffset}
+        offset={character.portraitOffset ?? defaultRaceCardBackgroundOffset(character.race, raceTagIds)}
         scrimColor={colors.card}
       />
       <View style={{ flexDirection: 'row', alignItems: 'flex-start', gap: 12 }}>

@@ -36,6 +36,7 @@ import {
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { translateText } from '@/data/localization';
 import { useApp } from '@/context/AppContext';
+import { useOptionalMultiplayer } from '@/context/MultiplayerContext';
 import CampaignMapEditorModal from '@/components/CampaignMapEditorModal';
 import CampaignMapPngExporter from '@/components/CampaignMapPngExporter';
 import EncounterPresetControls from './EncounterPresetControls';
@@ -57,6 +58,11 @@ type ToolTab = 'home' | 'loot' | 'encounters' | 'encounterPresets' | 'characterA
 const id = () => `${Date.now()}-${Math.random().toString(36).slice(2, 8)}`;
 const EMPTY_CURRENCIES: CampaignCurrency[] = [];
 const EMPTY_SHOPS: CampaignMerchantShop[] = [];
+const stableJson = (value: unknown): string => Array.isArray(value)
+  ? `[${value.map(stableJson).join(',')}]`
+  : value && typeof value === 'object'
+    ? `{${Object.entries(value).sort(([a], [b]) => a.localeCompare(b)).map(([key, item]) => `${JSON.stringify(key)}:${stableJson(item)}`).join(',')}}`
+    : JSON.stringify(value) ?? 'undefined';
 
 function confirmDestructive(title: string, message: string, onConfirm: () => void) {
   Alert.alert(title, message, [
@@ -90,6 +96,7 @@ export default function CampaignToolsPanel({
 }) {
   const colors = useColors();
   const app = useApp();
+  const multiplayer = useOptionalMultiplayer();
   const customCurrencies = app.customCurrencies ?? EMPTY_CURRENCIES;
   const savedMerchantShops = app.merchantShops ?? EMPTY_SHOPS;
   const { completeAction } = useAppTour();
@@ -1229,8 +1236,53 @@ export default function CampaignToolsPanel({
   };
 
   const addMerchantShop = () => {
-    const shop = { id: id(), name: 'New Merchant', stock: [] as CampaignMerchantStock[] };
+    const shop: CampaignMerchantShop = {
+      id: id(),
+      name: 'New Merchant',
+      ownerName: '',
+      barterSkill: 0,
+      capsReserve: 0,
+      currencyReserves: {},
+      stock: [],
+    };
     setShopDraft(current => [...current, shop]);
+  };
+
+  const chooseMerchantPortrait = async (shopId: string) => {
+    try {
+      const ImagePicker = await import('expo-image-picker');
+      if (Platform.OS !== 'web') {
+        const permission = await ImagePicker.requestMediaLibraryPermissionsAsync();
+        if (!permission.granted) {
+          Alert.alert('Photo access required', 'Allow access to choose a merchant portrait.');
+          return;
+        }
+      }
+      const result = await ImagePicker.launchImageLibraryAsync({
+        mediaTypes: ImagePicker.MediaTypeOptions.Images,
+        allowsEditing: true,
+        aspect: [1, 1],
+        quality: 0.55,
+        base64: true,
+      });
+      const asset = result.canceled ? null : result.assets?.[0];
+      if (!asset?.base64) return;
+      const mime = asset.mimeType === 'image/png' || asset.mimeType === 'image/webp' || asset.mimeType === 'image/jpeg'
+        ? asset.mimeType
+        : null;
+      if (!mime) {
+        Alert.alert('Unsupported image', 'Choose a PNG, JPEG, or WebP portrait.');
+        return;
+      }
+      const dataUri = `data:${mime};base64,${asset.base64}`;
+      if (dataUri.length > 1_500_000) {
+        Alert.alert('Portrait too large', 'Choose a smaller square portrait image.');
+        return;
+      }
+      updateMerchantShop(shopId, current => ({ ...current, portraitDataUri: dataUri }));
+    } catch (error) {
+      Alert.alert('Portrait unavailable', error instanceof Error ? error.message : 'Could not load the image.');
+    }
   };
 
   const updateMerchantShop = (shopId: string, update: (shop: CampaignMerchantShop) => CampaignMerchantShop) => {
@@ -1374,6 +1426,17 @@ export default function CampaignToolsPanel({
     const buyer = isPlayer
       ? buyerCandidates[0]
       : buyerCandidates.find(character => character.id === selectedShopBuyerId) ?? buyerCandidates[0];
+    const shopIsSaved = (shop: CampaignMerchantShop) => {
+      const saved = savedMerchantShops.find(candidate => candidate.id === shop.id);
+      return !!saved
+        && saved.name === shop.name
+        && (saved.ownerName ?? '') === (shop.ownerName ?? '')
+        && (saved.portraitDataUri ?? '') === (shop.portraitDataUri ?? '')
+        && (saved.barterSkill ?? 0) === (shop.barterSkill ?? 0)
+        && (saved.capsReserve ?? 0) === (shop.capsReserve ?? 0)
+        && stableJson(saved.currencyReserves ?? {}) === stableJson(shop.currencyReserves ?? {})
+        && stableJson(saved.stock) === stableJson(shop.stock);
+    };
     return (
       <View style={{ gap: 10 }} testID="campaign-tool-workspace-shops">
         <View style={panelStyle}>
@@ -1435,6 +1498,93 @@ export default function CampaignToolsPanel({
             ) : (
               <Text style={{ color: colors.primary, fontFamily: 'Inter_700Bold', fontSize: 12 }}>{shop.name}</Text>
             )}
+            {!isPlayer ? (
+              <>
+                <View style={{ flexDirection: 'row', alignItems: 'center', gap: 7 }}>
+                  {shop.portraitDataUri ? <Image source={{ uri: shop.portraitDataUri }} style={{ width: 38, height: 38, borderRadius: 19 }} /> : null}
+                  <TouchableOpacity accessibilityRole="button" onPress={() => void chooseMerchantPortrait(shop.id)} style={buttonStyle}>
+                    <Feather name="image" size={13} color={colors.primary} />
+                    <Text style={{ color: colors.primary, fontSize: 8, fontFamily: 'Inter_700Bold' }}>{shop.portraitDataUri ? 'CHANGE PORTRAIT' : 'ADD PORTRAIT'}</Text>
+                  </TouchableOpacity>
+                  {shop.portraitDataUri ? (
+                    <TouchableOpacity accessibilityRole="button" accessibilityLabel={`Remove ${shop.name} portrait`} onPress={() => updateMerchantShop(shop.id, current => ({ ...current, portraitDataUri: undefined }))} style={buttonStyle}>
+                      <Feather name="x" size={13} color={colors.destructive} />
+                    </TouchableOpacity>
+                  ) : null}
+                </View>
+                <View style={{ flexDirection: 'row', gap: 6 }}>
+                  <TextInput
+                    accessibilityLabel="Merchant owner name"
+                    placeholder="Owner name"
+                    value={shop.ownerName ?? ''}
+                    onChangeText={ownerName => updateMerchantShop(shop.id, current => ({ ...current, ownerName }))}
+                    style={[inputStyle, { flex: 1 }]}
+                  />
+                  <TextInput
+                    accessibilityLabel="Merchant Barter skill"
+                    placeholder="Barter"
+                    value={String(shop.barterSkill ?? 0)}
+                    onChangeText={value => updateMerchantShop(shop.id, current => ({ ...current, barterSkill: Math.max(0, Math.min(300, Number.parseInt(value, 10) || 0)) }))}
+                    keyboardType="number-pad"
+                    style={[inputStyle, { width: 70 }]}
+                  />
+                  <TextInput
+                    accessibilityLabel="Merchant Caps reserve"
+                    placeholder="Caps reserve"
+                    value={String(shop.capsReserve ?? 0)}
+                    onChangeText={value => updateMerchantShop(shop.id, current => ({ ...current, capsReserve: Math.max(0, Math.min(1_000_000_000, Number.parseInt(value, 10) || 0)) }))}
+                    keyboardType="number-pad"
+                    style={[inputStyle, { width: 92 }]}
+                  />
+                </View>
+                {getCampaignCurrencies(customCurrencies).filter(currency => currency.id !== 'caps').map(currency => (
+                  <View key={currency.id} style={{ flexDirection: 'row', alignItems: 'center', gap: 8 }}>
+                    <Text style={{ flex: 1, color: colors.mutedForeground, fontSize: 9 }}>{currency.name} reserve</Text>
+                    <TextInput
+                      accessibilityLabel={`${currency.name} reserve`}
+                      value={String(shop.currencyReserves?.[currency.id] ?? 0)}
+                      onChangeText={value => updateMerchantShop(shop.id, current => ({
+                        ...current,
+                        currencyReserves: { ...(current.currencyReserves ?? {}), [currency.id]: Math.max(0, Math.min(1_000_000_000, Number.parseInt(value, 10) || 0)) },
+                      }))}
+                      keyboardType="number-pad"
+                      style={[inputStyle, { width: 100 }]}
+                    />
+                  </View>
+                ))}
+              </>
+            ) : (
+              <View style={{ flexDirection: 'row', alignItems: 'center', gap: 8 }}>
+                {shop.portraitDataUri ? <Image source={{ uri: shop.portraitDataUri }} style={{ width: 36, height: 36, borderRadius: 18 }} /> : null}
+                <Text style={{ color: colors.mutedForeground, fontSize: 9 }}>
+                  {shop.ownerName ? `${shop.ownerName} · ` : ''}Barter {shop.barterSkill ?? 0}
+                </Text>
+              </View>
+            )}
+            {!isPlayer && multiplayer?.role === 'host' ? (
+              <View style={{ flexDirection: 'row', gap: 6 }}>
+                <TouchableOpacity
+                  testID={`campaign-shop-barter-local-${shop.id}`}
+                  accessibilityRole="button"
+                  disabled={!buyer || !shopIsSaved(shop)}
+                  onPress={() => buyer && multiplayer.openMerchantBarter(shop.id, buyer.id, false)}
+                  style={[buttonStyle, { flex: 1, opacity: buyer && shopIsSaved(shop) ? 1 : 0.45 }]}
+                >
+                  <Feather name="repeat" size={13} color={colors.primary} />
+                  <Text style={{ color: colors.primary, fontSize: 8, fontFamily: 'Inter_700Bold' }}>OPEN BARTER LOCALLY</Text>
+                </TouchableOpacity>
+                <TouchableOpacity
+                  testID={`campaign-shop-barter-player-${shop.id}`}
+                  accessibilityRole="button"
+                  disabled={!buyer || !shopIsSaved(shop) || !Object.values(multiplayer.assignments).includes(buyer.id)}
+                  onPress={() => buyer && multiplayer.openMerchantBarter(shop.id, buyer.id, true)}
+                  style={[buttonStyle, { flex: 1, opacity: buyer && shopIsSaved(shop) && Object.values(multiplayer.assignments).includes(buyer.id) ? 1 : 0.45 }]}
+                >
+                  <Feather name="send" size={13} color={colors.primary} />
+                  <Text style={{ color: colors.primary, fontSize: 8, fontFamily: 'Inter_700Bold' }}>PUSH BARTER TO PLAYER</Text>
+                </TouchableOpacity>
+              </View>
+            ) : null}
             {shop.stock.map(stock => {
               const equivalent = currencyToCaps(stock.price, stock.currencyId, customCurrencies);
               return (
@@ -1490,6 +1640,16 @@ export default function CampaignToolsPanel({
                           }))}
                           keyboardType="number-pad"
                           style={[inputStyle, { flex: 1 }]}
+                        />
+                        <TextInput
+                          accessibilityLabel={`Condition for ${merchantItemName(stock)}`}
+                          value={String(stock.conditionPercent ?? 100)}
+                          onChangeText={value => updateMerchantShop(shop.id, current => ({
+                            ...current,
+                            stock: current.stock.map(item => item.id === stock.id ? { ...item, conditionPercent: Math.max(0, Math.min(100, Number.parseInt(value, 10) || 0)) } : item),
+                          }))}
+                          keyboardType="number-pad"
+                          style={[inputStyle, { width: 74 }]}
                         />
                       </View>
                       <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: 5 }}>

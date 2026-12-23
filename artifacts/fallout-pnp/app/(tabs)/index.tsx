@@ -7875,6 +7875,7 @@ export default function CombatScreen() {
         hand,
         name: compactWeaponCombatLabel(slotWeapon, 14),
         isMounted: !!isMounted,
+        areaProfileId: getWeaponAreaAttack(slotWeapon)?.profileId,
         currentAmmo,
         magazineSize,
         reloadApCost,
@@ -8364,6 +8365,7 @@ export default function CombatScreen() {
       burstRangeCells={Math.ceil((effectiveRange + statRange) / app.tacticalBoard.metersPerCell)}
       areaProfiles={areaDamageProfiles}
       targetingBlastProfileId={explosiveAmmoAreaProfile?.id ?? null}
+      activeBlastProfileId={weaponAreaAttack?.profileId ?? null}
       deviceBlastProfileIds={deviceBlastProfileIds}
       attackResolved={attackResolved}
       resultsReady={attackResolved || streamlinedRolled}

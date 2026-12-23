@@ -35,6 +35,7 @@ const originalRequire = testGlobal.require;
 testGlobal.require = (assetPath: string) => assetPath;
 const {
   defaultRaceCardBackground,
+  defaultRaceCardBackgroundOffset,
   defaultRaceCardPortraitFraming,
   defaultRacePortrait,
   defaultRacePortraitFocusY,
@@ -277,6 +278,13 @@ test('saved portrait framing overrides remain unchanged on cards', () => {
   const offsetOnly = defaultRaceCardPortraitFraming('deathclaw', [], 1200, { offset });
   assert.equal(offsetOnly.fit, 'cover');
   assert.deepEqual(offsetOnly.offset, offset);
+});
+
+test('inverted black card art anchors near the top without changing saved portrait crop overrides', () => {
+  assert.ok(defaultRaceCardBackgroundOffset('human').y < 0.1);
+  assert.ok(defaultRaceCardBackgroundOffset('superMutant').y < 0.1);
+  assert.ok(defaultRaceCardBackgroundOffset('human', ['race-ncr-trooper']).y < 0.1);
+  assert.ok(defaultRaceCardBackgroundOffset('deathclaw').y < 0.1);
 });
 
 test('2D deathclaw tokens use a padded portrait while other default portraits remain unchanged', () => {

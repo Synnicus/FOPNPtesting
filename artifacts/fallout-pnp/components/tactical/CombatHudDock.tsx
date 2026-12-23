@@ -19,6 +19,7 @@ export interface CombatHudWeaponSlot {
   hand: string;
   name: string;
   isMounted?: boolean;
+  areaProfileId?: string;
   modes: CombatHudModeCost[];
   currentAmmo?: number;
   magazineSize?: number;
@@ -72,6 +73,7 @@ interface CombatHudDockProps {
   onMovementStyleChange: (style: 'grid-snap' | 'free') => void;
   onToggleMove: () => void;
   onAttack: () => void;
+  onOpenBlastPlacement: (profileId?: string) => void;
   onOpenActions: () => void;
   onEndTurn: () => void;
   endTurnLabel?: string;
@@ -236,7 +238,7 @@ export default function CombatHudDock({
   onReloadSelectedWeapon, onSelectFireMode, onOpenTargetedAttack, onCloseTargetedAttack,
   targeting, canAttack, onTarget, movementMode, canMove, movementPreviewAP, movementPreviewInvalid,
   movementStyle, canChangeMovementStyle, onMovementStyleChange,
-  onToggleMove, onAttack, onOpenActions, onEndTurn, endTurnLabel = 'END TURN', canEndTurn,
+  onToggleMove, onAttack, onOpenBlastPlacement, onOpenActions, onEndTurn, endTurnLabel = 'END TURN', canEndTurn,
   canOpenTokenControls, onOpenTokenControls, crewPanelOpen, vehicleStatusPanelOpen,
   characterStatusPanelOpen, drivingPanelOpen, onOpenCrew, onOpenVehicleStatus,
   onOpenCharacterStatus, onOpenDriving, driveControlAvailable, vehicleCapsized, vehicleStats, showHelpCrew,
@@ -252,6 +254,9 @@ export default function CombatHudDock({
   const hasDriveControl = isVehicle || driveControlAvailable;
   const isVehicleCapsized = vehicleCapsized || !!attacker?.vehicle?.capsized;
   const isWreckageEscaping = !!attacker?.wreckageEscape;
+  const selectedHudWeapon = weaponSlots.find(slot => slot.id === selectedWeaponId);
+  const canOpenBlastPlacement = !!selectedHudWeapon?.areaProfileId
+    || !!selectedHudWeapon?.modes.some(mode => mode.key === 'B');
   const vehicleStatRows = [
     { id: 'current-speed', label: tr('CURRENT SPEED'), value: `${vehicleStats?.currentSpeedKph ?? 0} KPH` },
     { id: 'top-speed', label: tr('TOP SPEED'), value: vehicleStats?.topSpeedKph == null ? '—' : `${vehicleStats.topSpeedKph} KPH` },
@@ -1293,6 +1298,31 @@ export default function CombatHudDock({
               {tr('ATTACK')}
             </Text>
           </TouchableOpacity>
+          {canOpenBlastPlacement ? (
+            <TouchableOpacity
+              testID="combat-hud-open-blast"
+              accessibilityRole="button"
+              accessibilityLabel={tr('Open blast zone placer')}
+              onPress={() => onOpenBlastPlacement(selectedHudWeapon?.areaProfileId)}
+              style={{
+                flex: 1,
+                minWidth: 0,
+                minHeight: desktop ? 42 : 34,
+                alignItems: 'center',
+                justifyContent: 'center',
+                gap: 2,
+                borderWidth: 1,
+                borderColor: colors.primary,
+                borderRadius: 5,
+                backgroundColor: colors.secondary,
+              }}
+            >
+              <Feather name="target" size={desktop ? 18 : compact ? 12 : 15} color={colors.primary} />
+              <Text numberOfLines={1} style={{ color: colors.primary, fontSize: desktop ? 10 : compact ? 6 : 8, fontWeight: '900' }}>
+                {tr('BLAST')}
+              </Text>
+            </TouchableOpacity>
+          ) : null}
           <TouchableOpacity
           testID="combat-hud-open-actions"
           accessibilityRole="button"

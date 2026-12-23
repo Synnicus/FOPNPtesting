@@ -26,6 +26,7 @@ import { PipBoyDialogProvider } from '@/context/PipBoyDialogContext';
 import { AppTourProvider } from '@/context/AppTourContext';
 import AppTourOverlay from '@/components/AppTourOverlay';
 import CampaignSaveWarning from '@/components/CampaignSaveWarning';
+import CampaignBarterModal from '@/components/CampaignBarterModal';
 import { recoverSavedCampaigns } from '@/data/campaignLibrary';
 import { optionalApiBase } from '@/data/optionalApi';
 
@@ -80,6 +81,7 @@ function RootLayoutNav() {
         <Stack.Screen name="vehicle-sides-test" options={{ headerShown: false }} />
         <Stack.Screen name="vehicle-crew-badges-test" options={{ headerShown: false }} />
       </Stack>
+      <CampaignBarterModal />
       <AppTourOverlay />
     </View>
     </ThemeProvider>

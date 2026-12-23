@@ -341,6 +341,14 @@ export function defaultRacePortraitFocusY(race: RaceType | undefined, raceTagIds
   return TOP_FOCUSED_RACE_PORTRAITS.has(defaultRacePortrait(race, raceTagIds)) ? 0 : 0.5;
 }
 
+/** Inverted full-card silhouettes keep the top of the subject visible on wide cards. */
+export function defaultRaceCardBackgroundOffset(
+  _race: RaceType | undefined,
+  _raceTagIds: readonly string[] = [],
+): PortraitOffset {
+  return { x: 0.5, y: 0.06 };
+}
+
 /** Resolve the matching negative card art with the same tag-first behavior. */
 export function defaultRaceCardBackground(race: RaceType | undefined, raceTagIds: readonly string[] = []): number {
   return resolveRaceArtwork(

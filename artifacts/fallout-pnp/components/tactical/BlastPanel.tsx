@@ -116,7 +116,11 @@ export default function BlastPanel(props: {
         </View>
         {!props.profiles.length ? <Note>No configured area-damage profiles are available.</Note> : null}
         {profile && !zones.length ? <Note tone="warn">This profile has no configured zone distances. Set them in the calculator before using the board.</Note> : null}
-        {profile ? <Note>{props.impact ? 'Impact placed. Tap the board to move it.' : 'Tap the board to place the impact center, then assign combatants to zones.'}</Note> : null}
+        {profile ? <Note>
+          {props.impact
+            ? `Center ${props.impact.q}, ${props.impact.r} · radius ${Math.max(...zones.map(zone => zone.maxDistance))} ${zones[0]?.rangeUnit ?? 'hex'} · ${Object.keys(final).length} targets highlighted`
+            : 'Tap or drag on the board to place the blast center. Targets and zones update automatically.'}
+        </Note> : null}
       </Section>
       {profile && zones.length ? (
         <Section title="TARGETS BY BLAST ZONE">
@@ -159,11 +163,11 @@ export default function BlastPanel(props: {
           ) : null}
           {props.impact ? <Label>Tap a row to change its zone. Zones come from footprint distance to the impact center.</Label> : null}
           <Row>
-            <Btn icon="target" label="OPEN AOE DAMAGE" testID="combat-visualizer-open-aoe-damage"
+            <Btn icon="target" label="APPLY / CONFIRM BLAST" testID="combat-visualizer-open-aoe-damage"
               onPress={() => props.onConfirm(profile.id, final)} />
             <Btn icon="x" label="CLEAR" onPress={props.onClear} />
           </Row>
-          <Note>Open the damage resolver to roll each effect. If no impact was placed or no targets were assigned, choose blast zones there. The board never applies damage directly.</Note>
+          <Note>Confirm opens the damage resolver; it does not apply damage until you resolve it there.</Note>
         </Section>
       ) : null}
     </View>
