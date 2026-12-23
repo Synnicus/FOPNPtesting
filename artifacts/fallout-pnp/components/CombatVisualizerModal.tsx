@@ -333,6 +333,7 @@ function LocalCombatVisualizerModal(p: CombatVisualizerModalProps) {
   } | null>(null);
   const initiativeSuppressClickUntilRef = useRef(0);
   const previousActiveIdRef = useRef<string | null>(null);
+  const autoOpenedDriverTurnRef = useRef<string | null>(null);
   const [tab, setTab] = useState<Tab>(null);
   const [fogBrushMode, setFogBrushMode] = useState<FogBrushMode | null>(null);
   const [drivePanelOpen, setDrivePanelOpen] = useState(false);
@@ -701,6 +702,14 @@ function LocalCombatVisualizerModal(p: CombatVisualizerModalProps) {
   const hudVehicleCharacter = hudCharacter?.vehicle
     ? hudCharacter
     : chars.find(character => character.vehicleCrew?.pilotCharacterId === hudCharacter?.id);
+  const activeDriverVehicle = activeId
+    ? chars.find(character => character.vehicleCrew?.pilotCharacterId === activeId
+      && !!character.vehicle && !character.inStorage)
+    : undefined;
+  const activeDriverVehicleToken = activeDriverVehicle
+    ? boardTokenFor(activeDriverVehicle.id, board, chars)
+    : undefined;
+  const driverMovementTurn = app.vehicleMovesOnDriverTurn && !!activeDriverVehicleToken;
   const hudVehicleToken = hudVehicleCharacter?.vehicle
     ? boardTokenFor(hudVehicleCharacter.id, board, chars)
     : undefined;
@@ -721,7 +730,11 @@ function LocalCombatVisualizerModal(p: CombatVisualizerModalProps) {
   const visibleDrivePathBlocked = drivePanelOpen
     ? pathBlocked
     : queuedHudVehiclePath?.check === 'failure';
-  const drivePanelMode = hudVehicleCharacter?.id === hudCharacter?.id ? 'check' : 'plan';
+  const immediateDriverTurn = driverMovementTurn
+    && hudCharacter?.id === activeId
+    && hudVehicleCharacter?.id === activeDriverVehicle?.id;
+  const drivePanelMode = hudVehicleCharacter?.id === hudCharacter?.id
+    || (immediateDriverTurn && !!queuedHudVehiclePath) ? 'check' : 'plan';
   useEffect(() => {
     if (tab === 'vehicleStatus' && (!selectedId || !hudCharacter?.vehicle)) {
       setTab(null);
@@ -734,6 +747,21 @@ function LocalCombatVisualizerModal(p: CombatVisualizerModalProps) {
   useEffect(() => {
     if (drivePanelOpen && !hudVehicleCharacter?.vehicle) setDrivePanelOpen(false);
   }, [drivePanelOpen, hudVehicleCharacter?.id, !!hudVehicleCharacter?.vehicle]);
+  useEffect(() => {
+    const key = driverMovementTurn && activeDriverVehicle && activeId
+      ? `${app.currentRound}:${activeId}:${activeDriverVehicle.id}`
+      : null;
+    if (!key) {
+      autoOpenedDriverTurnRef.current = null;
+      return;
+    }
+    if (autoOpenedDriverTurnRef.current === key) return;
+    autoOpenedDriverTurnRef.current = key;
+    setSelectedId(activeId);
+    setTab(null);
+    setPopup(null);
+    setDrivePanelOpen(true);
+  }, [driverMovementTurn, activeDriverVehicle?.id, activeId, app.currentRound]);
   const referencedObstacleItemIds = new Set([
     ...board.obstacles.map(obstacle => obstacle.libraryItemId).filter((id): id is string => !!id),
     ...app.tacticalMaps.flatMap(map => map.board.obstacles
@@ -1600,7 +1628,9 @@ function LocalCombatVisualizerModal(p: CombatVisualizerModalProps) {
       setNotice('');
       setDrivePanelOpen(true);
     };
-    const turnOwnerId = drivePanelMode === 'check' ? hudVehicleCharacter?.id : hudCharacter?.id;
+    const turnOwnerId = immediateDriverTurn
+      ? hudCharacter?.id
+      : drivePanelMode === 'check' ? hudVehicleCharacter?.id : hudCharacter?.id;
     if (turnOwnerId) withTurnOrderWarning(turnOwnerId, openDrivingPanel);
   };
   const openTokenSettings = () => {
@@ -3572,12 +3602,15 @@ function LocalCombatVisualizerModal(p: CombatVisualizerModalProps) {
                     combatActive={app.initiativeEntries.length > 0}
                     activeActorId={activeId}
                     gm={gm}
+                    immediateMovement={immediateDriverTurn}
                     onPreview={(cells, blocked) => {
                       setPathCells(cells);
                       setPathBlocked(!!blocked);
                     }}
                     onClose={() => setDrivePanelOpen(false)}
                     onCrash={(vehicleCharacterId, speedKph) => app.queueVehiclePilotCrash(vehicleCharacterId, speedKph)}
+                    onImmediateMovementResolved={vehicleCharacterId =>
+                      app.finishVehicleMovementOnDriverTurn(vehicleCharacterId)}
                     effectivePilot={character => effectivePilotSkill(character, {
                       allArmor: app.allArmor,
                       hardcoreRadiationRules: app.hardcoreRadiationRules,

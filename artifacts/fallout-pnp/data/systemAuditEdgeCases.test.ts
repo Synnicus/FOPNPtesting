@@ -4,7 +4,7 @@ import { readFileSync } from 'node:fs';
 import { URL } from 'node:url';
 import * as ts from 'typescript';
 import * as THREE from 'three';
-import type { CampaignBarterSession, CampaignCurrency, CampaignMerchantShop, Character } from '../context/types.ts';
+import type { CampaignBarterSession, CampaignCurrency, CampaignMerchantShop, Character, InitiativeEntry } from '../context/types.ts';
 import {
   applySwiftLearnerXp, applyTaggedBonus, calcBaseSkills, calcCarryWeight, calcHealingRate,
   calcMaxAP, calcMeleeDamageBonus, calcSequence, calcSkillPointsPerLevel, calcStrRequirementPenalty,
@@ -37,6 +37,7 @@ import { CHEM_AP_COST, computeEffectModifiers, makeChemEffect, progressChemEffec
 import { UNCONDITIONAL_ARMOR_CLASS_PERKS } from './unconditionalArmorClassPerks.ts';
 import { BUILT_IN_VEHICLE_WEAPONS } from './vehicleWeapons.ts';
 import { vehicleCrashDamageDice } from './vehicles.ts';
+import { spawnVehicleCharacter } from './vehicles.ts';
 import { rollVehicleCrashOccupant } from './vehicleCrashRules.ts';
 import { perkPoisonResistanceBonus, perkRadiationResistanceBonus } from './radiation.ts';
 import { resolveArmorAwareSheet } from './armorEffects.ts';
@@ -66,6 +67,7 @@ import {
   isTacticalMapCollection,
   makeBoardToken,
   previewFreeWalking,
+  resolveImmediateDriverVehicleMovement,
   tokenObstacleSupportElevation,
   type BoardObstacle,
   obstacleLibraryReferencesValidInCampaign,
@@ -81,12 +83,16 @@ import { shouldUseFo3CharacterModel } from './fo3/appearance.ts';
 import {
   TACTICAL_ATMOSPHERE_PRESETS,
   tacticalCelestialAzimuth,
+  tacticalTimeOfDayForConditions,
 } from './combatLighting.ts';
 import {
   applyValidatedDelta, buildSyncBoardView, diffBoardView, isSyncBoardView,
 } from './multiplayerSync.ts';
 import { computeBoardFogState, fogCellKey, perceptionVisionBonus } from './fogOfWar.ts';
 import { advanceAppTourStep, APP_TOUR_TOPICS } from './appTour.ts';
+import { createVehicleInitiativeEntry, syncVehicleInitiativeEntries } from './initiativeSync.ts';
+import { normalizeCampaignOptions } from './campaignOptions.ts';
+import { buildReplica } from './replicaState.ts';
 
 const stats = (n: number) => ({
   strength: n, perception: n, endurance: n, charisma: n, intelligence: n, agility: n, luck: n,
@@ -1142,6 +1148,26 @@ test('atmosphere presets set their shared time, lighting, and moon values', () =
   assert.equal(TACTICAL_ATMOSPHERE_PRESETS.length, 9);
 });
 
+test('3D solar time follows the selected map lighting condition and moon phase', () => {
+  const uniquePresetSelections = TACTICAL_ATMOSPHERE_PRESETS.filter(preset =>
+    TACTICAL_ATMOSPHERE_PRESETS.filter(candidate =>
+      candidate.lightingCondition === preset.lightingCondition && candidate.moonPhase === preset.moonPhase,
+    ).length === 1,
+  );
+  for (const preset of uniquePresetSelections) {
+    assert.equal(
+      tacticalTimeOfDayForConditions(preset.lightingCondition, preset.moonPhase),
+      preset.timeOfDay,
+      `${preset.label} is selected automatically by its map condition`,
+    );
+  }
+  assert.equal(tacticalTimeOfDayForConditions('clear_sunny', 'none'), 'day');
+  assert.equal(tacticalTimeOfDayForConditions('heavy_clouds', 'none'), 'dusk');
+  assert.equal(tacticalTimeOfDayForConditions('heavy_rain_dust', 'none'), 'day');
+  assert.equal(tacticalTimeOfDayForConditions('heavy_rain_dust', 'full'), 'night');
+  assert.equal(tacticalTimeOfDayForConditions('total_cave_darkness', 'none'), 'night');
+});
+
 test('new TacticalBoard atmosphere defaults survive JSON and multiplayer board serialization', () => {
   const board = createTacticalBoard();
   assert.deepEqual(
@@ -1598,6 +1624,12 @@ test('every supported locale has a complete non-empty base catalog and translate
   const spreadsheetUiData = JSON.parse(
     readFileSync(new URL('spreadsheet-ui.json', localeDirectory), 'utf8'),
   ) as { keys: string[] } & Record<string, string[]>;
+  const vehicleTurnOptionData = JSON.parse(
+    readFileSync(new URL('vehicle-turn-option.json', localeDirectory), 'utf8'),
+  ) as { keys: string[] } & Record<string, string[]>;
+  const lightingAtmosphereData = JSON.parse(
+    readFileSync(new URL('lighting-atmosphere-ui.json', localeDirectory), 'utf8'),
+  ) as { keys: string[] } & Record<string, string[]>;
   const expectedCapsTerms: Record<string, string> = {
     fr: 'Capsules',
     it: 'Tappi',
@@ -1642,6 +1674,8 @@ test('every supported locale has a complete non-empty base catalog and translate
     for (const [catalogName, catalog] of [
       ['screen UI', screenUiData],
       ['spreadsheet UI', spreadsheetUiData],
+      ['vehicle turn option', vehicleTurnOptionData],
+      ['lighting and atmosphere UI', lightingAtmosphereData],
     ] as const) {
       const values = catalog[locale];
       assert.ok(values, `${locale} has the ${catalogName} translations`);
@@ -1661,6 +1695,8 @@ test('every supported locale has a complete non-empty base catalog and translate
   assert.equal(locales.length + 1, 12, 'English source strings plus eleven translated locale files cover all supported locales');
   assert.equal(new Set(screenUiData.keys).size, screenUiData.keys.length, 'screen UI keys are unique');
   assert.equal(new Set(spreadsheetUiData.keys).size, spreadsheetUiData.keys.length, 'spreadsheet UI keys are unique');
+  assert.equal(new Set(vehicleTurnOptionData.keys).size, vehicleTurnOptionData.keys.length, 'vehicle turn option keys are unique');
+  assert.equal(new Set(lightingAtmosphereData.keys).size, lightingAtmosphereData.keys.length, 'lighting and atmosphere keys are unique');
 
   const auditedUiFiles = [
     '../app/(tabs)/characters.tsx',
@@ -1742,4 +1778,84 @@ test('every supported locale has a complete non-empty base catalog and translate
   for (const source of auditedUiKeys) {
     assert.ok(screenUiData.keys.includes(source), `screen UI has a translation key for “${source}”`);
   }
+});
+
+test('driver-turn vehicle mode syncs its option, suppresses piloted phase rows, and moves on the driver turn', () => {
+  assert.equal(normalizeCampaignOptions({}).vehicleMovesOnDriverTurn, false);
+  assert.equal(normalizeCampaignOptions({ vehicleMovesOnDriverTurn: true }).vehicleMovesOnDriverTurn, true);
+  assert.equal(buildReplica({ vehicleMovesOnDriverTurn: true }).vehicleMovesOnDriverTurn, true);
+
+  const pilot = createDefaultPlayerCharacter('driver-turn-pilot');
+  const driverEntry: InitiativeEntry = {
+    id: 'init-driver-turn-pilot',
+    characterId: pilot.id,
+    name: pilot.name,
+    initiative: 12,
+    sequence: 4,
+    currentAP: 8,
+    maxAP: 8,
+    currentHp: pilot.currentHp,
+    maxHp: pilot.maxHp,
+    armorClass: pilot.armorClass,
+    tempAC: 0,
+    position: pilot.position,
+    hasActed: false,
+    isActive: true,
+  };
+  const vehicleProfile = BUILT_IN_VEHICLES.find(vehicle =>
+    vehicle.topSpeedKph !== null
+    && (vehicle.accelerationKphPerRound ?? 0) >= 10
+    && (vehicle.brakingKphPerRound ?? 0) >= 10,
+  );
+  assert.ok(vehicleProfile, 'the manual catalog contains a vehicle suitable for the movement fixture');
+  const truck = {
+    ...spawnVehicleCharacter(vehicleProfile, 'driver-turn-truck'),
+    vehicleCrew: { pilotCharacterId: pilot.id },
+  };
+  const unpiloted = spawnVehicleCharacter(vehicleProfile, 'driver-turn-coast');
+  const queue = syncVehicleInitiativeEntries([
+    driverEntry,
+    createVehicleInitiativeEntry(truck, driverEntry),
+    createVehicleInitiativeEntry(unpiloted),
+  ], [pilot, truck, unpiloted], true);
+  assert.deepEqual(queue.map(entry => entry.characterId), [pilot.id, unpiloted.id]);
+
+  const boardToken = {
+    ...makeBoardToken(truck.id, { q: 0, r: 0 }, true),
+    path: {
+      round: 1,
+      speedKph: 10,
+      desiredSpeedKph: 10,
+      maneuver: 'straight' as const,
+      cells: [{ q: 1, r: 0 }],
+      facing: 0,
+      check: 'success' as const,
+      target: 100,
+    },
+  };
+  const board = {
+    ...createTacticalBoard(),
+    tokens: [boardToken],
+  };
+  const movedBoard = resolveImmediateDriverVehicleMovement(
+    board, truck.id, 1, [pilot, truck, unpiloted], pilot.id, true,
+  );
+  assert.deepEqual(
+    movedBoard.tokens.find(token => token.characterId === truck.id),
+    { ...boardToken, q: 1, r: 0, speedKph: 10, lastMovedRound: 1, path: undefined },
+    'the successful driver-turn route resolves immediately during that round',
+  );
+  assert.throws(() => resolveImmediateDriverVehicleMovement(
+    board, truck.id, 1, [pilot, truck, unpiloted], 'another-character', true,
+  ), /assigned driver/);
+  assert.throws(() => resolveImmediateDriverVehicleMovement(
+    board, truck.id, 1, [pilot, truck, unpiloted], pilot.id, false,
+  ), /disabled/);
+
+  const contextSource = readFileSync(new URL('../context/AppContext.tsx', import.meta.url), 'utf8');
+  const visualizerSource = readFileSync(new URL('../components/CombatVisualizerModal.tsx', import.meta.url), 'utf8');
+  assert.match(contextSource, /finishVehicleMovementOnDriverTurn[\s\S]*?resolveImmediateDriverVehicleMovement\(/);
+  assert.match(contextSource, /vehicleMovesOnDriverTurn[\s\S]*?Resolve the vehicle Pilot check before ending the driver/);
+  assert.match(visualizerSource, /autoOpenedDriverTurnRef[\s\S]*?setDrivePanelOpen\(true\)/);
+  assert.match(visualizerSource, /onImmediateMovementResolved=\{vehicleCharacterId =>\s*app\.finishVehicleMovementOnDriverTurn/);
 });

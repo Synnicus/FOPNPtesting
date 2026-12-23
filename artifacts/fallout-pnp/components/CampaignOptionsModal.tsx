@@ -781,6 +781,8 @@ export default function CampaignOptionsModal({
     setHardcoreRadiationRules,
     vehicleCrashExitMode,
     setVehicleCrashExitMode,
+    vehicleMovesOnDriverTurn,
+    setVehicleMovesOnDriverTurn,
     missingExplosiveBlastZoneHouseRule,
     setMissingExplosiveBlastZoneHouseRule,
     automaticInventoryTrackingEnabled,
@@ -1060,6 +1062,15 @@ export default function CampaignOptionsModal({
                   value={aimingSpendsAP}
                   onValueChange={setAimingSpendsAP}
                   testID="aiming-spends-ap-toggle"
+                />
+
+                <PreferenceSwitchRow
+                  label="Vehicle Moves on Driver's Turn"
+                  description="When enabled, piloted vehicles move and resolve their Pilot check during the assigned driver's initiative turn instead of a separate vehicle phase at round end."
+                  value={vehicleMovesOnDriverTurn}
+                  onValueChange={setVehicleMovesOnDriverTurn}
+                  testID="vehicle-moves-on-driver-turn-toggle"
+                  disabled={multiplayer.role === 'player'}
                 />
 
                 <PreferenceSwitchRow

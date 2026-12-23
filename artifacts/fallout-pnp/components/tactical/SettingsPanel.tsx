@@ -5,9 +5,8 @@ import { useColors } from '@/hooks/useColors';
 import { ColorControl } from './ModelColorPicker';
 import {
   DEFAULT_TACTICAL_LIGHTING_CONDITION, DEFAULT_TACTICAL_MOON_PHASE,
-  DEFAULT_TACTICAL_NORTH_DIRECTION, DEFAULT_TACTICAL_TIME_OF_DAY,
-  TACTICAL_ATMOSPHERE_PRESETS, TACTICAL_LIGHTING_CONDITIONS, TACTICAL_MOON_PHASES,
-  TACTICAL_NORTH_DIRECTIONS, TACTICAL_TIMES_OF_DAY, tacticalLightingPenalty,
+  DEFAULT_TACTICAL_NORTH_DIRECTION, TACTICAL_LIGHTING_CONDITIONS, TACTICAL_MOON_PHASES,
+  TACTICAL_NORTH_DIRECTIONS, tacticalLightingPenalty, tacticalTimeOfDayForConditions,
 } from '@/data/combatLighting';
 import {
   DEFAULT_TACTICAL_GRID_LINE_WIDTH, MAX_BOARD_TOTAL_ASSETS, MAX_TACTICAL_GRID_LINE_WIDTH,
@@ -50,80 +49,26 @@ export default function SettingsPanel(props: {
   };
   const lightingCondition = board.lightingCondition ?? DEFAULT_TACTICAL_LIGHTING_CONDITION;
   const moonPhase = board.moonPhase ?? DEFAULT_TACTICAL_MOON_PHASE;
-  const timeOfDay = board.timeOfDay ?? DEFAULT_TACTICAL_TIME_OF_DAY;
   const northDirection = board.northDirection ?? DEFAULT_TACTICAL_NORTH_DIRECTION;
+  const automaticTimeOfDay = tacticalTimeOfDayForConditions(lightingCondition, moonPhase);
   const skyboxEnabled = board.skyboxEnabled !== false;
   const weatherLightingEnabled = board.weatherLightingEnabled !== false;
   const fogEnabled = board.fogOfWarEnabled === true;
   const scenePenalty = tacticalLightingPenalty(lightingCondition, moonPhase);
   return (
     <View style={{ gap: 8 }}>
-      <Section title="3D ATMOSPHERE">
-        <View style={{ gap: 6 }}>
-          <Btn
-            icon="image"
-            label={tr('3D SKYBOX')}
-            active={skyboxEnabled}
-            testID="combat-map-skybox-toggle"
-            onPress={() => set({ skyboxEnabled: !skyboxEnabled })}
-          />
-          <Btn
-            icon="cloud"
-            label={tr('3D WEATHER & SOLAR LIGHTING')}
-            active={weatherLightingEnabled}
-            testID="combat-map-weather-solar-toggle"
-            onPress={() => set({ weatherLightingEnabled: !weatherLightingEnabled })}
-          />
-        </View>
-        <Note>{tr('These switches affect 3D visuals only. Combat lighting penalties remain unchanged.')}</Note>
-        <Label>{tr('TIME OF DAY')}</Label>
+      <Section title="TERRAIN IMAGE">
         <Row>
-          {TACTICAL_TIMES_OF_DAY.map(option => (
-            <Btn
-              key={option.id}
-              compact
-              label={tr(option.label)}
-              active={timeOfDay === option.id}
-              testID={`combat-map-time-${option.id}`}
-              onPress={() => set({ timeOfDay: option.id })}
-            />
-          ))}
+          <Btn icon="image" label="UPLOAD TERRAIN" onPress={() => void upBg()} />
+          {board.backgroundDataUri ? <Btn icon="rotate-ccw" label={board.terrainPresetId ? 'USE TERRAIN PRESET' : 'USE DEFAULT DESERT'} onPress={() => set({
+            backgroundDataUri: undefined,
+            backgroundTextureColumns: board.columns,
+            backgroundTextureRows: board.rows,
+          })} /> : null}
         </Row>
-        <Label>{tr('MAP NORTH ORIENTATION')}</Label>
-        <Row>
-          {TACTICAL_NORTH_DIRECTIONS.map(direction => (
-            <Btn
-              key={direction.id}
-              compact
-              label={tr(direction.label)}
-              active={northDirection === direction.id}
-              testID={`combat-map-north-${direction.id}`}
-              onPress={() => set({ northDirection: direction.id })}
-            />
-          ))}
-        </Row>
-        <Label>{tr('ATMOSPHERE PRESETS')}</Label>
-        <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: 6 }}>
-          {TACTICAL_ATMOSPHERE_PRESETS.map(preset => {
-            const active = timeOfDay === preset.timeOfDay
-              && lightingCondition === preset.lightingCondition
-              && moonPhase === preset.moonPhase;
-            return (
-              <Btn
-                key={preset.id}
-                compact
-                label={tr(preset.label)}
-                active={active}
-                testID={`combat-map-atmosphere-${preset.id}`}
-                onPress={() => set({
-                  timeOfDay: preset.timeOfDay,
-                  lightingCondition: preset.lightingCondition,
-                  moonPhase: preset.moonPhase,
-                })}
-              />
-            );
-          })}
-        </View>
+        <Stepper label="TERRAIN SCALE" value={board.backgroundScale} min={0.1} max={10} step={0.1} onChange={n => set({ backgroundScale: n })} />
+        <Label>{tr('Image budget {0} / {1} MB', (boardImageAssetTotal(board) / 1e6).toFixed(1), (MAX_BOARD_TOTAL_ASSETS / 1e6).toFixed(0))}</Label>
+        {msg ? <Note tone="error">{msg}</Note> : null}
       </Section>
       {props.isGM !== false && <Section title="FOG OF WAR">
         <Btn
@@ -212,6 +157,43 @@ export default function SettingsPanel(props: {
         </View>
         <Label>DIFFICULT TERRAIN (AP MULTIPLIER)</Label>
         <Row>{([1, 2, 3] as const).map(t => <Btn key={t} compact label={`x${t}`} active={board.movementTerrain === t} onPress={() => set({ movementTerrain: t })} />)}</Row>
+        <Note>{board.grid === 'square' ? 'Square grids count diagonal steps as one cell (Chebyshev distance).' : 'Hex distance counts cells center to center; range uses the nearest footprint cells.'}</Note>
+      </Section>
+      <Section title={tr('LIGHTING & ATMOSPHERE')}>
+        <View style={{ gap: 6 }}>
+          <Btn
+            icon="image"
+            label={tr('3D SKYBOX')}
+            active={skyboxEnabled}
+            testID="combat-map-skybox-toggle"
+            onPress={() => set({ skyboxEnabled: !skyboxEnabled })}
+          />
+          <Btn
+            icon="cloud"
+            label={tr('3D WEATHER & SOLAR LIGHTING')}
+            active={weatherLightingEnabled}
+            testID="combat-map-weather-solar-toggle"
+            onPress={() => set({
+              weatherLightingEnabled: !weatherLightingEnabled,
+              ...(!weatherLightingEnabled ? { timeOfDay: automaticTimeOfDay } : {}),
+            })}
+          />
+        </View>
+        <Note>{tr('These switches affect 3D visuals only. Combat lighting penalties remain unchanged.')}</Note>
+        <Label>{`${tr('TIME OF DAY')}: ${tr(automaticTimeOfDay[0].toUpperCase() + automaticTimeOfDay.slice(1))}`}</Label>
+        <Label>{tr('MAP NORTH ORIENTATION')}</Label>
+        <Row>
+          {TACTICAL_NORTH_DIRECTIONS.map(direction => (
+            <Btn
+              key={direction.id}
+              compact
+              label={tr(direction.label)}
+              active={northDirection === direction.id}
+              testID={`combat-map-north-${direction.id}`}
+              onPress={() => set({ northDirection: direction.id })}
+            />
+          ))}
+        </Row>
         <View style={{ gap: 6 }}>
           <Label>{tr('WEATHER / LIGHTING')}</Label>
           <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: 6 }}>
@@ -224,7 +206,10 @@ export default function SettingsPanel(props: {
                   accessibilityRole="button"
                   accessibilityLabel={tr('{0}, to-hit penalty {1} percent', tr(condition.label), condition.penalty)}
                   accessibilityState={{ selected: active }}
-                  onPress={() => set({ lightingCondition: condition.id })}
+                  onPress={() => set({
+                    lightingCondition: condition.id,
+                    timeOfDay: tacticalTimeOfDayForConditions(condition.id, moonPhase),
+                  })}
                   style={{
                     width: '48%',
                     flexGrow: 1,
@@ -262,7 +247,10 @@ export default function SettingsPanel(props: {
                   accessibilityRole="button"
                   accessibilityLabel={tr('{0}, additional to-hit penalty {1} percent', tr(phase.label), phase.penalty)}
                   accessibilityState={{ selected: active }}
-                  onPress={() => set({ moonPhase: phase.id })}
+                  onPress={() => set({
+                    moonPhase: phase.id,
+                    timeOfDay: tacticalTimeOfDayForConditions(lightingCondition, phase.id),
+                  })}
                   style={{
                     width: '48%',
                     flexGrow: 1,
@@ -291,22 +279,6 @@ export default function SettingsPanel(props: {
           </View>
           <Note>{tr('Mapped attackers use this automatic to-hit penalty: {0}. Moon phase adds its listed penalty. Clear / sunny is the default.', scenePenalty === 0 ? '0%' : `−${scenePenalty}%`)}</Note>
         </View>
-        <Note>{board.grid === 'square' ? 'Square grids count diagonal steps as one cell (Chebyshev distance).' : 'Hex distance counts cells center to center; range uses the nearest footprint cells.'}</Note>
-      </Section>
-      <Section title="TERRAIN IMAGE">
-        <Row>
-          <Btn icon="image" label="UPLOAD TERRAIN" onPress={() => void upBg()} />
-          {board.backgroundDataUri ? <Btn icon="rotate-ccw" label={board.terrainPresetId ? 'USE TERRAIN PRESET' : 'USE DEFAULT DESERT'} onPress={() => set({
-            backgroundDataUri: undefined,
-            backgroundTextureColumns: board.columns,
-            backgroundTextureRows: board.rows,
-          })} /> : null}
-        </Row>
-        <Stepper label="TERRAIN SCALE" value={board.backgroundScale} min={0.1} max={10} step={0.1} onChange={n => set({ backgroundScale: n })} />
-        <Label>{tr('Image budget {0} / {1} MB', (boardImageAssetTotal(board) / 1e6).toFixed(1), (MAX_BOARD_TOTAL_ASSETS / 1e6).toFixed(0))}</Label>
-        {msg ? <Note tone="error">{msg}</Note> : null}
-      </Section>
-      <Section title="MAP OPTIONS">
         <PilotTerrainPicker
           value={board.pilotTerrainId ?? DEFAULT_PILOT_TERRAIN_ID}
           testID="combat-map-driving-terrain"
@@ -314,6 +286,8 @@ export default function SettingsPanel(props: {
           onChange={pilotTerrainId => set({ pilotTerrainId })}
         />
         <Note>{tr('This terrain modifier applies to every vehicle on this map.')}</Note>
+      </Section>
+      <Section title={tr('VISUAL OPTIONS')}>
         <Btn
           compact
           icon="circle"
@@ -334,8 +308,6 @@ export default function SettingsPanel(props: {
           onPress={() => set({ animateStandeeGifs: !board.animateStandeeGifs })}
         />
         <Note>{tr('When off, GIF standees display only their first frame. This option affects 3D standee art; unsupported or oversized GIFs stay on frame one.')}</Note>
-      </Section>
-      <Section title="CINEMATIC CAMERA">
         <Btn
           compact
           icon="video"

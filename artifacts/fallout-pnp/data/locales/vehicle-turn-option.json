@@ -1,0 +1,98 @@
+{
+  "keys": [
+    "Vehicle Moves on Driver's Turn",
+    "When enabled, piloted vehicles move and resolve their Pilot check during the assigned driver's initiative turn instead of a separate vehicle phase at round end.",
+    "This check resolves the path during the active driver’s turn. A successful check moves the vehicle immediately.",
+    "Resolve this check on the assigned driver’s initiative. The GM can override turn order.",
+    "Pilot check passed. The vehicle moved during the driver’s turn.",
+    "Pilot check failed at {0} KPH. Resolve the crash before ending the driver’s turn."
+  ],
+  "fr": [
+    "Le véhicule se déplace pendant le tour du pilote",
+    "Lorsque cette option est activée, les véhicules pilotés se déplacent et effectuent leur test de Pilotage pendant le tour d’initiative de leur pilote, au lieu d’une phase distincte à la fin du round.",
+    "Ce test résout le trajet pendant le tour du pilote actif. En cas de réussite, le véhicule se déplace immédiatement.",
+    "Effectuez ce test pendant le tour d’initiative du pilote assigné. Le MJ peut ignorer l’ordre des tours.",
+    "Test de Pilotage réussi. Le véhicule s’est déplacé pendant le tour du pilote.",
+    "Test de Pilotage raté à {0} km/h. Résolvez l’accident avant de terminer le tour du pilote."
+  ],
+  "it": [
+    "Il veicolo si muove durante il turno del pilota",
+    "Se attivata, i veicoli pilotati si muovono ed effettuano la prova di Pilotaggio durante il turno di iniziativa del pilota assegnato, invece che in una fase separata alla fine del round.",
+    "Questa prova risolve il percorso durante il turno del pilota attivo. Se riesce, il veicolo si muove subito.",
+    "Risolvi questa prova durante il turno di iniziativa del pilota assegnato. Il GM può ignorare l’ordine dei turni.",
+    "Prova di Pilotaggio superata. Il veicolo si è mosso durante il turno del pilota.",
+    "Prova di Pilotaggio fallita a {0} km/h. Risolvi l’incidente prima di terminare il turno del pilota."
+  ],
+  "de": [
+    "Fahrzeugbewegung im Zug des Fahrers",
+    "Wenn aktiviert, bewegen sich gesteuerte Fahrzeuge und legen ihre Pilot-Probe im Initiativezug des zugewiesenen Fahrers ab, statt in einer separaten Fahrzeugphase am Rundenende.",
+    "Diese Probe löst den Weg während des aktiven Fahrerzugs auf. Bei Erfolg bewegt sich das Fahrzeug sofort.",
+    "Lege diese Probe im Initiativezug des zugewiesenen Fahrers ab. Die Spielleitung kann die Zugreihenfolge übergehen.",
+    "Pilot-Probe bestanden. Das Fahrzeug hat sich während des Fahrerzugs bewegt.",
+    "Pilot-Probe bei {0} km/h nicht bestanden. Löse den Unfall auf, bevor du den Fahrerzug beendest."
+  ],
+  "es-ES": [
+    "El vehículo se mueve en el turno del piloto",
+    "Al activarlo, los vehículos pilotados se mueven y resuelven su prueba de Pilotaje durante el turno de iniciativa del piloto asignado, en vez de hacerlo en una fase de vehículos al final de la ronda.",
+    "Esta prueba resuelve la ruta durante el turno del piloto activo. Si tiene éxito, el vehículo se mueve de inmediato.",
+    "Resuelve esta prueba durante el turno de iniciativa del piloto asignado. El DJ puede omitir el orden de turnos.",
+    "Prueba de Pilotaje superada. El vehículo se movió durante el turno del piloto.",
+    "Prueba de Pilotaje fallida a {0} km/h. Resuelve el accidente antes de terminar el turno del piloto."
+  ],
+  "es-MX": [
+    "El vehículo se mueve en el turno del piloto",
+    "Al activarlo, los vehículos pilotados se mueven y resuelven su prueba de Pilotaje durante el turno de iniciativa del piloto asignado, en vez de hacerlo en una fase de vehículos al final de la ronda.",
+    "Esta prueba resuelve la ruta durante el turno del piloto activo. Si tiene éxito, el vehículo se mueve de inmediato.",
+    "Resuelve esta prueba durante el turno de iniciativa del piloto asignado. El GM puede omitir el orden de turnos.",
+    "Prueba de Pilotaje superada. El vehículo se movió durante el turno del piloto.",
+    "Prueba de Pilotaje fallida a {0} km/h. Resuelve el accidente antes de terminar el turno del piloto."
+  ],
+  "ja": [
+    "パイロットのターンに車両を移動",
+    "有効にすると、操縦中の車両はラウンド終了時の別フェイズではなく、担当パイロットのイニシアチブターン中に移動し、操縦判定を解決します。",
+    "この判定では、操作中のドライバーのターンに経路を解決します。成功すると車両はすぐに移動します。",
+    "担当ドライバーのイニシアチブターンにこの判定を解決します。GMはターン順を上書きできます。",
+    "操縦判定に成功しました。ドライバーのターン中に車両が移動しました。",
+    "時速{0}kmで操縦判定に失敗しました。ドライバーのターン終了前に事故を解決してください。"
+  ],
+  "pl": [
+    "Pojazd porusza się w turze kierowcy",
+    "Po włączeniu pojazdy z kierowcą poruszają się i wykonują test pilotażu podczas tury inicjatywy przypisanego kierowcy, zamiast w osobnej fazie pojazdów na końcu rundy.",
+    "Ten test rozstrzyga trasę podczas tury aktywnego kierowcy. Udany test natychmiast porusza pojazd.",
+    "Rozstrzygnij ten test podczas tury inicjatywy przypisanego kierowcy. MG może pominąć kolejność tur.",
+    "Test pilotażu zdany. Pojazd poruszył się podczas tury kierowcy.",
+    "Test pilotażu nieudany przy {0} km/h. Rozstrzygnij wypadek przed końcem tury kierowcy."
+  ],
+  "pt-BR": [
+    "O veículo se move no turno do piloto",
+    "Quando ativado, veículos pilotados se movem e resolvem o teste de Pilotagem durante o turno de iniciativa do piloto designado, em vez de uma fase separada de veículos no fim da rodada.",
+    "Este teste resolve o trajeto durante o turno do piloto ativo. Se passar, o veículo se move imediatamente.",
+    "Resolva este teste no turno de iniciativa do piloto designado. O MJ pode ignorar a ordem dos turnos.",
+    "Teste de Pilotagem aprovado. O veículo se moveu durante o turno do piloto.",
+    "Teste de Pilotagem falhou a {0} km/h. Resolva o acidente antes de encerrar o turno do piloto."
+  ],
+  "ru": [
+    "Транспорт движется в ход водителя",
+    "Если включено, транспорт с водителем движется и проходит проверку пилотирования в ход инициативы назначенного водителя, а не в отдельную фазу транспорта в конце раунда.",
+    "Эта проверка определяет маршрут в ход активного водителя. При успехе транспорт сразу перемещается.",
+    "Проведите эту проверку в ход инициативы назначенного водителя. Ведущий может изменить порядок ходов.",
+    "Проверка пилотирования пройдена. Транспорт переместился в ход водителя.",
+    "Проверка пилотирования провалена на скорости {0} км/ч. Разрешите аварию до конца хода водителя."
+  ],
+  "zh-Hans": [
+    "车辆在驾驶员回合移动",
+    "启用后，由角色驾驶的车辆会在该驾驶员的先攻回合中移动并进行驾驶检定，而不是等到回合结束时的独立车辆阶段。",
+    "此检定会在当前驾驶员的回合中结算路线。检定成功后车辆立即移动。",
+    "请在指定驾驶员的先攻回合中进行此检定。GM 可以覆盖回合顺序。",
+    "驾驶检定成功。车辆已在驾驶员回合中移动。",
+    "车辆以 {0} 公里/小时发生驾驶检定失败。请在结束驾驶员回合前处理事故。"
+  ],
+  "zh-Hant": [
+    "車輛在駕駛員回合移動",
+    "啟用後，由角色駕駛的車輛會在該駕駛員的先攻回合中移動並進行駕駛檢定，而不是等到回合結束時的獨立車輛階段。",
+    "此檢定會在目前駕駛員的回合中結算路線。檢定成功後車輛立即移動。",
+    "請在指定駕駛員的先攻回合中進行此檢定。GM 可以覆寫回合順序。",
+    "駕駛檢定成功。車輛已在駕駛員回合中移動。",
+    "車輛以 {0} 公里/小時發生駕駛檢定失敗。請在結束駕駛員回合前處理事故。"
+  ]
+}

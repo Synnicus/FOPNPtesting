@@ -73,6 +73,7 @@ export function createVehicleInitiativeEntry(
 export function syncVehicleInitiativeEntries(
   entries: readonly InitiativeEntry[],
   characters: readonly Character[],
+  vehicleMovesOnDriverTurn = false,
 ): InitiativeEntry[] {
   const characterEntries = new Map(
     entries.flatMap(entry => entry.turnKind !== 'vehicle' && entry.characterId
@@ -82,7 +83,12 @@ export function syncVehicleInitiativeEntries(
   const characterById = new Map(characters.map(character => [character.id, character]));
   return sortInitiativeEntries(entries.filter(entry => {
     if (entry.turnKind !== 'vehicle' || !entry.characterId) return true;
-    return !characterById.get(entry.characterId)?.inStorage;
+    const vehicle = characterById.get(entry.characterId);
+    if (vehicle?.inStorage) return false;
+    const driverId = vehicle?.vehicleCrew?.pilotCharacterId;
+    return !vehicleMovesOnDriverTurn
+      || !driverId
+      || !characterEntries.has(driverId);
   }).map(entry => {
     if (entry.turnKind !== 'vehicle' || !entry.characterId) return entry;
     const vehicle = characterById.get(entry.characterId);

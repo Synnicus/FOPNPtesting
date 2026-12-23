@@ -32,6 +32,8 @@ export interface CampaignOptions {
   ghoulRadiationHealingOption: GhoulRadiationHealingOption;
   /** Whether occupants are forced out of vehicles after a ground crash. */
   vehicleCrashExitMode: VehicleCrashExitMode;
+  /** Resolve piloted vehicle movement during the assigned driver's initiative turn. */
+  vehicleMovesOnDriverTurn: boolean;
 }
 
 export const DEFAULT_CAMPAIGN_OPTIONS: CampaignOptions = {
@@ -52,6 +54,7 @@ export const DEFAULT_CAMPAIGN_OPTIONS: CampaignOptions = {
   mutantGhoulRadiationRules: false,
   ghoulRadiationHealingOption: 1,
   vehicleCrashExitMode: 'automatic',
+  vehicleMovesOnDriverTurn: false,
 };
 
 export function normalizeCampaignOptions(value: unknown): CampaignOptions {
@@ -120,5 +123,8 @@ export function normalizeCampaignOptions(value: unknown): CampaignOptions {
     vehicleCrashExitMode: options.vehicleCrashExitMode === 'prompt' || options.vehicleCrashExitMode === 'never'
       ? options.vehicleCrashExitMode
       : DEFAULT_CAMPAIGN_OPTIONS.vehicleCrashExitMode,
+    vehicleMovesOnDriverTurn: typeof options.vehicleMovesOnDriverTurn === 'boolean'
+      ? options.vehicleMovesOnDriverTurn
+      : DEFAULT_CAMPAIGN_OPTIONS.vehicleMovesOnDriverTurn,
   };
 }

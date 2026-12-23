@@ -66,6 +66,32 @@ export const TACTICAL_ATMOSPHERE_PRESETS: readonly TacticalAtmospherePreset[] = 
   { id: 'dim_interior', label: 'Dim Interior', timeOfDay: 'dusk', lightingCondition: 'bad_indoor_light', moonPhase: 'none' },
 ];
 
+/** Derive the 3D solar time from the same map lighting and moon choices used by combat. */
+export function tacticalTimeOfDayForConditions(
+  lightingCondition: TacticalLightingCondition = DEFAULT_TACTICAL_LIGHTING_CONDITION,
+  moonPhase: TacticalMoonPhase = DEFAULT_TACTICAL_MOON_PHASE,
+): TacticalTimeOfDay {
+  const matchingPreset = TACTICAL_ATMOSPHERE_PRESETS.find(preset =>
+    preset.lightingCondition === lightingCondition && preset.moonPhase === moonPhase,
+  );
+  if (matchingPreset) return matchingPreset.timeOfDay;
+  if (moonPhase === 'crescent') return 'dusk';
+  if (moonPhase === 'full' || moonPhase === 'new') return 'night';
+  switch (lightingCondition) {
+    case 'medium_clouds':
+    case 'heavy_clouds':
+    case 'medium_lit_building':
+    case 'bad_indoor_light':
+    case 'downpour_dust_storm_flare':
+      return 'dusk';
+    case 'blizzard_hurricane_tornado':
+    case 'total_cave_darkness':
+      return 'night';
+    default:
+      return 'day';
+  }
+}
+
 export function isTacticalTimeOfDay(value: unknown): value is TacticalTimeOfDay {
   return TACTICAL_TIMES_OF_DAY.some(option => option.id === value);
 }

@@ -52,6 +52,12 @@ test('session snapshot carries public combat fields and never GM-only notes', ()
   assert.equal(JSON.stringify(snapshot).includes('GM-only secret'), false);
 });
 
+test('session snapshots include the GM vehicle movement phase choice', () => {
+  const snapshot = buildSessionSnapshot({ ...source, vehicleMovesOnDriverTurn: true }, null, 1);
+  assert.equal(snapshot.vehicleMovesOnDriverTurn, true);
+  assert.equal(isSessionSnapshot(snapshot), true);
+});
+
 test('snapshots from older hosts without the new public fields still validate', () => {
   const snapshot = buildSessionSnapshot(source, null, 1);
   const legacy = { ...snapshot, characters: snapshot.characters.map(({ id, name, type, race, currentHp, maxHp, currentAP, maxAP, accumulatedRadiation, isKnockedOut, injuries }) => ({

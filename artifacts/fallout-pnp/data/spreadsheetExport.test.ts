@@ -24,7 +24,7 @@ test('CSV uses RFC-4180 escaping, CRLF records, Unicode, and omits embedded port
   assert.match(csv, /^Source,id,name,/);
   assert.ok(csv.includes('\r\n'));
   assert.ok(csv.includes('"Scrap, ""Special""\nRifle"'));
-  assert.ok(csv.includes('["custom","energy"]'));
+  assert.ok(csv.includes('"[""custom"",""energy""]"'));
   assert.ok(csv.includes("'=HYPERLINK"));
   assert.ok(csv.includes('Épée'));
   assert.equal(csv.includes('private-payload'), false);

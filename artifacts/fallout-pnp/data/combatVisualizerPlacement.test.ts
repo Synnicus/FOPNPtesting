@@ -189,6 +189,7 @@ test('model transform sliders track mouse drags without hijacking vertical menu 
 });
 
 test('cinematic camera is map-configured and starts only for new 3D shot sequences', () => {
+  assert.match(mapSettingsPanel, /<Section title=\{tr\('VISUAL OPTIONS'\)\}>[\s\S]*?testID="combat-map-cinematic-camera-toggle"/);
   assert.match(mapSettingsPanel, /testID="combat-map-cinematic-camera-toggle"/);
   assert.match(mapSettingsPanel, /cinematicCameraEnabled: !board\.cinematicCameraEnabled/);
   assert.match(mapSettingsPanel, /camera is inactive in 2D/i);
@@ -202,6 +203,31 @@ test('cinematic camera is map-configured and starts only for new 3D shot sequenc
   assert.match(board3D, /shotBatchKey && shotBatchKey !== previousShotBatchKey/);
   assert.match(board3D, /if \(!props\.cinematicCameraActive && props\.sightlineCells/);
   assert.match(board3D, /if \(!props\.cinematicCameraActive && actor && target\)/);
+});
+
+test('map settings group terrain, grid, shared lighting, driving terrain, and visuals in order', () => {
+  const terrainIndex = mapSettingsPanel.indexOf('<Section title="TERRAIN IMAGE">');
+  const gridIndex = mapSettingsPanel.indexOf('<Section title="GRID">');
+  const lightingIndex = mapSettingsPanel.indexOf("<Section title={tr('LIGHTING & ATMOSPHERE')}>");
+  const visualIndex = mapSettingsPanel.indexOf("<Section title={tr('VISUAL OPTIONS')}>");
+  assert.ok(terrainIndex >= 0 && terrainIndex < gridIndex);
+  assert.ok(gridIndex < lightingIndex && lightingIndex < visualIndex);
+
+  const lightingSection = mapSettingsPanel.slice(lightingIndex, visualIndex);
+  assert.match(lightingSection, /combat-map-weather-solar-toggle/);
+  assert.match(lightingSection, /TACTICAL_LIGHTING_CONDITIONS\.map/);
+  assert.match(lightingSection, /TACTICAL_MOON_PHASES\.map/);
+  assert.match(lightingSection, /PilotTerrainPicker/);
+  assert.match(lightingSection, /tacticalTimeOfDayForConditions\(condition\.id, moonPhase\)/);
+  assert.match(lightingSection, /tacticalTimeOfDayForConditions\(lightingCondition, phase\.id\)/);
+  assert.match(lightingSection, /timeOfDay: automaticTimeOfDay/);
+  assert.match(board3D, /timeOfDay: tacticalTimeOfDayForConditions\(/);
+  assert.doesNotMatch(mapSettingsPanel, /TACTICAL_TIMES_OF_DAY\.map|TACTICAL_ATMOSPHERE_PRESETS\.map/);
+
+  const visualSection = mapSettingsPanel.slice(visualIndex);
+  assert.match(visualSection, /combat-map-remove-bases-toggle/);
+  assert.match(visualSection, /combat-map-animate-standee-gifs-toggle/);
+  assert.match(visualSection, /combat-map-cinematic-camera-toggle/);
 });
 
 test('place-character menu separates available combatants from removable board characters', () => {
@@ -284,7 +310,7 @@ test('directed standees default to a centered 2.5D camera-facing sprite that mir
 });
 
 test('remove bases is a saved map option that keeps character facing arrows at ground level', () => {
-  assert.match(mapSettingsPanel, /<Section title="MAP OPTIONS">[\s\S]*?testID="combat-map-remove-bases-toggle"/);
+  assert.match(mapSettingsPanel, /<Section title=\{tr\('VISUAL OPTIONS'\)\}>[\s\S]*?testID="combat-map-remove-bases-toggle"/);
   assert.match(mapSettingsPanel, /set\(\{ removeBases: !board\.removeBases \}\)/);
   assert.match(board3D, /const miniatureBaseTopY = board\.removeBases \? 0 : MINIATURE_BASE_TOP/);
   assert.match(board3D, /if \(!board\.removeBases\) \{\s*const baseTint = token\.baseColor/);

@@ -38,6 +38,7 @@ test('campaign options preserve explicit preferences and normalize invalid value
     mutantGhoulRadiationRules: false,
     ghoulRadiationHealingOption: 1,
     vehicleCrashExitMode: 'automatic',
+    vehicleMovesOnDriverTurn: false,
   });
   assert.deepEqual(normalizeCampaignOptions({
     visualTheme: 'unknown',
@@ -164,4 +165,11 @@ test('floating combat text defaults on and restores explicit campaign choices', 
   assert.equal(normalizeCampaignOptions(undefined).floatingCombatTextEnabled, true);
   assert.equal(normalizeCampaignOptions({ floatingCombatTextEnabled: false }).floatingCombatTextEnabled, false);
   assert.equal(normalizeCampaignOptions({ floatingCombatTextEnabled: 'yes' }).floatingCombatTextEnabled, true);
+});
+
+test('vehicle movement on the driver turn defaults off and only accepts a saved boolean', () => {
+  assert.equal(normalizeCampaignOptions({}).vehicleMovesOnDriverTurn, false);
+  assert.equal(normalizeCampaignOptions({ vehicleMovesOnDriverTurn: true }).vehicleMovesOnDriverTurn, true);
+  assert.equal(normalizeCampaignOptions({ vehicleMovesOnDriverTurn: false }).vehicleMovesOnDriverTurn, false);
+  assert.equal(normalizeCampaignOptions({ vehicleMovesOnDriverTurn: 'enabled' }).vehicleMovesOnDriverTurn, false);
 });

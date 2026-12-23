@@ -20,7 +20,8 @@ import {
   obstacleLibraryReferencesValidInCampaign, migratePremadeObstacleHeightsInCampaign,
   planWalking, boardTokenFor, makeBoardToken, facingToward,
   clearPendingVehicleCollisionForStoredVehicle,
-  movementObstacleOnPath, resolveDrivingVehicleTurn, walkingPathCells, isCharacterBoardAppearance,
+  movementObstacleOnPath, resolveDrivingVehicleTurn, resolveImmediateDriverVehicleMovement,
+  walkingPathCells, isCharacterBoardAppearance,
   nextVehiclePathCollision, isObstacleLibrary, previewFreeWalking, type ObstacleLibrary, type TacticalBoard, type TacticalMap,
   type BoardCell, type VehicleCollisionEvent,
 } from '@/data/tacticalBoard';
@@ -392,6 +393,7 @@ function syncCombatSkillInitiative(
   hardcoreRadiationRules = false,
   mutantGhoulRadiationRules = false,
   ghoulRadiationHealingOption: GhoulRadiationHealingOption = 1,
+  vehicleMovesOnDriverTurn = false,
 ): InitiativeEntry[] {
   return syncVehicleInitiativeEntries(entries.map(entry => {
     const character = entry.characterId ? characters.find(candidate => candidate.id === entry.characterId) : undefined;
@@ -421,7 +423,7 @@ function syncCombatSkillInitiative(
       tempAC: character.tempAC,
       position: character.position,
     };
-  }), characters);
+  }), characters, vehicleMovesOnDriverTurn);
 }
 
 /** Remove actions whose actor or target disappeared, then release any affected
@@ -910,7 +912,9 @@ function reconcileInitiativeCharacters(parsed: AppState): AppState {
       });
     initiativeEntries = [...initiativeEntries, ...migratedVehicleEntries];
   }
-  initiativeEntries = syncVehicleInitiativeEntries(initiativeEntries, characters);
+  initiativeEntries = syncVehicleInitiativeEntries(
+    initiativeEntries, characters, parsed.vehicleMovesOnDriverTurn === true,
+  );
   const activeEntryId = initiativeEntries.some(entry => entry.id === parsed.activeEntryId)
     ? parsed.activeEntryId
     : initiativeEntries[0]?.id ?? null;
@@ -1406,6 +1410,7 @@ interface AppContextValue extends AppState {
     cause?: 'pilot-failure' | 'nudge',
     impactCell?: BoardCell,
   ) => void;
+  finishVehicleMovementOnDriverTurn: (vehicleCharacterId: string) => void;
   helpWreckageCrew: (helperCharacterId: string, trappedCharacterId: string) => boolean;
   updateTacticalBoard: (update: (board: TacticalBoard) => TacticalBoard) => void;
   updateObstacleLibrary: (update: (library: ObstacleLibrary) => ObstacleLibrary) => void;
@@ -1449,6 +1454,7 @@ interface AppContextValue extends AppState {
   hardcoreRadiationRules: boolean;
   setHardcoreRadiationRules: (enabled: boolean) => void;
   setVehicleCrashExitMode: (mode: AppState['vehicleCrashExitMode']) => void;
+  setVehicleMovesOnDriverTurn: (enabled: boolean) => void;
   setMissingExplosiveBlastZoneHouseRule: (enabled: boolean) => void;
   setAutomaticInventoryTrackingEnabled: (enabled: boolean) => void;
   setAmmoWeightEnabled: (enabled: boolean) => void;
@@ -1926,6 +1932,62 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
       };
     });
   }, [setState]);
+  const finishVehicleMovementOnDriverTurn = useCallback((vehicleCharacterId: string) => {
+    setState(current => {
+      if (!current.vehicleMovesOnDriverTurn || current.pendingVehicleCollision) return current;
+      const vehicle = current.characters.find(character =>
+        character.id === vehicleCharacterId && !!character.vehicle && !character.inStorage,
+      );
+      const activeEntry = current.initiativeEntries.find(entry => entry.id === current.activeEntryId);
+      const token = current.tacticalBoard.tokens.find(item => item.characterId === vehicleCharacterId);
+      const path = token?.path?.round === current.currentRound ? token.path : undefined;
+      if (!vehicle || !activeEntry || activeEntry.turnKind === 'vehicle'
+        || activeEntry.characterId !== vehicle.vehicleCrew?.pilotCharacterId
+        || path?.check !== 'success' || token?.lastMovedRound === current.currentRound) return current;
+
+      const collision = nextVehiclePathCollision(current.tacticalBoard, vehicleCharacterId, current.characters);
+      if (collision) {
+        return {
+          ...current,
+          pendingVehicleCollision: { ...collision, id: genId() },
+          tacticalBoard: {
+            ...current.tacticalBoard,
+            tokens: current.tacticalBoard.tokens.map(item => item.characterId === vehicleCharacterId
+              ? {
+                ...item,
+                ...collision.impactCell,
+                facing: item.path?.facing ?? item.facing,
+                speedKph: collision.speedKph,
+              }
+              : item),
+          },
+        };
+      }
+      try {
+        const tacticalBoard = resolveImmediateDriverVehicleMovement(
+          current.tacticalBoard, vehicleCharacterId, current.currentRound, current.characters,
+          activeEntry.characterId ?? null, current.vehicleMovesOnDriverTurn,
+        );
+        return {
+          ...current,
+          tacticalBoard,
+          tacticalError: null,
+          characters: current.characters.map(character => {
+            const movedToken = tacticalBoard.tokens.find(item => item.characterId === character.id);
+            return character.vehicle && movedToken
+              ? {
+                ...character,
+                vehicleTurnSpentRound: current.currentRound,
+                vehicle: { ...character.vehicle, inMotion: movedToken.speedKph > 0 },
+              }
+              : character;
+          }),
+        };
+      } catch (error) {
+        return { ...current, tacticalError: (error as Error).message };
+      }
+    });
+  }, [setState]);
   const completePendingVehicleCrash = useCallback((eventId: string) => {
     setState(current => {
       const event = current.pendingVehicleTreadCrashes.find(item => item.id === eventId);
@@ -1947,16 +2009,45 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
         tacticalBoard: event.cause === 'pilot-failure' || event.cause === 'nudge'
           ? {
             ...current.tacticalBoard,
-            tokens: current.tacticalBoard.tokens.map(token => token.characterId === event.vehicleCharacterId
-              && token.path?.check === 'failure'
-              ? { ...token, path: { ...token.path, crashResolved: true } }
-              : token),
+            tokens: current.tacticalBoard.tokens.map(token => {
+              if (token.characterId !== event.vehicleCharacterId || token.path?.check !== 'failure') return token;
+              const vehicle = current.characters.find(character => character.id === event.vehicleCharacterId);
+              const activeEntry = current.initiativeEntries.find(entry => entry.id === current.activeEntryId);
+              const resolvesOnDriverTurn = current.vehicleMovesOnDriverTurn
+                && activeEntry?.turnKind !== 'vehicle'
+                && activeEntry?.characterId === vehicle?.vehicleCrew?.pilotCharacterId;
+              return resolvesOnDriverTurn
+                ? { ...token, speedKph: 0, path: undefined, lastMovedRound: current.currentRound }
+                : { ...token, path: { ...token.path, crashResolved: true } };
+            }),
           }
           : current.tacticalBoard,
+        characters: event.cause === 'pilot-failure' || event.cause === 'nudge'
+          ? current.characters.map(character => {
+            if (!character.vehicle || character.id !== event.vehicleCharacterId) return character;
+            const activeEntry = current.initiativeEntries.find(entry => entry.id === current.activeEntryId);
+            const resolvesOnDriverTurn = current.vehicleMovesOnDriverTurn
+              && activeEntry?.turnKind !== 'vehicle'
+              && activeEntry?.characterId === character.vehicleCrew?.pilotCharacterId;
+            return resolvesOnDriverTurn
+              ? {
+                ...character,
+                vehicleTurnSpentRound: current.currentRound,
+                vehicle: { ...character.vehicle, inMotion: false },
+              }
+              : character;
+          })
+          : current.characters,
         pendingVehicleTreadCrashes: current.pendingVehicleTreadCrashes.filter(item => item.id !== eventId),
       };
     });
-  }, [setState]);
+    const current = latestState.current;
+    const activeEntry = current.initiativeEntries.find(entry => entry.id === current.activeEntryId);
+    const activeVehicle = current.vehicleMovesOnDriverTurn && activeEntry?.characterId
+      ? current.characters.find(character => character.vehicleCrew?.pilotCharacterId === activeEntry.characterId)
+      : undefined;
+    if (activeVehicle) finishVehicleMovementOnDriverTurn(activeVehicle.id);
+  }, [finishVehicleMovementOnDriverTurn, setState]);
   const helpWreckageCrew = useCallback((helperCharacterId: string, trappedCharacterId: string) => {
     const current = latestState.current;
     const helper = current.characters.find(character => character.id === helperCharacterId);
@@ -2348,7 +2439,12 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
     if (!result.ok) return result.error;
     setState(s => ({
       ...s,
-      characters: result.slice.characters,
+      characters: result.slice.characters.map(character => {
+        const token = result.slice.tokens.find(item => item.characterId === character.id);
+        return character.vehicle && token
+          ? { ...character, vehicle: { ...character.vehicle, inMotion: token.speedKph > 0 } }
+          : character;
+      }),
       initiativeEntries: result.slice.initiativeEntries,
       combatLogEntries: result.slice.combatLogEntries,
       tacticalBoard: result.slice.tokens === s.tacticalBoard.tokens ? s.tacticalBoard : { ...s.tacticalBoard, tokens: result.slice.tokens },
@@ -2415,7 +2511,7 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
         ? syncVehicleInitiativeEntries([
             ...s.initiativeEntries,
             createVehicleInitiativeEntry(addedCharacter, driverEntry),
-          ], [...s.characters, addedCharacter])
+          ], [...s.characters, addedCharacter], s.vehicleMovesOnDriverTurn)
         : s.initiativeEntries;
       return {
         ...markConditionSemanticsV2(s),
@@ -2479,6 +2575,7 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
             : entry
         ),
         updatedCharacters,
+        s.vehicleMovesOnDriverTurn,
       );
       if (
         s.combatActive
@@ -2494,7 +2591,21 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
         updatedInitiativeEntries = syncVehicleInitiativeEntries([
           ...updatedInitiativeEntries,
           createVehicleInitiativeEntry(characterAfterRaceChange, driverEntry, undefined, s.currentRound),
-        ], updatedCharacters);
+        ], updatedCharacters, s.vehicleMovesOnDriverTurn);
+      }
+      if (
+        s.combatActive
+        && s.vehicleMovesOnDriverTurn
+        && previousCharacter?.vehicleCrew?.pilotCharacterId
+        && !characterAfterRaceChange.vehicleCrew?.pilotCharacterId
+        && characterAfterRaceChange.vehicle
+        && !updatedInitiativeEntries.some(entry =>
+          entry.turnKind === 'vehicle' && entry.characterId === characterAfterRaceChange.id)
+      ) {
+        updatedInitiativeEntries = syncVehicleInitiativeEntries([
+          ...updatedInitiativeEntries,
+          createVehicleInitiativeEntry(characterAfterRaceChange, undefined, undefined, s.currentRound),
+        ], updatedCharacters, true);
       }
       const activeEntryId = updatedInitiativeEntries.some(entry => entry.id === s.activeEntryId)
         ? s.activeEntryId
@@ -2560,7 +2671,7 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
             ? syncVehicleInitiativeEntries([
                 ...candidate.initiativeEntries,
                 createVehicleInitiativeEntry(addedCharacter, driverEntry),
-              ], [...candidate.characters, addedCharacter])
+              ], [...candidate.characters, addedCharacter], candidate.vehicleMovesOnDriverTurn)
             : candidate.initiativeEntries;
           return {
             ...markConditionSemanticsV2(candidate),
@@ -2636,6 +2747,7 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
               : entry,
           ),
           updatedCharacters,
+          candidate.vehicleMovesOnDriverTurn,
         );
         if (
           candidate.combatActive
@@ -2653,7 +2765,7 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
           updatedInitiativeEntries = syncVehicleInitiativeEntries([
             ...updatedInitiativeEntries,
             createVehicleInitiativeEntry(characterAfterRaceChange, driverEntry, undefined, candidate.currentRound),
-          ], updatedCharacters);
+          ], updatedCharacters, candidate.vehicleMovesOnDriverTurn);
         }
         const activeEntryId = updatedInitiativeEntries.some(entry => entry.id === candidate.activeEntryId)
           ? candidate.activeEntryId
@@ -2710,16 +2822,41 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
         }
         return { ...map, crewLinks };
       });
+      let initiativeEntries = s.initiativeEntries.filter(entry => entry.characterId !== id);
+      if (s.combatActive && s.vehicleMovesOnDriverTurn) {
+        const existingVehicleIds = new Set(
+          initiativeEntries.filter(entry => entry.turnKind === 'vehicle').map(entry => entry.characterId),
+        );
+        const newlyUnpiloted = s.characters
+          .filter(character => character.vehicle && character.vehicleCrew?.pilotCharacterId === id
+            && !updatedCharacters.find(updated => updated.id === character.id)?.inStorage
+            && !existingVehicleIds.has(character.id))
+          .map(character => {
+            const updatedVehicle = updatedCharacters.find(updated => updated.id === character.id)!;
+            return createVehicleInitiativeEntry(updatedVehicle, undefined, undefined, s.currentRound);
+          });
+        initiativeEntries = [...initiativeEntries, ...newlyUnpiloted];
+      }
+      initiativeEntries = syncCombatSkillInitiative(
+        initiativeEntries,
+        updatedCharacters,
+        [...BUILT_IN_ARMOR, ...s.customArmor],
+        s.hardcoreRadiationRules,
+        s.mutantGhoulRadiationRules,
+        s.ghoulRadiationHealingOption,
+        s.vehicleMovesOnDriverTurn,
+      );
+      const activeEntryId = initiativeEntries.some(entry => entry.id === s.activeEntryId)
+        ? s.activeEntryId
+        : initiativeEntries[0]?.id ?? null;
       return {
         ...s,
         characters: updatedCharacters,
         tacticalMaps,
-        initiativeEntries: syncCombatSkillInitiative(
-          s.initiativeEntries.filter(e => e.characterId !== id),
-          updatedCharacters,
-          [...BUILT_IN_ARMOR, ...s.customArmor],
-          s.hardcoreRadiationRules,
-        ),
+        initiativeEntries: activeEntryId === s.activeEntryId
+          ? initiativeEntries
+          : initiativeEntries.map(entry => ({ ...entry, isActive: entry.id === activeEntryId })),
+        activeEntryId,
         pendingCombatSkillActions: canceled.pendingActions,
         tacticalBoard: { ...s.tacticalBoard, tokens: (() => {
           const removed = s.characters.find(c => c.id === id);
@@ -3022,7 +3159,7 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
         ...s, characters,
         initiativeEntries: syncCombatSkillInitiative(
           s.initiativeEntries, characters, [...BUILT_IN_ARMOR, ...s.customArmor], s.hardcoreRadiationRules,
-          s.mutantGhoulRadiationRules, s.ghoulRadiationHealingOption,
+          s.mutantGhoulRadiationRules, s.ghoulRadiationHealingOption, s.vehicleMovesOnDriverTurn,
         ),
         pendingCombatSkillActions: plan.completionRoundOffset ? [...s.pendingCombatSkillActions, action] : s.pendingCombatSkillActions,
         combatSkillReceipt: { requestId, kind: 'general', status: plan.completionRoundOffset ? 'pending' : 'completed', actorId: actor.id, spentAP: plan.spentAP, completesOnRound },
@@ -3073,7 +3210,7 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
         ...s, characters,
         initiativeEntries: syncCombatSkillInitiative(
           s.initiativeEntries, characters, allArmor, s.hardcoreRadiationRules,
-          s.mutantGhoulRadiationRules, s.ghoulRadiationHealingOption,
+          s.mutantGhoulRadiationRules, s.ghoulRadiationHealingOption, s.vehicleMovesOnDriverTurn,
         ),
         pendingCombatSkillActions: plan.completionRoundOffset ? [...s.pendingCombatSkillActions, action] : s.pendingCombatSkillActions,
         combatSkillReceipt: { requestId, kind: 'healFallen', status: plan.completionRoundOffset ? 'pending' : 'completed', actorId: actor.id, targetId: target.id, spentAP: plan.spentAP, completesOnRound, success: plan.completionRoundOffset ? undefined : resolution?.success },
@@ -3124,7 +3261,7 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
         initiativeEntries: outcome.applied
           ? syncCombatSkillInitiative(
               s.initiativeEntries, characters, allArmor, s.hardcoreRadiationRules,
-              s.mutantGhoulRadiationRules, s.ghoulRadiationHealingOption,
+              s.mutantGhoulRadiationRules, s.ghoulRadiationHealingOption, s.vehicleMovesOnDriverTurn,
             )
           : s.initiativeEntries,
         combatSkillReceipt: {
@@ -3184,7 +3321,7 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
         characters,
         initiativeEntries: syncCombatSkillInitiative(
           s.initiativeEntries, characters, [...BUILT_IN_ARMOR, ...s.customArmor], s.hardcoreRadiationRules,
-          s.mutantGhoulRadiationRules, s.ghoulRadiationHealingOption,
+          s.mutantGhoulRadiationRules, s.ghoulRadiationHealingOption, s.vehicleMovesOnDriverTurn,
         ),
         pendingCombatSkillActions: s.pendingCombatSkillActions.filter(candidate => candidate.id !== action.id),
         combatSkillReceipt: { requestId, kind: 'healFallen', status: 'completed', actorId: actor.id, targetId: target.id, spentAP: 0, completesOnRound: action.completesOnRound, success: resolution.success },
@@ -3220,7 +3357,7 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
         characters,
         initiativeEntries: syncCombatSkillInitiative(
           s.initiativeEntries, characters, [...BUILT_IN_ARMOR, ...s.customArmor], s.hardcoreRadiationRules,
-          s.mutantGhoulRadiationRules, s.ghoulRadiationHealingOption,
+          s.mutantGhoulRadiationRules, s.ghoulRadiationHealingOption, s.vehicleMovesOnDriverTurn,
         ),
         pendingCombatSkillActions,
         combatSkillReceipt: {
@@ -4081,7 +4218,9 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
   // ─── Initiative / Rounds ─────────────────────────────────────────────────────
 
   const startCombat = useCallback((entries: InitiativeEntry[]) => {
-    const sorted = syncVehicleInitiativeEntries(entries, latestState.current.characters);
+    const sorted = syncVehicleInitiativeEntries(
+      entries, latestState.current.characters, latestState.current.vehicleMovesOnDriverTurn,
+    );
     setState(s => ({
       ...s,
       characters: s.characters.map(character => character.vehicle
@@ -4133,7 +4272,9 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
 
   const addInitiativeEntry = useCallback((entry: InitiativeEntry) => {
     setState(s => {
-      const entries = syncVehicleInitiativeEntries([...s.initiativeEntries, entry], s.characters);
+      const entries = syncVehicleInitiativeEntries(
+        [...s.initiativeEntries, entry], s.characters, s.vehicleMovesOnDriverTurn,
+      );
       return { ...s, initiativeEntries: entries };
     });
   }, []);
@@ -4144,16 +4285,34 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
       const canceled = removed?.characterId
         ? cancelActionsForCharacterIds(s.characters, s.pendingCombatSkillActions, new Set([removed.characterId]))
         : { characters: s.characters, pendingActions: s.pendingCombatSkillActions };
-      const entries = s.initiativeEntries.filter(entry => entry.id !== id);
+      let entries = s.initiativeEntries.filter(entry => entry.id !== id);
+      if (s.combatActive && s.vehicleMovesOnDriverTurn && removed?.characterId
+        && removed.turnKind !== 'vehicle') {
+        const trackedVehicleIds = new Set(
+          entries.filter(entry => entry.turnKind === 'vehicle').map(entry => entry.characterId),
+        );
+        const newlyUnpiloted = s.characters
+          .filter(character => character.vehicle && !character.inStorage
+            && character.vehicleCrew?.pilotCharacterId === removed.characterId
+            && !trackedVehicleIds.has(character.id))
+          .map(vehicle => createVehicleInitiativeEntry(vehicle, undefined, undefined, s.currentRound));
+        entries = [...entries, ...newlyUnpiloted];
+      }
+      const syncedEntries = syncCombatSkillInitiative(
+        entries, canceled.characters, [...BUILT_IN_ARMOR, ...s.customArmor], s.hardcoreRadiationRules,
+        s.mutantGhoulRadiationRules, s.ghoulRadiationHealingOption, s.vehicleMovesOnDriverTurn,
+      );
+      const activeEntryId = syncedEntries.some(entry => entry.id === s.activeEntryId)
+        ? s.activeEntryId
+        : syncedEntries[0]?.id ?? null;
       return {
         ...s,
         characters: canceled.characters,
-        initiativeEntries: syncCombatSkillInitiative(
-          entries, canceled.characters, [...BUILT_IN_ARMOR, ...s.customArmor], s.hardcoreRadiationRules,
-          s.mutantGhoulRadiationRules, s.ghoulRadiationHealingOption,
-        ),
+        initiativeEntries: activeEntryId === s.activeEntryId
+          ? syncedEntries
+          : syncedEntries.map(entry => ({ ...entry, isActive: entry.id === activeEntryId })),
         pendingCombatSkillActions: canceled.pendingActions,
-        activeEntryId: s.activeEntryId === id ? (entries[0]?.id ?? null) : s.activeEntryId,
+        activeEntryId,
       };
     });
   }, []);
@@ -4164,6 +4323,7 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
       initiativeEntries: syncVehicleInitiativeEntries(
         s.initiativeEntries.map(e => e.id === entry.id ? entry : e),
         s.characters,
+        s.vehicleMovesOnDriverTurn,
       ),
     }));
   }, []);
@@ -4218,6 +4378,60 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
               return c.vehicle && token ? { ...c, vehicle: { ...c.vehicle, inMotion: token.speedKph > 0 } } : c;
             }) };
           } catch (error) { return { ...s, tacticalError: (error as Error).message }; }
+        }
+      }
+      if (s.vehicleMovesOnDriverTurn && currentActive?.turnKind !== 'vehicle' && currentActive?.characterId) {
+        const drivenVehicle = s.characters.find(character =>
+          character.vehicleCrew?.pilotCharacterId === currentActive.characterId && !!character.vehicle && !character.inStorage,
+        );
+        const drivenToken = drivenVehicle
+          ? s.tacticalBoard.tokens.find(token => token.characterId === drivenVehicle.id)
+          : undefined;
+        const driverPath = drivenToken?.path?.round === s.currentRound ? drivenToken.path : undefined;
+        if (drivenVehicle && driverPath?.check === 'pending') {
+          return { ...s, tacticalError: 'Resolve the vehicle Pilot check before ending the driver’s turn.' };
+        }
+        if (drivenVehicle && driverPath?.check === 'failure' && !driverPath.crashResolved) {
+          return { ...s, tacticalError: 'Resolve the vehicle crash before ending the driver’s turn.' };
+        }
+        if (drivenVehicle && driverPath?.check === 'success'
+          && drivenToken?.lastMovedRound !== s.currentRound) {
+          const collision = nextVehiclePathCollision(s.tacticalBoard, drivenVehicle.id, s.characters);
+          if (collision) {
+            return {
+              ...s,
+              pendingVehicleCollision: { ...collision, id: genId() },
+              tacticalBoard: {
+                ...s.tacticalBoard,
+                tokens: s.tacticalBoard.tokens.map(token => token.characterId === drivenVehicle.id
+                  ? { ...token, ...collision.impactCell, facing: token.path?.facing ?? token.facing, speedKph: collision.speedKph }
+                  : token),
+              },
+            };
+          }
+          try {
+            const tacticalBoard = resolveImmediateDriverVehicleMovement(
+              s.tacticalBoard, drivenVehicle.id, s.currentRound, s.characters,
+              currentActive.characterId, s.vehicleMovesOnDriverTurn,
+            );
+            s = {
+              ...s,
+              tacticalBoard,
+              characters: s.characters.map(character => {
+                const token = tacticalBoard.tokens.find(item => item.characterId === character.id);
+                return character.vehicle && token
+                  ? {
+                    ...character,
+                    vehicleTurnSpentRound: s.currentRound,
+                    vehicle: { ...character.vehicle, inMotion: token.speedKph > 0 },
+                  }
+                  : character;
+              }),
+              tacticalError: null,
+            };
+          } catch (error) {
+            return { ...s, tacticalError: (error as Error).message };
+          }
         }
       }
       const activeDefenseSuppressed = currentActive?.turnKind !== 'vehicle'
@@ -4334,7 +4548,7 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
           ...s,
           initiativeEntries: syncCombatSkillInitiative(
             entries, chars, [...BUILT_IN_ARMOR, ...s.customArmor], s.hardcoreRadiationRules,
-            s.mutantGhoulRadiationRules, s.ghoulRadiationHealingOption,
+            s.mutantGhoulRadiationRules, s.ghoulRadiationHealingOption, s.vehicleMovesOnDriverTurn,
           ),
           characters: chars, tacticalBoard, currentRound: round, activeEntryId: entries[0].id,
           pendingCombatSkillActions: advancement.pendingActions,
@@ -4391,7 +4605,7 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
           ...s, tacticalBoard,
         initiativeEntries: syncCombatSkillInitiative(
           entries, chars, [...BUILT_IN_ARMOR, ...s.customArmor], s.hardcoreRadiationRules,
-          s.mutantGhoulRadiationRules, s.ghoulRadiationHealingOption,
+          s.mutantGhoulRadiationRules, s.ghoulRadiationHealingOption, s.vehicleMovesOnDriverTurn,
         ),
         characters: chars, activeEntryId: nextActive?.id ?? null,
         pendingCombatSkillActions: advancement.pendingActions,
@@ -4418,7 +4632,18 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
       for (let guard = 0; guard < start.initiativeEntries.length && next !== start
         && isDeadEntry(next, next.activeEntryId); guard++) {
         const deadId = next.activeEntryId;
-        const remaining = next.initiativeEntries.filter(entry => entry.id !== deadId);
+        let remaining = next.initiativeEntries.filter(entry => entry.id !== deadId);
+        if (next.vehicleMovesOnDriverTurn) {
+          const trackedVehicleIds = new Set(
+            remaining.filter(entry => entry.turnKind === 'vehicle').map(entry => entry.characterId),
+          );
+          const newlyUnpiloted = next.characters
+            .filter(character => character.vehicle && !character.inStorage
+              && character.vehicleCrew?.pilotCharacterId === deadId
+              && !trackedVehicleIds.has(character.id))
+            .map(vehicle => createVehicleInitiativeEntry(vehicle, undefined, undefined, next.currentRound));
+          remaining = [...remaining, ...newlyUnpiloted];
+        }
         if (!remaining.length) return { ...next, initiativeEntries: remaining, activeEntryId: null };
         // Advance from a state where the dead entry is gone, so the next unacted combatant takes over.
         next = advanceOnce({ ...next, initiativeEntries: remaining, activeEntryId: null });
@@ -4558,11 +4783,22 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
     }
     if (!sourceFailed && !targetFailed) {
       if (event.sourcePilotFailed) queueVehiclePilotCrash(event.vehicleCharacterId, event.speedKph);
-      else nextTurn();
+      else {
+        const current = latestState.current;
+        const activeEntry = current.initiativeEntries.find(entry => entry.id === current.activeEntryId);
+        if (current.vehicleMovesOnDriverTurn
+          && activeEntry?.turnKind !== 'vehicle'
+          && activeEntry?.characterId === source.vehicleCrew?.pilotCharacterId) {
+          finishVehicleMovementOnDriverTurn(event.vehicleCharacterId);
+        } else nextTurn();
+      }
     } else if (event.sourcePilotFailed && !sourceFailed) {
       queueVehiclePilotCrash(event.vehicleCharacterId, event.speedKph);
     }
-  }, [addCombatLogEntry, addInjury, applyCombatDamage, nextTurn, queueVehiclePilotCrash, setPosition, setState]);
+  }, [
+    addCombatLogEntry, addInjury, applyCombatDamage, finishVehicleMovementOnDriverTurn,
+    nextTurn, queueVehiclePilotCrash, setPosition, setState,
+  ]);
 
   const replicaAwareNextTurn = useCallback(() => {
     if (replicaRef.current) requestReplicaEndTurn();
@@ -4635,7 +4871,7 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
         ...s,
         initiativeEntries: syncCombatSkillInitiative(
           entries, chars, [...BUILT_IN_ARMOR, ...s.customArmor], s.hardcoreRadiationRules,
-          s.mutantGhoulRadiationRules, s.ghoulRadiationHealingOption,
+          s.mutantGhoulRadiationRules, s.ghoulRadiationHealingOption, s.vehicleMovesOnDriverTurn,
         ),
         characters: chars, currentRound: round, activeEntryId: entries[0]?.id ?? null,
         pendingCombatSkillActions: advancement.pendingActions,
@@ -5870,6 +6106,50 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
     setState(s => ({ ...s, vehicleCrashExitMode: mode }));
   }, []);
 
+  const setVehicleMovesOnDriverTurn = useCallback((enabled: boolean) => {
+    setState(s => {
+      if (s.vehicleMovesOnDriverTurn === enabled) return s;
+      const previousActive = s.initiativeEntries.find(entry => entry.id === s.activeEntryId);
+      let entries = s.initiativeEntries;
+      if (enabled) {
+        entries = syncVehicleInitiativeEntries(entries, s.characters, true);
+      } else if (s.combatActive) {
+        const trackedVehicleIds = new Set(
+          entries.filter(entry => entry.turnKind === 'vehicle').map(entry => entry.characterId),
+        );
+        const restored = s.characters
+          .filter(character => character.vehicle && !character.inStorage && character.currentHp > 0
+            && !trackedVehicleIds.has(character.id))
+          .map(vehicle => {
+            const driverEntry = vehicle.vehicleCrew?.pilotCharacterId
+              ? entries.find(entry => entry.characterId === vehicle.vehicleCrew?.pilotCharacterId
+                && entry.turnKind !== 'vehicle')
+              : undefined;
+            return createVehicleInitiativeEntry(vehicle, driverEntry, undefined, s.currentRound);
+          });
+        entries = syncVehicleInitiativeEntries([...entries, ...restored], s.characters, false);
+      }
+      const removedActiveVehicle = enabled && previousActive?.turnKind === 'vehicle'
+        ? s.characters.find(character => character.id === previousActive.characterId)
+        : undefined;
+      const driverEntry = removedActiveVehicle?.vehicleCrew?.pilotCharacterId
+        ? entries.find(entry => entry.characterId === removedActiveVehicle.vehicleCrew?.pilotCharacterId
+          && entry.turnKind !== 'vehicle')
+        : undefined;
+      const activeEntryId = entries.some(entry => entry.id === s.activeEntryId)
+        ? s.activeEntryId
+        : driverEntry?.id ?? entries[0]?.id ?? null;
+      return {
+        ...s,
+        vehicleMovesOnDriverTurn: enabled,
+        initiativeEntries: activeEntryId === s.activeEntryId
+          ? entries
+          : entries.map(entry => ({ ...entry, isActive: entry.id === activeEntryId })),
+        activeEntryId,
+      };
+    });
+  }, []);
+
   const setAutomaticInventoryTrackingEnabled = useCallback((enabled: boolean) => {
     setState(s => {
       const allWeapons = [...BUILT_IN_WEAPONS, ...s.customWeapons];
@@ -5976,6 +6256,7 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
       updatePendingVehicleTreadCrash,
       completePendingVehicleCrash,
       queueVehiclePilotCrash,
+      finishVehicleMovementOnDriverTurn,
       helpWreckageCrew,
       loaded,
       campaignSaveError,
@@ -5987,6 +6268,7 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
         addCharacter, updateCharacter, importIndividualCharacterBundle, deleteCharacter, cloneCharacter, moveCharacter, addCombatLogEntry, updateCombatLogEntry, clearCombatLogEntries,
         applyDamage, applyCombatDamage, healCharacter, adjustRadiation, setHardcoreRadiationRules,
         setVehicleCrashExitMode,
+        setVehicleMovesOnDriverTurn,
         setMutantGhoulRadiationRules, setGhoulRadiationHealingOption, setAreaProfileRangeOverride, setAmmoWeightProfile,
         hardcoreRadiationRules: state.hardcoreRadiationRules,
           setVisualTheme, setSystemSoundsEnabled, setCombatSoundsEnabled, setCombatVoiceVolume, setCombatEffectsVolume, setMusicEnabled, setMusicVolume,

@@ -20,12 +20,14 @@ test('replica bootstraps include campaign libraries, rules, maps, and radio stat
     customCombatVoiceProfiles: [{ id: 'voice', name: 'Custom voice' }],
     automaticInventoryTrackingEnabled: true,
     vehicleCrashExitMode: 'prompt',
+    vehicleMovesOnDriverTurn: true,
     activeRadioStationId: 'station',
   });
   assert.deepEqual(replica.campaignMaps, [{ id: 'map', name: 'GM map' }]);
   assert.deepEqual(replica.customCombatVoiceProfiles, [{ id: 'voice', name: 'Custom voice' }]);
   assert.equal(replica.automaticInventoryTrackingEnabled, true);
   assert.equal(replica.vehicleCrashExitMode, 'prompt');
+  assert.equal(replica.vehicleMovesOnDriverTurn, true);
   assert.equal(replica.activeRadioStationId, 'station');
 });
 
@@ -89,4 +91,27 @@ test('restricted players cannot add characters but can place devices', () => {
   assert.equal(applyPlayerPatch(host, { id: 'x', characters: [ch('npc')] }, 'me', true).ok, false);
   assert.ok(applyPlayerPatch(host, { id: 'y', characters: [ch('mine', { combatDevice: {} })] }, 'me', true).ok);
   assert.equal(applyPlayerPatch(host, { id: 'z' }, null, true).ok, false);
+});
+
+test('restricted pilots can move only vehicles assigned to their character', () => {
+  const truckToken = { characterId: 'truck', q: 0, r: 0, facing: 0, speedKph: 0, width: 2, length: 3 };
+  const host = {
+    ...slice([
+      ch('pilot'),
+      ch('truck', { vehicle: {}, vehicleCrew: { pilotCharacterId: 'pilot' } }),
+      ch('other-truck', { vehicle: {}, vehicleCrew: { pilotCharacterId: 'other-pilot' } }),
+    ]),
+    tokens: [truckToken, { ...truckToken, characterId: 'other-truck', q: 5 }],
+  };
+  const result = applyPlayerPatch(host, {
+    id: 'driver-move',
+    tokens: [
+      { ...truckToken, q: 2 },
+      { ...truckToken, characterId: 'other-truck', q: 8 },
+    ],
+  }, 'pilot', true);
+  assert.ok(result.ok);
+  if (!result.ok) return;
+  assert.equal(result.slice.tokens.find(token => token.characterId === 'truck')?.q, 2);
+  assert.equal(result.slice.tokens.find(token => token.characterId === 'other-truck')?.q, 5);
 });

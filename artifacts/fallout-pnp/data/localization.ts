@@ -50,6 +50,8 @@ import obstacleLibraryEditorUi from './locales/obstacle-library-editor.json';
 import featureUi from './locales/feature-ui.json';
 import screenUi from './locales/screen-ui.json';
 import spreadsheetUi from './locales/spreadsheet-ui.json';
+import vehicleTurnOptionUi from './locales/vehicle-turn-option.json';
+import lightingAtmosphereUi from './locales/lighting-atmosphere-ui.json';
 
 export const APP_LANGUAGES = [
   { locale: 'en', label: 'English' },
@@ -752,6 +754,12 @@ const screenUiTranslationData = screenUi as {
 const spreadsheetUiTranslationData = spreadsheetUi as {
   keys: string[];
 } & Partial<Record<AppLocale, string[]>>;
+const vehicleTurnOptionTranslationData = vehicleTurnOptionUi as {
+  keys: string[];
+} & Partial<Record<AppLocale, string[]>>;
+const lightingAtmosphereTranslationData = lightingAtmosphereUi as {
+  keys: string[];
+} & Partial<Record<AppLocale, string[]>>;
 const mapEditorTranslationData = mapEditorUi as { keys: string[] } & Record<string, string[]>;
 const mapEditorUiTranslations = Object.fromEntries(
   APP_LANGUAGES.filter(({ locale }) => locale !== 'en').map(({ locale }) => [
@@ -808,6 +816,8 @@ function mapLocaleArraysToRecords(
 }
 const screenUiTranslations = mapLocaleArraysToRecords(screenUiTranslationData, 'screen UI');
 const spreadsheetUiTranslations = mapLocaleArraysToRecords(spreadsheetUiTranslationData, 'spreadsheet UI');
+const vehicleTurnOptionTranslations = mapLocaleArraysToRecords(vehicleTurnOptionTranslationData, 'vehicle turn option');
+const lightingAtmosphereTranslations = mapLocaleArraysToRecords(lightingAtmosphereTranslationData, 'lighting and atmosphere UI');
 const appTourUiTranslations = Object.fromEntries(
   APP_LANGUAGES
     .filter(({ locale }) => locale !== 'en')
@@ -825,6 +835,10 @@ const uiSupplementalTranslations = Object.fromEntries(
   APP_LANGUAGES
     .filter(({ locale }) => locale !== 'en')
     .map(({ locale }) => [locale, {
+      ...(screenUiTranslations[locale] ?? {}),
+      ...(spreadsheetUiTranslations[locale] ?? {}),
+      ...(vehicleTurnOptionTranslations[locale] ?? {}),
+      ...(lightingAtmosphereTranslations[locale] ?? {}),
       ...(uiSupplementalBase[locale] ?? {}),
       ...(factionReputationUiTranslations[locale] ?? {}),
       ...(factionReputationHelpUiTranslations[locale] ?? {}),
@@ -865,8 +879,6 @@ const uiSupplementalTranslations = Object.fromEntries(
       ...(ammoDeleteUiTranslations[locale] ?? {}),
       ...(customChemDeleteUiTranslations[locale] ?? {}),
       ...(featureUiTranslations[locale] ?? {}),
-      ...(screenUiTranslations[locale] ?? {}),
-      ...(spreadsheetUiTranslations[locale] ?? {}),
     }]),
 ) as Partial<Record<AppLocale, Record<string, string>>>;
 const patternCache = new Map<AppLocale, Array<{ regex: RegExp; placeholderOrder: number[]; translated: string }>>();

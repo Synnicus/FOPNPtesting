@@ -1,0 +1,110 @@
+{
+  "keys": [
+    "LIGHTING & ATMOSPHERE",
+    "VISUAL OPTIONS",
+    "Dawn",
+    "Day",
+    "Sunset",
+    "Dusk",
+    "Night"
+  ],
+  "fr": [
+    "ÉCLAIRAGE ET ATMOSPHÈRE",
+    "OPTIONS VISUELLES",
+    "Aube",
+    "Jour",
+    "Coucher du soleil",
+    "Crépuscule",
+    "Nuit"
+  ],
+  "it": [
+    "ILLUMINAZIONE E ATMOSFERA",
+    "OPZIONI VISIVE",
+    "Alba",
+    "Giorno",
+    "Tramonto",
+    "Crepuscolo",
+    "Notte"
+  ],
+  "de": [
+    "LICHT & ATMOSPHÄRE",
+    "VISUELLE OPTIONEN",
+    "Morgengrauen",
+    "Tag",
+    "Sonnenuntergang",
+    "Dämmerung",
+    "Nacht"
+  ],
+  "es-ES": [
+    "ILUMINACIÓN Y ATMÓSFERA",
+    "OPCIONES VISUALES",
+    "Amanecer",
+    "Día",
+    "Atardecer",
+    "Anochecer",
+    "Noche"
+  ],
+  "es-MX": [
+    "ILUMINACIÓN Y ATMÓSFERA",
+    "OPCIONES VISUALES",
+    "Amanecer",
+    "Día",
+    "Atardecer",
+    "Anochecer",
+    "Noche"
+  ],
+  "ja": [
+    "照明と雰囲気",
+    "表示オプション",
+    "夜明け",
+    "昼",
+    "日没",
+    "夕暮れ",
+    "夜"
+  ],
+  "pl": [
+    "OŚWIETLENIE I ATMOSFERA",
+    "OPCJE WIZUALNE",
+    "Świt",
+    "Dzień",
+    "Zachód słońca",
+    "Zmierzch",
+    "Noc"
+  ],
+  "pt-BR": [
+    "ILUMINAÇÃO E ATMOSFERA",
+    "OPÇÕES VISUAIS",
+    "Amanhecer",
+    "Dia",
+    "Pôr do sol",
+    "Crepúsculo",
+    "Noite"
+  ],
+  "ru": [
+    "ОСВЕЩЕНИЕ И АТМОСФЕРА",
+    "ПАРАМЕТРЫ ВИЗУАЛИЗАЦИИ",
+    "Рассвет",
+    "День",
+    "Закат",
+    "Сумерки",
+    "Ночь"
+  ],
+  "zh-Hans": [
+    "光照与氛围",
+    "视觉选项",
+    "黎明",
+    "白天",
+    "日落",
+    "黄昏",
+    "夜晚"
+  ],
+  "zh-Hant": [
+    "光照與氛圍",
+    "視覺選項",
+    "黎明",
+    "白天",
+    "日落",
+    "黃昏",
+    "夜晚"
+  ]
+}

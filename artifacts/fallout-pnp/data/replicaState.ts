@@ -22,7 +22,7 @@ export const REPLICA_KEYS = [
    'encounterTables', 'encounterPresets', 'campaignMaps', 'areaProfileRangeOverrides', 'hardcoreRadiationRules',
   'aimingSpendsAP', 'floatingCombatTextEnabled', 'visualTheme', 'missingExplosiveBlastZoneHouseRule',
   'automaticInventoryTrackingEnabled', 'ammoWeightEnabled', 'mutantGhoulRadiationRules',
-  'ghoulRadiationHealingOption', 'vehicleCrashExitMode', 'fo3LocalAssetsEnabled', 'musicEnabled',
+  'ghoulRadiationHealingOption', 'vehicleCrashExitMode', 'vehicleMovesOnDriverTurn', 'fo3LocalAssetsEnabled', 'musicEnabled',
 ] as const;
 
 const MAX_LOG_ENTRIES = 200;
@@ -59,6 +59,7 @@ export function isReplicaData(value: unknown): value is Record<string, unknown> 
   const data = value as Record<string, unknown>;
   return Array.isArray(data.characters) && Array.isArray(data.initiativeEntries)
     && typeof data.currentRound === 'number' && typeof data.combatActive === 'boolean'
+    && (data.vehicleMovesOnDriverTurn === undefined || typeof data.vehicleMovesOnDriverTurn === 'boolean')
     && (data.floatingCombatTextEnabled === undefined || typeof data.floatingCombatTextEnabled === 'boolean');
 }
 
@@ -189,8 +190,12 @@ export function applyPlayerPatch(
   }
 
   let tokens = host.tokens;
+  const pilotedVehicleIds = new Set(host.characters
+    .filter(character => character.vehicle && character.vehicleCrew?.pilotCharacterId === selfCharacterId)
+    .map(character => character.id));
   const tokenAllowed = (characterId: string) => !restricted || characterId === selfCharacterId
-    || addedDevices.has(characterId) || deviceIds.has(characterId);
+    || addedDevices.has(characterId) || deviceIds.has(characterId)
+    || (pilotedVehicleIds.has(characterId) && host.tokens.some(token => token.characterId === characterId));
   for (const incoming of patch.tokens ?? []) {
     if (!incoming || typeof incoming.characterId !== 'string') return { ok: false, error: 'Malformed token update.' };
     if (!tokenAllowed(incoming.characterId)) continue;

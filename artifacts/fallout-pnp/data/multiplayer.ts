@@ -94,6 +94,7 @@ export interface SessionSnapshot {
   campaignName: string;
   round: number;
   combatActive: boolean;
+  vehicleMovesOnDriverTurn?: boolean;
   activeEntryId: string | null;
   activeMapName: string;
   initiative: Pick<InitiativeEntry,
@@ -409,6 +410,7 @@ export interface MultiplayerSource {
   campaignName: string;
   currentRound: number;
   combatActive: boolean;
+  vehicleMovesOnDriverTurn?: boolean;
   activeEntryId: string | null;
   initiativeEntries: InitiativeEntry[];
   characters: Character[];
@@ -452,6 +454,7 @@ export function buildSessionSnapshot(
     campaignName: source.campaignName,
     round: source.currentRound,
     combatActive: source.combatActive,
+    vehicleMovesOnDriverTurn: source.vehicleMovesOnDriverTurn === true,
     activeEntryId: source.activeEntryId,
     activeMapName: activeMap?.name ?? 'Battlefield',
     initiative: source.initiativeEntries.map(entry => ({
@@ -561,6 +564,7 @@ export function isSessionSnapshot(value: unknown): value is SessionSnapshot {
     || typeof snapshot.campaignName !== 'string' || snapshot.campaignName.length > 160
     || typeof snapshot.round !== 'number' || !Number.isFinite(snapshot.round)
     || typeof snapshot.combatActive !== 'boolean'
+    || (snapshot.vehicleMovesOnDriverTurn !== undefined && typeof snapshot.vehicleMovesOnDriverTurn !== 'boolean')
     || (snapshot.activeEntryId !== null && typeof snapshot.activeEntryId !== 'string')
     || typeof snapshot.activeMapName !== 'string'
     || !Array.isArray(snapshot.characters) || snapshot.characters.length > 200

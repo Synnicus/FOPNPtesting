@@ -2951,7 +2951,8 @@ export function MultiplayerProvider({ children }: { children: React.ReactNode })
     setSnapshot(next);
     state.set(next).catch(cause => setError(cause instanceof Error ? cause.message : 'Could not sync campaign state.'));
   }, [
-    role, status, app.loaded, app.campaignName, app.currentRound, app.combatActive, app.activeEntryId,
+    role, status, app.loaded, app.campaignName, app.currentRound, app.combatActive,
+    app.vehicleMovesOnDriverTurn, app.activeEntryId,
     app.initiativeEntries, app.characters, app.tacticalMaps, app.activeTacticalMapId, app.combatLogEntries,
     app.allWeapons, app.allArmor, publicRadioTrack,
   ]);

@@ -145,6 +145,34 @@ test('active combat vehicle ordering follows driver assignment, removal, and ini
   assert.equal(entries.find(entry => entry.id === 'init-truck')?.hasAssignedDriver, false);
 });
 
+test('driver-turn movement suppresses only vehicles with a tracked active driver', () => {
+  const pilot = driverEntry('pilot', 15, 6);
+  const pilotedTruck = vehicleCharacter('truck', pilot.characterId);
+  const unpilotedBuggy = vehicleCharacter('buggy');
+  const entries = syncVehicleInitiativeEntries([
+    pilot,
+    createVehicleInitiativeEntry(pilotedTruck, pilot),
+    createVehicleInitiativeEntry(unpilotedBuggy),
+  ], [pilotedTruck, unpilotedBuggy], true);
+  assert.deepEqual(entries.map(entry => entry.id), ['init-pilot', 'init-buggy']);
+  assert.equal(entries.some(entry => entry.characterId === 'truck'), false);
+  assert.equal(entries.find(entry => entry.characterId === 'buggy')?.hasAssignedDriver, false);
+
+  const inactiveDriverVehicle = vehicleCharacter('inactive-driver-truck', 'removed-pilot');
+  const inactiveDriverQueue = syncVehicleInitiativeEntries([
+    createVehicleInitiativeEntry(inactiveDriverVehicle),
+  ], [inactiveDriverVehicle], true);
+  assert.deepEqual(inactiveDriverQueue.map(entry => entry.characterId), ['inactive-driver-truck']);
+
+  const legacyQueue = syncVehicleInitiativeEntries([
+    pilot,
+    createVehicleInitiativeEntry(pilotedTruck, pilot),
+    createVehicleInitiativeEntry(unpilotedBuggy),
+  ], [pilotedTruck, unpilotedBuggy]);
+  assert.equal(legacyQueue.some(entry => entry.characterId === 'truck'), true);
+  assert.equal(legacyQueue.some(entry => entry.characterId === 'buggy'), true);
+});
+
 test('vehicle rows refresh from the current driver initiative and deployed vehicle record', () => {
   const driver = driverEntry('driver', 21, 10);
   const vehicle = vehicleCharacter('truck', 'driver');
@@ -314,7 +342,7 @@ test('initiative setup includes vehicles and each vehicle turn resolves on its o
   assert.match(contextSource, /characters: s\.characters\.map\(character => character\.vehicle/);
   assert.match(contextSource, /resolveDrivingVehicleTurn\(/);
   assert.match(contextSource, /End each vehicle turn in driver-initiative order/);
-  assert.match(contextSource, /initiativeEntries = syncVehicleInitiativeEntries\(initiativeEntries, characters\)/);
+  assert.match(contextSource, /initiativeEntries = syncVehicleInitiativeEntries\(\s*initiativeEntries,\s*characters,\s*parsed\.vehicleMovesOnDriverTurn === true/);
   assert.match(contextSource, /let updatedInitiativeEntries = syncVehicleInitiativeEntries\(/);
   assert.match(contextSource, /const activeEntryId = updatedInitiativeEntries\.some\(entry => entry\.id === s\.activeEntryId\)\s*\?\s*s\.activeEntryId/);
   assert.match(contextSource, /initiativeEntries: syncVehicleInitiativeEntries\(/);

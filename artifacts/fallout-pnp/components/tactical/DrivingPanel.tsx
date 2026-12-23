@@ -289,9 +289,11 @@ export function PilotCheckPanel(props: SharedProps & {
   combatActive: boolean;
   activeActorId: string | null;
   gm: boolean;
+  immediateMovement?: boolean;
   onPreview: (cells: BoardCell[] | null, blocked?: boolean) => void;
   onClose: () => void;
   onCrash: (vehicleCharacterId: string, speedKph: number) => void;
+  onImmediateMovementResolved?: (vehicleCharacterId: string) => void;
 }) {
   const colors = useColors();
   const { token, board, round } = props;
@@ -356,7 +358,8 @@ export function PilotCheckPanel(props: SharedProps & {
     );
   }
 
-  const turnBlocked = props.combatActive && !props.gm && props.activeActorId !== token.characterId;
+  const turnBlocked = props.combatActive && !props.gm
+    && props.activeActorId !== (props.immediateMovement ? pilot?.id : token.characterId);
   const updatePath = (check: BoardPath['check'], roll?: number) => props.update(current => ({
     ...current,
     tokens: current.tokens.map(item => item.characterId === token.characterId && item.path?.round === round
@@ -377,6 +380,7 @@ export function PilotCheckPanel(props: SharedProps & {
   const resolveCheck = (check: 'success' | 'failure', roll?: number) => {
     updatePath(check, roll);
     if (check === 'failure') props.onCrash(token.characterId, path.speedKph);
+    else if (props.immediateMovement) props.onImmediateMovementResolved?.(token.characterId);
     props.onClose();
   };
   const autoRoll = () => {
@@ -393,8 +397,12 @@ export function PilotCheckPanel(props: SharedProps & {
   return (
     <View style={{ gap: 8 }}>
       <Section title={tr('PILOT CHECK: {0}', vehicleCharacter.name)}>
-        <Note>{tr('This check resolves the path queued on the pilot’s turn. The vehicle moves only on its own initiative after the check succeeds.')}</Note>
-        {turnBlocked ? <Note tone="warn">{tr('Resolve this check on the vehicle’s initiative. The GM can override turn order.')}</Note> : null}
+        <Note>{props.immediateMovement
+          ? tr('This check resolves the path during the active driver’s turn. A successful check moves the vehicle immediately.')
+          : tr('This check resolves the path queued on the pilot’s turn. The vehicle moves only on its own initiative after the check succeeds.')}</Note>
+        {turnBlocked ? <Note tone="warn">{props.immediateMovement
+          ? tr('Resolve this check on the assigned driver’s initiative. The GM can override turn order.')
+          : tr('Resolve this check on the vehicle’s initiative. The GM can override turn order.')}</Note> : null}
         {skillError ? <Note tone="error">{tr('Pilot skill could not be resolved: {0}', skillError)}</Note> : null}
         {obstruction ? <Note tone="error">{tr('The queued route is blocked by {0}.', obstruction.name)}</Note> : null}
         <View testID="pilot-check-modifiers" style={{ gap: 4 }}>
@@ -417,9 +425,13 @@ export function PilotCheckPanel(props: SharedProps & {
           <Note>{tr('Roll d100 at or below {0}. Path status: {1}.', result.target, statusLabel)}</Note>
         </View>
         {path.check === 'failure' ? (
-          <Note tone="error">{tr('Pilot check failed at {0} KPH. Crash resolution is required before this vehicle turn can end.', path.speedKph)}</Note>
+          <Note tone="error">{props.immediateMovement
+            ? tr('Pilot check failed at {0} KPH. Resolve the crash before ending the driver’s turn.', path.speedKph)
+            : tr('Pilot check failed at {0} KPH. Crash resolution is required before this vehicle turn can end.', path.speedKph)}</Note>
         ) : path.check === 'success' ? (
-          <Note tone="info">{tr('Pilot check passed. The path will resolve on the vehicle’s initiative.')}</Note>
+          <Note tone="info">{props.immediateMovement
+            ? tr('Pilot check passed. The vehicle moved during the driver’s turn.')
+            : tr('Pilot check passed. The path will resolve on the vehicle’s initiative.')}</Note>
         ) : null}
         <Row>
           <Btn

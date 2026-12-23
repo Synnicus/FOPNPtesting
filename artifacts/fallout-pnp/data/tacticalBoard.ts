@@ -2430,3 +2430,25 @@ export function resolveDrivingVehicleTurn(
       : { ...t, ...end, facing: path.facing, speedKph: 0, lastMovedRound: round, path: undefined }),
   };
 }
+
+/** Resolve a successful vehicle route as part of the assigned driver's active turn. */
+export function resolveImmediateDriverVehicleMovement(
+  board: TacticalBoard,
+  vehicleCharacterId: string,
+  round: number,
+  characters: readonly Character[],
+  activeDriverCharacterId: string | null,
+  enabled: boolean,
+): TacticalBoard {
+  if (!enabled) throw new Error('Immediate driver-turn vehicle movement is disabled.');
+  const vehicle = characters.find(character => character.id === vehicleCharacterId && !!character.vehicle);
+  if (!vehicle || !activeDriverCharacterId
+    || vehicle.vehicleCrew?.pilotCharacterId !== activeDriverCharacterId) {
+    throw new Error('Only the assigned driver can resolve this vehicle during their initiative turn.');
+  }
+  const token = board.tokens.find(item => item.characterId === vehicleCharacterId);
+  if (token?.path?.round !== round || token.path.check !== 'success') {
+    throw new Error('A successful Pilot check is required before immediate vehicle movement.');
+  }
+  return resolveDrivingVehicleTurn(board, vehicleCharacterId, round, characters);
+}

@@ -86,7 +86,7 @@ import {
   DEFAULT_TACTICAL_LIGHTING_CONDITION,
   DEFAULT_TACTICAL_MOON_PHASE,
   DEFAULT_TACTICAL_NORTH_DIRECTION,
-  DEFAULT_TACTICAL_TIME_OF_DAY,
+  tacticalTimeOfDayForConditions,
 } from '@/data/combatLighting';
 import type { BoardCanvasHandle, BoardCellHighlight, BoardHit, BoardRing } from './BoardCanvas';
 import { createMovementAnimation, sampleMovementAnimation, type MovementAnimation } from './movementAnimation';
@@ -3048,7 +3048,10 @@ function appendScene(runtime: Runtime, props: Props, color: ReturnType<typeof us
     depth: height,
     centerX,
     centerZ,
-    timeOfDay: board.timeOfDay ?? DEFAULT_TACTICAL_TIME_OF_DAY,
+    timeOfDay: tacticalTimeOfDayForConditions(
+      board.lightingCondition ?? DEFAULT_TACTICAL_LIGHTING_CONDITION,
+      board.moonPhase ?? DEFAULT_TACTICAL_MOON_PHASE,
+    ),
     lightingCondition: board.lightingCondition ?? DEFAULT_TACTICAL_LIGHTING_CONDITION,
     moonPhase: board.moonPhase ?? DEFAULT_TACTICAL_MOON_PHASE,
     northDirection: board.northDirection ?? DEFAULT_TACTICAL_NORTH_DIRECTION,
