@@ -57,10 +57,15 @@ import {
   isValidPassphrase,
   looksLikeLegacyInvite,
   buildDiscordUrlMappings,
+  canUseDiscordActivityCommands,
+  clearDiscordActivityPresence,
   makeDiscordRoomId,
   makeRoomShareUrl,
   normalizePassphrase,
+  openDiscordActivityInviteDialog,
   parseSessionInvite,
+  publishDiscordActivityPresence,
+  type DiscordActivityCommands,
   type PassphraseRoom,
 } from '@/data/discordSession';
 import { selectRelayUrls } from '@/data/multiplayerRelays';
@@ -281,6 +286,7 @@ interface MultiplayerContextValue {
   peers: MultiplayerPeer[];
   discordActivity: boolean;
   discordReady: boolean;
+  discordActivityError: string | null;
   discordChannelId: string | null;
   discordConfigMissing: boolean;
   discordParticipants: DiscordSessionParticipant[];
@@ -333,6 +339,8 @@ interface MultiplayerContextValue {
   hostSession: (displayName?: string, passphrase?: string) => Promise<void>;
   /** Join the Discord Activity instance's room as a player, with no passphrase. */
   joinDiscordActivity: (displayName?: string) => Promise<void>;
+  /** Open Discord's invite dialog without changing the P2P session. */
+  openDiscordInvite: () => Promise<void>;
   joinSession: (roomCodeOrPassphrase: string, displayName?: string) => Promise<void>;
   leaveSession: () => Promise<void>;
   setDisplayName: (displayName: string) => void;
@@ -408,12 +416,17 @@ export function MultiplayerProvider({ children }: { children: React.ReactNode })
   });
   const [discordActivity, setDiscordActivity] = useState(false);
   const [discordReady, setDiscordReady] = useState(false);
+  const [discordPresenceError, setDiscordPresenceError] = useState<string | null>(null);
+  const [discordInviteError, setDiscordInviteError] = useState<string | null>(null);
   const [discordChannelId, setDiscordChannelId] = useState<string | null>(null);
   const [selectedDiscordUserId, setSelectedDiscordUserId] = useState<string | null>(null);
   const [discordConfigMissing, setDiscordConfigMissing] = useState(false);
   const [discordParticipants, setDiscordParticipants] = useState<DiscordSessionParticipant[]>([]);
   const [discordCurrentUserName, setDiscordCurrentUserName] = useState<string | null>(null);
   const activityInstanceIdRef = useRef<string | null>(null);
+  const discordCommandsRef = useRef<DiscordActivityCommands | null>(null);
+  const discordPresenceSequenceRef = useRef(0);
+  const discordPresenceQueueRef = useRef<Promise<void>>(Promise.resolve());
   const roomRef = useRef<import('trystero').Room | null>(null);
   const reconnectRoomRef = useRef<{
     roomName: string;
@@ -535,6 +548,7 @@ export function MultiplayerProvider({ children }: { children: React.ReactNode })
         const sdk = new DiscordSDK(DISCORD_CLIENT_ID);
         await sdk.ready();
         if (disposed) return;
+        discordCommandsRef.current = sdk.commands;
         // Discord blocks every unmapped external host. Rewrite relay and API traffic through the
         // Activity proxy; each mapping must also be registered in the Developer Portal.
         try {
@@ -625,15 +639,65 @@ export function MultiplayerProvider({ children }: { children: React.ReactNode })
         }
         cleanupSubscription = () => unsubscribers.forEach(unsubscribe => { try { unsubscribe(); } catch { /* already closed */ } });
       } catch (cause) {
-        if (!disposed) setError(cause instanceof Error ? `Discord Activity: ${cause.message}` : 'Discord Activity could not initialize.');
+        if (!disposed) {
+          const message = cause instanceof Error ? cause.message : 'Discord Activity could not initialize.';
+          setError(`Discord Activity: ${message}`);
+          setDiscordPresenceError(`Discord Activity could not initialize: ${message}`);
+        }
       }
     };
     void connectDiscord();
     return () => {
       disposed = true;
       cleanupSubscription?.();
+      const commands = discordCommandsRef.current;
+      discordCommandsRef.current = null;
+      setDiscordReady(false);
+      if (commands) {
+        const clearPresence = discordPresenceQueueRef.current
+          .catch(() => undefined)
+          .then(() => clearDiscordActivityPresence(commands))
+          .catch(() => undefined);
+        discordPresenceQueueRef.current = clearPresence.then(() => undefined, () => undefined);
+      }
     };
   }, []);
+
+  useEffect(() => {
+    const commands = discordCommandsRef.current;
+    if (!canUseDiscordActivityCommands(discordActivity, discordReady, !!commands) || !commands) return undefined;
+    const sequence = ++discordPresenceSequenceRef.current;
+    const queuedUpdate = discordPresenceQueueRef.current.catch(() => undefined).then(async () => {
+      if (sequence !== discordPresenceSequenceRef.current || discordCommandsRef.current !== commands) return;
+      await publishDiscordActivityPresence(commands, app.campaignName, app.currentRound);
+    });
+    discordPresenceQueueRef.current = queuedUpdate.then(() => undefined, () => undefined);
+    void queuedUpdate.then(() => {
+      if (sequence === discordPresenceSequenceRef.current) setDiscordPresenceError(null);
+    }).catch(cause => {
+      if (sequence !== discordPresenceSequenceRef.current) return;
+      const detail = cause instanceof Error ? cause.message : 'Discord rejected the presence update.';
+      setDiscordPresenceError(`Discord presence could not update: ${detail}`);
+    });
+    return () => {
+      if (sequence === discordPresenceSequenceRef.current) discordPresenceSequenceRef.current += 1;
+    };
+  }, [app.campaignName, app.currentRound, discordActivity, discordReady]);
+
+  const openDiscordInvite = useCallback(async () => {
+    try {
+      await openDiscordActivityInviteDialog(
+        discordCommandsRef.current,
+        canUseDiscordActivityCommands(discordActivity, discordReady, !!discordCommandsRef.current),
+      );
+      setDiscordInviteError(null);
+    } catch (cause) {
+      const detail = cause instanceof Error ? cause.message : 'Discord could not open the invite dialog.';
+      const message = `Discord invite could not open: ${detail}`;
+      setDiscordInviteError(message);
+      throw new Error(message);
+    }
+  }, [discordActivity, discordReady]);
 
   const refreshPeerView = useCallback((room: NonNullable<typeof roomRef.current>) => {
     const currentProfiles = profileRef.current?.getAll() ?? {};
@@ -2824,7 +2888,8 @@ export function MultiplayerProvider({ children }: { children: React.ReactNode })
   const openLobby = useCallback(() => { router.navigate('/(tabs)/multiplayer'); }, []);
   const closeLobby = useCallback(() => { setLobbyOpen(false); }, []);
   const value: MultiplayerContextValue = {
-    available, status, role, error, roomCode, shareUrl, peers, discordActivity, discordReady, discordChannelId, discordConfigMissing,
+    available, status, role, error, roomCode, shareUrl, peers, discordActivity, discordReady,
+    discordActivityError: discordInviteError ?? discordPresenceError, discordChannelId, discordConfigMissing,
      discordParticipants, discordCurrentUserName, snapshot, liveCombat,
      liveCombatSessions: Object.values(liveCombatSessions).sort((a, b) => b.sentAt - a.sentAt),
       publishLiveCombat, syncedBoard, characterArtwork, replicaReady: role === 'player' && !!replicaData && !!syncedBoard, replicaStatus: { campaignCopy: !!replicaData, board: !!syncedBoard, error: replicaTransferError }, playerCampaignCopyStatuses, remoteAims, publishAim, syncProgress, subscribeSyncEvents, assignedCharacter, dmMessages: privateDMHistory, assignments, selfUserId, displayName, passphrase, lastSession,
@@ -2832,7 +2897,7 @@ export function MultiplayerProvider({ children }: { children: React.ReactNode })
     autoAcceptPlayerSheetEdits, pendingCharacterEdits: pendingCharacterEdits.map(({ intent: _intent, ...item }) => item),
     setRestrictPlayers, setAutoAcceptPlayerSheetEdits, resolveCharacterEdit, submitPlayerCharacterEdit,
     playerForCharacter, voiceUnavailable, lobbyOpen, openLobby, closeLobby,
-    hostSession, joinDiscordActivity, joinSession, leaveSession, setDisplayName, setDiscordIdentity, assignCharacter, requestCharacterAssignment, pushCampaignCopy, sendDMMessage,
+     hostSession, joinDiscordActivity, openDiscordInvite, joinSession, leaveSession, setDisplayName, setDiscordIdentity, assignCharacter, requestCharacterAssignment, pushCampaignCopy, sendDMMessage,
      submitTokenMove, submitCombatAction, uploadAppearanceImage, uploadAppearanceAsset, submitAppearanceUpdate, searchFo3Catalog, intentResult,
     requestCombatVisualizer, consumeCombatVisualizerRequest,
     combatVisualizerRequested, combatFxEvents, emitCombatFxEvent, respondToDMMessage,

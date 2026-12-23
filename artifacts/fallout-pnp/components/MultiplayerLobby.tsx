@@ -225,8 +225,23 @@ export default function MultiplayerLobby() {
                         <SmallButton label="USE THIS NAME" testID={`discord-profile-${participant.id}`} onPress={() => { m.setDiscordIdentity(participant.id); setNameInput(participant.nickname || participant.username); }} />
                       </View>
                     )) : <Text style={{ color: c.mutedForeground, fontSize: 10 }}>No other Activity participants are connected yet.</Text>}
+                    <SmallButton
+                      label="INVITE PARTY"
+                      testID="discord-invite-party"
+                      active
+                      fullWidth
+                      onPress={() => void run(async () => {
+                        await m.openDiscordInvite();
+                        setNotice('Discord invite dialog opened.');
+                      })}
+                    />
                   </>
                 ) : <Text style={{ color: c.mutedForeground, fontSize: 10 }}>Starting Discord Activity connection…</Text>}
+                {m.discordActivityError ? (
+                  <Text testID="discord-activity-error" style={{ color: c.destructive, fontSize: 10, lineHeight: 15 }}>
+                    {m.discordActivityError}
+                  </Text>
+                ) : null}
               </Section>
             )}
 

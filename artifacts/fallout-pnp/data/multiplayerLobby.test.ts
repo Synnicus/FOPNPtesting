@@ -16,6 +16,15 @@ test('multiplayer roster pairs connected users with active player characters onl
   assert.doesNotMatch(lobby, /placeholder="Search characters and NPCs"/);
 });
 
+test('Discord Activity invite and rich presence are wired to SDK readiness and campaign state', () => {
+  assert.match(lobby, /m\.discordReady \? \([\s\S]*?testID="discord-invite-party"[\s\S]*?m\.openDiscordInvite\(\)/);
+  assert.match(lobby, /testID="discord-activity-error"[\s\S]*?m\.discordActivityError/);
+  assert.match(multiplayerContext, /discordCommandsRef\.current = sdk\.commands/);
+  assert.match(multiplayerContext, /publishDiscordActivityPresence\(commands, app\.campaignName, app\.currentRound\)/);
+  assert.match(multiplayerContext, /clearDiscordActivityPresence\(commands\)/);
+  assert.match(multiplayerContext, /discordInviteError \?\? discordPresenceError/);
+});
+
 test('GM can push campaign copies and see each connected player status', () => {
   assert.match(lobby, /m\.role === 'host'[\s\S]*?testID="multiplayer-push-campaign"[\s\S]*?m\.pushCampaignCopy\(\)/);
   assert.match(lobby, /SESSION PLAYER[\s\S]*?PLAYER CHARACTER[\s\S]*?STATUS/);

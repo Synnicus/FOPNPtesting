@@ -150,6 +150,53 @@ export interface DiscordUrlMapping {
   target: string;
 }
 
+export type DiscordActivityCommands = Pick<
+  import('@discord/embedded-app-sdk').DiscordSDK['commands'],
+  'openInviteDialog' | 'setActivity'
+>;
+
+export interface DiscordActivityPresence {
+  type: 0;
+  details: string;
+  state: string;
+}
+
+export function canUseDiscordActivityCommands(
+  isActivityFrame: boolean,
+  ready: boolean,
+  commandsAvailable: boolean,
+): boolean {
+  return isActivityFrame && ready && commandsAvailable;
+}
+
+export function buildDiscordActivityPresence(campaignName: string, combatRound: number): DiscordActivityPresence {
+  const details = campaignName.trim().slice(0, 128) || 'Fallout PnP';
+  const round = Number.isFinite(combatRound) ? Math.max(1, Math.floor(combatRound)) : 1;
+  return { type: 0, details, state: `Combat · Round ${round}` };
+}
+
+export async function openDiscordActivityInviteDialog(
+  commands: DiscordActivityCommands | null,
+  ready: boolean,
+): Promise<void> {
+  if (!commands || !ready) {
+    throw new Error('Discord Activity is not ready. Wait for it to connect, then try again.');
+  }
+  await commands.openInviteDialog();
+}
+
+export async function publishDiscordActivityPresence(
+  commands: DiscordActivityCommands,
+  campaignName: string,
+  combatRound: number,
+): Promise<void> {
+  await commands.setActivity({ activity: buildDiscordActivityPresence(campaignName, combatRound) });
+}
+
+export async function clearDiscordActivityPresence(commands: DiscordActivityCommands): Promise<void> {
+  await commands.setActivity({ activity: null });
+}
+
 /**
  * Hosts a Discord Activity must reach, as the URL mappings to register in the Developer Portal
  * (Activities > URL Mappings) and pass to the SDK's patchUrlMappings. Discord's iframe CSP blocks
