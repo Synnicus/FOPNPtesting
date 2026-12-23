@@ -2,6 +2,7 @@ import assert from 'node:assert/strict';
 import test from 'node:test';
 import { readFileSync } from 'node:fs';
 import { URL } from 'node:url';
+import * as ts from 'typescript';
 import * as THREE from 'three';
 import type { CampaignBarterSession, CampaignCurrency, CampaignMerchantShop, Character } from '../context/types.ts';
 import {
@@ -1591,6 +1592,12 @@ test('every supported locale has a complete non-empty base catalog and translate
   const featureData = JSON.parse(
     readFileSync(new URL('feature-ui.json', localeDirectory), 'utf8'),
   ) as { keys: string[] } & Record<string, string[]>;
+  const screenUiData = JSON.parse(
+    readFileSync(new URL('screen-ui.json', localeDirectory), 'utf8'),
+  ) as { keys: string[] } & Record<string, string[]>;
+  const spreadsheetUiData = JSON.parse(
+    readFileSync(new URL('spreadsheet-ui.json', localeDirectory), 'utf8'),
+  ) as { keys: string[] } & Record<string, string[]>;
   const expectedCapsTerms: Record<string, string> = {
     fr: 'Capsules',
     it: 'Tappi',
@@ -1631,5 +1638,108 @@ test('every supported locale has a complete non-empty base catalog and translate
     });
 
     assert.equal(featureValues[featureData.keys.indexOf('Caps')], expectedCapsTerms[locale]);
+
+    for (const [catalogName, catalog] of [
+      ['screen UI', screenUiData],
+      ['spreadsheet UI', spreadsheetUiData],
+    ] as const) {
+      const values = catalog[locale];
+      assert.ok(values, `${locale} has the ${catalogName} translations`);
+      assert.equal(values.length, catalog.keys.length, `${locale} has every ${catalogName} translation`);
+      catalog.keys.forEach((source, index) => {
+        const translated = values[index];
+        assert.ok(translated?.trim(), `${locale} translates ${catalogName} label “${source}”`);
+        assert.deepEqual(
+          [...source.matchAll(/\{\d+\}/g)].map(match => match[0]).sort(),
+          [...translated.matchAll(/\{\d+\}/g)].map(match => match[0]).sort(),
+          `${locale} preserves placeholders for ${catalogName} label “${source}”`,
+        );
+      });
+    }
+  }
+
+  assert.equal(locales.length + 1, 12, 'English source strings plus eleven translated locale files cover all supported locales');
+  assert.equal(new Set(screenUiData.keys).size, screenUiData.keys.length, 'screen UI keys are unique');
+  assert.equal(new Set(spreadsheetUiData.keys).size, spreadsheetUiData.keys.length, 'spreadsheet UI keys are unique');
+
+  const auditedUiFiles = [
+    '../app/(tabs)/characters.tsx',
+    '../app/(tabs)/equipment.tsx',
+    '../app/(tabs)/bestiary.tsx',
+    '../app/(tabs)/multiplayer.tsx',
+    '../components/MultiplayerLobby.tsx',
+    '../components/CharacterInventoryPanel.tsx',
+    '../components/CampaignBarterModal.tsx',
+    '../components/CharacterSkillCheckModal.tsx',
+    '../components/CustomRaceEditorModal.tsx',
+    '../components/CombatVoiceProfileModal.tsx',
+    '../components/VehicleFormModal.tsx',
+    '../components/VehicleRepairModal.tsx',
+    '../components/CustomRulesPanel.tsx',
+    '../components/ConsumableEffectBuilder.tsx',
+    '../components/SelectableTagMenu.tsx',
+    '../components/KarmaTracker.tsx',
+    '../components/FactionReputationTracker.tsx',
+    '../components/LiveCharactersRoster.tsx',
+    '../components/CatalogImageEditor.tsx',
+  ];
+  const auditedUiSources = auditedUiFiles.map(path =>
+    readFileSync(new URL(path, import.meta.url), 'utf8'),
+  );
+  const auditedUiKeys = new Set<string>();
+  const normalizeUiKey = (value: string) => value.replace(/\s+/g, ' ').trim();
+  const addUiKey = (value: string) => {
+    const key = normalizeUiKey(value);
+    if (key.length > 2 && /[A-Za-z]{3}/.test(key)) auditedUiKeys.add(key);
+  };
+  const templateToPattern = (node: ts.TemplateExpression) => {
+    let result = node.head.text;
+    node.templateSpans.forEach((span, index) => {
+      result += `{${index}}${span.literal.text}`;
+    });
+    addUiKey(result);
+  };
+  const visitRenderedText = (node: ts.Node, sourceFile: ts.SourceFile) => {
+    if (ts.isJsxText(node)) addUiKey(node.getText(sourceFile));
+    if (ts.isStringLiteral(node) || ts.isNoSubstitutionTemplateLiteral(node)) addUiKey(node.text);
+    if (ts.isTemplateExpression(node)) templateToPattern(node);
+    ts.forEachChild(node, child => visitRenderedText(child, sourceFile));
+  };
+  const visibleAttributes = new Set([
+    'placeholder', 'accessibilityLabel', 'accessibilityHint', 'title', 'label', 'description', 'hint', 'emptyMessage',
+  ]);
+  auditedUiSources.forEach((source, fileIndex) => {
+    const sourceFile = ts.createSourceFile(auditedUiFiles[fileIndex], source, ts.ScriptTarget.Latest, true, ts.ScriptKind.TSX);
+    const visit = (node: ts.Node) => {
+      if (ts.isJsxAttribute(node) && visibleAttributes.has(node.name.getText(sourceFile)) && node.initializer) {
+        if (ts.isStringLiteral(node.initializer)) addUiKey(node.initializer.text);
+        if (ts.isJsxExpression(node.initializer) && node.initializer.expression) {
+          const expression = node.initializer.expression;
+          if (ts.isStringLiteral(expression)) addUiKey(expression.text);
+          if (ts.isTemplateExpression(expression)) templateToPattern(expression);
+        }
+      }
+      if (ts.isJsxElement(node) && ['Text', 'LocalizedText'].includes(node.openingElement.tagName.getText(sourceFile))) {
+        node.children.forEach(child => visitRenderedText(child, sourceFile));
+      }
+      if (ts.isJsxText(node)) addUiKey(node.getText(sourceFile));
+      if (ts.isCallExpression(node) && ts.isIdentifier(node.expression)
+        && ['translateText', 't', 'tr', 'a11y'].includes(node.expression.text)
+        && node.arguments[0] && ts.isStringLiteral(node.arguments[0])) {
+        addUiKey(node.arguments[0].text);
+      }
+      if (ts.isCallExpression(node) && ts.isPropertyAccessExpression(node.expression)
+        && node.expression.name.text === 'alert') {
+        node.arguments.slice(0, 2).forEach(argument => {
+          if (ts.isStringLiteral(argument)) addUiKey(argument.text);
+          if (ts.isTemplateExpression(argument)) templateToPattern(argument);
+        });
+      }
+      ts.forEachChild(node, visit);
+    };
+    visit(sourceFile);
+  });
+  for (const source of auditedUiKeys) {
+    assert.ok(screenUiData.keys.includes(source), `screen UI has a translation key for “${source}”`);
   }
 });

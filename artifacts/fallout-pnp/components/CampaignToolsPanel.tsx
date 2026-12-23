@@ -52,12 +52,25 @@ import { currencyToCaps, formatCapsEquivalent, getCampaignCurrencies } from '../
 import { BUILT_IN_BESTIARY, resolveBestiaryTemplates } from '../data/bestiary';
 import { CHEMS, ALCOHOL_CONSUMABLES } from '../data/chems';
 import { BUILT_IN_TOOLS } from '../data/tools';
+import { PERKS } from '../data/perks';
+import { TRAITS } from '../data/traits';
+import {
+  createCampaignSpreadsheetFiles,
+  createSpreadsheetArchive,
+  SPREADSHEET_GROUPS,
+  type CampaignSpreadsheetCatalogs,
+  type SpreadsheetRow,
+} from '../data/spreadsheetExport';
 
-type ToolTab = 'home' | 'loot' | 'encounters' | 'encounterPresets' | 'characterArt' | 'maps' | 'currencies' | 'shops';
+type ToolTab = 'home' | 'loot' | 'encounters' | 'encounterPresets' | 'characterArt' | 'maps' | 'currencies' | 'shops' | 'spreadsheets';
 
 const id = () => `${Date.now()}-${Math.random().toString(36).slice(2, 8)}`;
 const EMPTY_CURRENCIES: CampaignCurrency[] = [];
 const EMPTY_SHOPS: CampaignMerchantShop[] = [];
+const spreadsheetRow = (source: string, record: object): SpreadsheetRow => ({
+  source,
+  ...(record as Record<string, unknown>),
+});
 const stableJson = (value: unknown): string => Array.isArray(value)
   ? `[${value.map(stableJson).join(',')}]`
   : value && typeof value === 'object'
@@ -69,6 +82,28 @@ function confirmDestructive(title: string, message: string, onConfirm: () => voi
     { text: 'CANCEL', style: 'cancel' },
     { text: 'DELETE', style: 'destructive', onPress: onConfirm },
   ]);
+}
+
+async function saveSpreadsheetFile(filename: string, contents: string | Uint8Array, mimeType: string, uti: string) {
+  if (Platform.OS === 'web' && typeof document !== 'undefined') {
+    const body = typeof contents === 'string'
+      ? contents
+      : contents.buffer.slice(contents.byteOffset, contents.byteOffset + contents.byteLength) as ArrayBuffer;
+    const objectUrl = URL.createObjectURL(new Blob([body], { type: mimeType }));
+    const anchor = document.createElement('a');
+    anchor.href = objectUrl;
+    anchor.download = filename;
+    anchor.click();
+    setTimeout(() => URL.revokeObjectURL(objectUrl), 1000);
+    return;
+  }
+
+  const directory = new Directory(Paths.cache, 'campaign-spreadsheets');
+  directory.create({ idempotent: true, intermediates: true });
+  const file = new ExpoFile(directory, filename);
+  file.write(contents);
+  if (!(await Sharing.isAvailableAsync())) throw new Error('Spreadsheet sharing is unavailable.');
+  await Sharing.shareAsync(file.uri, { mimeType, UTI: uti });
 }
 
 export default function CampaignToolsPanel({
@@ -132,6 +167,7 @@ export default function CampaignToolsPanel({
   const [shopItemPicker, setShopItemPicker] = useState<{ shopId: string; type: Exclude<CampaignLootItemType, 'caps'> } | null>(null);
   const [shopItemSearch, setShopItemSearch] = useState('');
   const [selectedShopBuyerId, setSelectedShopBuyerId] = useState<string | null>(null);
+  const [exportingSpreadsheet, setExportingSpreadsheet] = useState<string | null>(null);
 
   useEffect(() => {
     if (!visible) return;
@@ -160,7 +196,7 @@ export default function CampaignToolsPanel({
   ].map(obstacle => obstacle.libraryItemId).filter((itemId): itemId is string => !!itemId));
 
   const tablesFor = (kind: 'loot' | 'encounters') => kind === 'loot' ? lootTables : encounterTables;
-  const openToolSection = (kind: 'loot' | 'encounters' | 'encounterPresets' | 'characterArt' | 'maps' | 'currencies' | 'shops') => {
+  const openToolSection = (kind: 'loot' | 'encounters' | 'encounterPresets' | 'characterArt' | 'maps' | 'currencies' | 'shops' | 'spreadsheets') => {
     setScreen(kind);
     completeAction(`campaign-tools-${kind}-opened`);
   };
@@ -1418,6 +1454,142 @@ export default function CampaignToolsPanel({
     </View>
   );
 
+  const campaignSpreadsheetCatalogs = (): CampaignSpreadsheetCatalogs => {
+    const bestiary = resolveBestiaryTemplates(
+      BUILT_IN_BESTIARY,
+      app.builtInBestiaryOverrides,
+      app.removedBuiltInBestiaryTemplateIds,
+      app.customBestiaryTemplates,
+    );
+    return {
+      weapons: app.allWeapons.map(weapon => spreadsheetRow(
+        weapon.isCustom ? 'Campaign custom' : 'Built-in Manual',
+        weapon,
+      )),
+      armor: app.allArmor.map(armor => spreadsheetRow(
+        armor.isCustom ? 'Campaign custom' : 'Built-in Manual',
+        armor,
+      )),
+      ammunition: app.allAmmo.map(ammo => spreadsheetRow(
+        ammo.isCustom ? 'Campaign custom' : 'Built-in Manual',
+        ammo,
+      )),
+      chemsAndConsumables: [
+        ...CHEMS.map(item => spreadsheetRow('Built-in Manual', item)),
+        ...ALCOHOL_CONSUMABLES.map(item => spreadsheetRow('Built-in Manual', item)),
+        ...app.customConsumables.map(item => spreadsheetRow('Campaign custom', item)),
+      ],
+      perksAndTraits: [
+        ...PERKS.map(item => spreadsheetRow('Built-in Manual', item)),
+        ...TRAITS.map(item => spreadsheetRow('Built-in Manual', item)),
+        ...app.customPerks.map(item => spreadsheetRow('Campaign custom', item)),
+      ],
+      bestiaryAndNpcs: [
+        ...bestiary.map(template => spreadsheetRow(
+          app.customBestiaryTemplates.some(item => item.id === template.id)
+            ? 'Campaign custom'
+            : app.builtInBestiaryOverrides.some(item => item.id === template.id)
+              ? 'Campaign override'
+              : 'Built-in Manual',
+          template,
+        )),
+        ...app.characters
+          .filter(character => character.type === 'npc' && !character.vehicle && !character.combatDevice)
+          .map(character => spreadsheetRow('Campaign NPC', character)),
+      ],
+      vehicles: app.allVehicles.map(vehicle => spreadsheetRow(
+        vehicle.isCustom ? 'Campaign custom' : 'Built-in Manual',
+        vehicle,
+      )),
+    };
+  };
+
+  const exportSpreadsheet = async (groupId: string) => {
+    setExportingSpreadsheet(groupId);
+    try {
+      const files = createCampaignSpreadsheetFiles(campaignSpreadsheetCatalogs());
+      const file = files.find(candidate => candidate.id === groupId);
+      if (!file) throw new Error('Spreadsheet category is unavailable.');
+      await saveSpreadsheetFile(file.filename, file.csv, 'text/csv;charset=utf-8', 'public.comma-separated-values-text');
+    } catch {
+      Alert.alert('Spreadsheet export failed', 'The requested spreadsheet could not be created.');
+    } finally {
+      setExportingSpreadsheet(null);
+    }
+  };
+
+  const exportAllSpreadsheets = async () => {
+    setExportingSpreadsheet('all');
+    try {
+      const files = createCampaignSpreadsheetFiles(campaignSpreadsheetCatalogs());
+      const archive = createSpreadsheetArchive(files);
+      await saveSpreadsheetFile('fallout-pnp-campaign-spreadsheets.zip', archive, 'application/zip', 'public.zip-archive');
+    } catch {
+      Alert.alert('Spreadsheet export failed', 'The requested spreadsheet could not be created.');
+    } finally {
+      setExportingSpreadsheet(null);
+    }
+  };
+
+  const renderSpreadsheetWorkspace = () => {
+    const files = createCampaignSpreadsheetFiles(campaignSpreadsheetCatalogs());
+    return (
+    <View style={{ gap: 10 }} testID="campaign-tool-workspace-spreadsheets">
+      <View style={panelStyle}>
+        <Text style={{ color: colors.mutedForeground, fontSize: 10, lineHeight: 15 }}>
+          Download current CSVs from the built-in manual tables and this campaign’s custom catalogs.
+        </Text>
+      </View>
+      {SPREADSHEET_GROUPS.map(group => {
+        const busy = exportingSpreadsheet === group.id || exportingSpreadsheet === 'all';
+        return (
+          <TouchableOpacity
+            key={group.id}
+            accessibilityRole="button"
+            accessibilityLabel={group.titleKey}
+            testID={`campaign-spreadsheet-${group.id}`}
+            disabled={exportingSpreadsheet !== null}
+            onPress={() => void exportSpreadsheet(group.id)}
+            style={[panelStyle, { flexDirection: 'row', alignItems: 'center', gap: 12, opacity: busy ? 0.65 : 1 }]}
+          >
+            <View style={{
+              width: 40, height: 40, borderRadius: 8, backgroundColor: colors.secondary,
+              borderWidth: 1, borderColor: colors.border, alignItems: 'center', justifyContent: 'center',
+            }}>
+              <Feather name="download" size={17} color={colors.primary} />
+            </View>
+            <View style={{ flex: 1, gap: 4 }}>
+              <Text style={{ color: colors.primary, fontFamily: 'Inter_700Bold', fontSize: 11, letterSpacing: 0.7 }}>
+                {group.titleKey}
+              </Text>
+              <Text style={{ color: colors.mutedForeground, fontSize: 9 }}>
+                {`${files.find(file => file.id === group.id)?.rowCount ?? 0} rows · CSV`}
+              </Text>
+            </View>
+            <Feather name="download-cloud" size={17} color={colors.primary} />
+          </TouchableOpacity>
+        );
+      })}
+      <TouchableOpacity
+        accessibilityRole="button"
+        accessibilityLabel="DOWNLOAD ALL"
+        testID="campaign-spreadsheet-download-all"
+        disabled={exportingSpreadsheet !== null}
+        onPress={() => void exportAllSpreadsheets()}
+        style={[panelStyle, {
+          flexDirection: 'row', alignItems: 'center', justifyContent: 'center', gap: 9,
+          backgroundColor: colors.secondary, opacity: exportingSpreadsheet !== null ? 0.65 : 1,
+        }]}
+      >
+        <Feather name={exportingSpreadsheet === 'all' ? 'loader' : 'archive'} size={16} color={colors.primary} />
+        <Text style={{ color: colors.primary, fontFamily: 'Inter_700Bold', fontSize: 11, letterSpacing: 0.8 }}>
+          {exportingSpreadsheet === 'all' ? 'Preparing spreadsheet…' : 'DOWNLOAD ALL'}
+        </Text>
+      </TouchableOpacity>
+    </View>
+    );
+  };
+
   const renderMerchantWorkspace = () => {
     const shops = isPlayer ? savedMerchantShops : shopDraft;
     const buyerCandidates = isPlayer
@@ -1791,9 +1963,11 @@ export default function CampaignToolsPanel({
                           ? 'CURRENCIES'
                           : screen === 'shops'
                             ? 'MERCHANT SHOPS'
+                            : screen === 'spreadsheets'
+                              ? 'SPREADSHEETS'
                             : 'MAPS'}
             </Text>
-            {screen !== 'maps' && screen !== 'encounterPresets' && screen !== 'characterArt' ? (
+            {screen !== 'maps' && screen !== 'encounterPresets' && screen !== 'characterArt' && screen !== 'spreadsheets' ? (
               <Text style={{ color: colors.mutedForeground, fontFamily: 'Inter_400Regular', fontSize: 11, marginTop: 3 }}>
                 Open a category to manage its assets. Open an individual table to roll on it or edit its rules.
               </Text>
@@ -1833,6 +2007,12 @@ export default function CampaignToolsPanel({
               {([
                 { kind: 'currencies' as const, title: 'CURRENCIES', detail: `${getCampaignCurrencies(customCurrencies).length} available · custom conversions`, icon: 'dollar-sign' as const },
                 { kind: 'shops' as const, title: 'MERCHANT SHOPS', detail: `${savedMerchantShops.length} campaign shops · manage stock and barter`, icon: 'shopping-cart' as const },
+                {
+                  kind: 'spreadsheets' as const,
+                  title: 'SPREADSHEETS',
+                  detail: 'Download current CSVs from the built-in manual tables and this campaign’s custom catalogs.',
+                  icon: 'download-cloud' as const,
+                },
               ]).map(item => (
                 <TouchableOpacity
                   key={item.kind}
@@ -2004,6 +2184,8 @@ export default function CampaignToolsPanel({
             renderCurrenciesWorkspace()
           ) : screen === 'shops' ? (
             renderMerchantWorkspace()
+          ) : screen === 'spreadsheets' ? (
+            renderSpreadsheetWorkspace()
           ) : renderMapsWorkspace()}
         </KeyboardAwareScrollViewCompat>
       </View>

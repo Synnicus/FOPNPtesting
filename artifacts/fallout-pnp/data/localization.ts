@@ -48,6 +48,8 @@ import ammoDeleteUi from './locales/ammo-delete.json';
 import customChemDeleteUi from './locales/custom-chem-delete.json';
 import obstacleLibraryEditorUi from './locales/obstacle-library-editor.json';
 import featureUi from './locales/feature-ui.json';
+import screenUi from './locales/screen-ui.json';
+import spreadsheetUi from './locales/spreadsheet-ui.json';
 
 export const APP_LANGUAGES = [
   { locale: 'en', label: 'English' },
@@ -744,6 +746,12 @@ const obstacleLibraryEditorTranslationData = obstacleLibraryEditorUi as {
 const featureUiTranslationData = featureUi as {
   keys: string[];
 } & Partial<Record<AppLocale, string[]>>;
+const screenUiTranslationData = screenUi as {
+  keys: string[];
+} & Partial<Record<AppLocale, string[]>>;
+const spreadsheetUiTranslationData = spreadsheetUi as {
+  keys: string[];
+} & Partial<Record<AppLocale, string[]>>;
 const mapEditorTranslationData = mapEditorUi as { keys: string[] } & Record<string, string[]>;
 const mapEditorUiTranslations = Object.fromEntries(
   APP_LANGUAGES.filter(({ locale }) => locale !== 'en').map(({ locale }) => [
@@ -782,6 +790,24 @@ const featureUiTranslations = Object.fromEntries(
       )];
     }),
 ) as Partial<Record<AppLocale, Record<string, string>>>;
+function mapLocaleArraysToRecords(
+  data: { keys: string[] } & Partial<Record<AppLocale, string[]>>,
+  catalogName: string,
+): Partial<Record<AppLocale, Record<string, string>>> {
+  return Object.fromEntries(
+    APP_LANGUAGES
+      .filter(({ locale }) => locale !== 'en')
+      .map(({ locale }) => {
+        const values = data[locale];
+        if (!values || values.length !== data.keys.length) {
+          throw new Error(`Incomplete ${catalogName} translations for ${locale}`);
+        }
+        return [locale, Object.fromEntries(data.keys.map((key, index) => [key, values[index]]))];
+      }),
+  ) as Partial<Record<AppLocale, Record<string, string>>>;
+}
+const screenUiTranslations = mapLocaleArraysToRecords(screenUiTranslationData, 'screen UI');
+const spreadsheetUiTranslations = mapLocaleArraysToRecords(spreadsheetUiTranslationData, 'spreadsheet UI');
 const appTourUiTranslations = Object.fromEntries(
   APP_LANGUAGES
     .filter(({ locale }) => locale !== 'en')
@@ -839,6 +865,8 @@ const uiSupplementalTranslations = Object.fromEntries(
       ...(ammoDeleteUiTranslations[locale] ?? {}),
       ...(customChemDeleteUiTranslations[locale] ?? {}),
       ...(featureUiTranslations[locale] ?? {}),
+      ...(screenUiTranslations[locale] ?? {}),
+      ...(spreadsheetUiTranslations[locale] ?? {}),
     }]),
 ) as Partial<Record<AppLocale, Record<string, string>>>;
 const patternCache = new Map<AppLocale, Array<{ regex: RegExp; placeholderOrder: number[]; translated: string }>>();
@@ -933,6 +961,9 @@ export function translateText(value: string, locale: AppLocale = activeLocale): 
   }
   return value;
 }
+
+/** Translate a source-language UI key using the active app locale. */
+export const t = translateText;
 
 const weaponCapacityLabels: Partial<Record<AppLocale, {
   fixed: (count: string) => string;

@@ -14,15 +14,15 @@ import {
 import { Alert as PipBoyAlert } from '@/components/pipBoyAlert';
 import { useLocalization } from '@/context/LocalizationContext';
 import { useSystemUiSounds } from '@/context/SystemSoundsContext';
-import { getActiveLocale, translateText } from '@/data/localization';
+import { getActiveLocale, t } from '@/data/localization';
 import { pipBoyDialog } from '@/data/pipBoyDialogService';
 
 export function localizedConfirm(title: string, message?: string): Promise<boolean> {
-  return pipBoyDialog.confirm(translateText(title), message ? translateText(message) : undefined);
+  return pipBoyDialog.confirm(t(title), message ? t(message) : undefined);
 }
 
 function translateChildren(children: React.ReactNode, locale: ReturnType<typeof getActiveLocale>): React.ReactNode {
-  if (typeof children === 'string') return translateText(children, locale);
+  if (typeof children === 'string') return t(children, locale);
   if (Array.isArray(children)) return children.map((child, index) => (
     <React.Fragment key={index}>{translateChildren(child, locale)}</React.Fragment>
   ));
@@ -34,8 +34,8 @@ export function LocalizedText({ children, accessibilityLabel, accessibilityHint,
   return (
     <NativeText
       {...props}
-      accessibilityLabel={accessibilityLabel ? translateText(accessibilityLabel, locale) : accessibilityLabel}
-      accessibilityHint={accessibilityHint ? translateText(accessibilityHint, locale) : accessibilityHint}
+      accessibilityLabel={accessibilityLabel ? t(accessibilityLabel, locale) : accessibilityLabel}
+      accessibilityHint={accessibilityHint ? t(accessibilityHint, locale) : accessibilityHint}
     >
       {translateChildren(children, locale)}
     </NativeText>
@@ -47,9 +47,9 @@ export function LocalizedTextInput({ placeholder, accessibilityLabel, accessibil
   return (
     <NativeTextInput
       {...props}
-      placeholder={placeholder ? translateText(placeholder, locale) : placeholder}
-      accessibilityLabel={accessibilityLabel ? translateText(accessibilityLabel, locale) : accessibilityLabel}
-      accessibilityHint={accessibilityHint ? translateText(accessibilityHint, locale) : accessibilityHint}
+      placeholder={placeholder ? t(placeholder, locale) : placeholder}
+      accessibilityLabel={accessibilityLabel ? t(accessibilityLabel, locale) : accessibilityLabel}
+      accessibilityHint={accessibilityHint ? t(accessibilityHint, locale) : accessibilityHint}
     />
   );
 }
@@ -68,8 +68,8 @@ export const LocalizedTouchableOpacity = forwardRef<
         playUiClick();
         props.onPress?.(event);
       } : undefined}
-      accessibilityLabel={accessibilityLabel ? translateText(accessibilityLabel, locale) : accessibilityLabel}
-      accessibilityHint={accessibilityHint ? translateText(accessibilityHint, locale) : accessibilityHint}
+      accessibilityLabel={accessibilityLabel ? t(accessibilityLabel, locale) : accessibilityLabel}
+      accessibilityHint={accessibilityHint ? t(accessibilityHint, locale) : accessibilityHint}
     />
   );
 });
@@ -88,8 +88,8 @@ export const LocalizedPressable = forwardRef<
         playUiClick();
         props.onPress?.(event);
       } : undefined}
-      accessibilityLabel={accessibilityLabel ? translateText(accessibilityLabel, locale) : accessibilityLabel}
-      accessibilityHint={accessibilityHint ? translateText(accessibilityHint, locale) : accessibilityHint}
+      accessibilityLabel={accessibilityLabel ? t(accessibilityLabel, locale) : accessibilityLabel}
+      accessibilityHint={accessibilityHint ? t(accessibilityHint, locale) : accessibilityHint}
     />
   );
 });
@@ -98,7 +98,14 @@ export const LocalizedAlert = {
   alert(title?: string, message?: string, buttons?: AlertButton[], options?: AlertOptions) {
     const locale = getActiveLocale();
     void options;
-    void locale;
-    PipBoyAlert.alert(title, message, buttons);
+    const translatedButtons = buttons?.map(button => ({
+      ...button,
+      text: button.text ? t(button.text, locale) : button.text,
+    }));
+    PipBoyAlert.alert(
+      title ? t(title, locale) : title,
+      message ? t(message, locale) : message,
+      translatedButtons,
+    );
   },
 };
