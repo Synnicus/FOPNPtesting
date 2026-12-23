@@ -82,6 +82,7 @@ import {
   defaultEncounterSettingsHeight,
   ENCOUNTER_SETTINGS_MIN_HEIGHT,
 } from '@/data/encounterSettingsPanel';
+import { DEFAULT_TACTICAL_NORTH_DIRECTION } from '@/data/combatLighting';
 
 type Tab = 'token' | 'crew' | 'vehicleStatus' | 'characterStatus' | 'blast' | 'spawn' | 'place' | 'obstacles' | null;
 const EMPTY_AREA_RINGS: { radius: number; color: string }[] = [];
@@ -206,6 +207,7 @@ function LocalCombatVisualizerModal(p: CombatVisualizerModalProps) {
   const mobileLandscapeViewport = useMobileWebLandscape();
   const desktopWeb = Platform.OS === 'web' && horizontalLayout && winW >= 900;
   const mobileLandscape = mobileLandscapeViewport && !desktopWeb;
+  const mobileHeaderLayout = winW < 900 || winH > winW;
   const narrow = winW < 560;
   const floatingHud = mobileLandscape || (Platform.OS === 'web' && narrow);
   const app = useApp();
@@ -316,6 +318,15 @@ function LocalCombatVisualizerModal(p: CombatVisualizerModalProps) {
   const initiativeScrollOffsetRef = useRef(0);
   const initiativeManualScrollRef = useRef(false);
   const initiativeProgrammaticScrollUntilRef = useRef(0);
+  const initiativeMouseDragRef = useRef<{
+    pointerId: number;
+    startX: number;
+    startOffset: number;
+    moved: boolean;
+    move: (event: PointerEvent) => void;
+    end: (event: PointerEvent) => void;
+  } | null>(null);
+  const initiativeSuppressClickUntilRef = useRef(0);
   const previousActiveIdRef = useRef<string | null>(null);
   const [tab, setTab] = useState<Tab>(null);
   const [drivePanelOpen, setDrivePanelOpen] = useState(false);
@@ -326,7 +337,6 @@ function LocalCombatVisualizerModal(p: CombatVisualizerModalProps) {
   /** Desktop landscape gets a roomier dock without changing phone-sized web layouts. */
   const desktopHud = desktopWeb;
   const DESKTOP_HUD_WIDTH = Math.min(720, Math.max(560, Math.round(winW * 0.34)));
-  const horizontalHudLayout = horizontalLayout || (floatingHud && !!selectedId);
   const [targetDistanceDismissed, setTargetDistanceDismissed] = useState(false);
   const [targetPromptHeight, setTargetPromptHeight] = useState(0);
   const [outOfTurnApprovedId, setOutOfTurnApprovedId] = useState<string | null>(null);
@@ -473,15 +483,19 @@ function LocalCombatVisualizerModal(p: CombatVisualizerModalProps) {
   }, [winH]);
   useEffect(() => () => stopPointerResize(), [stopPointerResize]);
 
-  const topPad = mobileLandscape
-    ? 0
-    : Platform.OS === 'web'
-      ? narrow ? insets.top : Math.max(insets.top, 12)
-      : narrow ? Math.max(insets.top + 8, 48) : Math.max(insets.top, 8);
+  const topPad = mobileHeaderLayout
+    ? Platform.OS === 'web'
+      ? horizontalLayout ? 8 : Math.max(insets.top + 16, 82)
+      : Math.max(insets.top + 14, 56)
+    : mobileLandscape
+      ? 0
+      : Platform.OS === 'web'
+        ? narrow ? insets.top : Math.max(insets.top, 12)
+        : narrow ? Math.max(insets.top + 8, 48) : Math.max(insets.top, 8);
   const sideL = insets.left, sideR = insets.right;
   const landscapeContentWidth = Math.max(320, winW - sideL - sideR);
   const landscapeInitiativeWidth = Math.round(Math.max(0, winW - sideL - sideR) * 0.5);
-  const landscapeHeaderControlsAtRight = mobileLandscape && !initiativePopupOpen;
+  const landscapeHeaderControlsAtRight = mobileLandscape && !mobileHeaderLayout && !initiativePopupOpen;
   const landscapeRightToolbarTop = landscapeHeaderControlsAtRight ? topPad + 38 : 8;
   const landscapeDockWidth = Math.min(520, Math.max(360, Math.round(landscapeContentWidth * 0.54)));
   const floatingHudWidth = Math.min(
@@ -663,6 +677,8 @@ function LocalCombatVisualizerModal(p: CombatVisualizerModalProps) {
   const hudCharacter = activeWreckageCharacter
     ?? (selectedId ? chars.find(x => x.id === selectedId) : null)
     ?? calculatorAttacker;
+  const portraitCompactHud = mobileHeaderLayout && !mobileLandscape && !floatingHud && !desktopHud;
+  const horizontalHudLayout = horizontalLayout || (floatingHud && !!selectedId) || portraitCompactHud;
   const hudCombatControls = hudCharacter && hudCharacter.id !== p.attackerId
     ? p.getCombatHudControlsForCharacter?.(hudCharacter.id)
     : undefined;
@@ -743,6 +759,55 @@ function LocalCombatVisualizerModal(p: CombatVisualizerModalProps) {
       initiativeScrollRef.current?.scrollTo({ x: offset, animated: true });
     }
   };
+  const endInitiativeMouseDrag = useCallback((event?: PointerEvent) => {
+    const drag = initiativeMouseDragRef.current;
+    if (!drag || (event && event.pointerId !== drag.pointerId)) return;
+    initiativeMouseDragRef.current = null;
+    if (drag.moved) initiativeSuppressClickUntilRef.current = Date.now() + 250;
+    if (typeof window !== 'undefined') {
+      window.removeEventListener('pointermove', drag.move, true);
+      window.removeEventListener('pointerup', drag.end, true);
+      window.removeEventListener('pointercancel', drag.end, true);
+      window.removeEventListener('lostpointercapture', drag.end, true);
+    }
+  }, []);
+  const beginInitiativeMouseDrag = useCallback((event: any) => {
+    if (Platform.OS !== 'web') return;
+    event.stopPropagation?.();
+    if (event.pointerType !== 'mouse' || (event.button !== undefined && event.button !== 0)) return;
+    event.preventDefault?.();
+    endInitiativeMouseDrag();
+    const drag = {
+      pointerId: event.pointerId ?? 1,
+      startX: event.clientX,
+      startOffset: initiativeScrollOffsetRef.current,
+      moved: false,
+      move: (_moveEvent: PointerEvent) => {},
+      end: (_endEvent: PointerEvent) => {},
+    };
+    drag.move = moveEvent => {
+      if (moveEvent.pointerId !== drag.pointerId) return;
+      if (moveEvent.buttons === 0) {
+        endInitiativeMouseDrag(moveEvent);
+        return;
+      }
+      const deltaX = moveEvent.clientX - drag.startX;
+      if (Math.abs(deltaX) > 4) drag.moved = true;
+      if (!drag.moved) return;
+      moveEvent.preventDefault();
+      moveEvent.stopPropagation();
+      const nextOffset = Math.max(0, drag.startOffset - deltaX);
+      initiativeScrollOffsetRef.current = nextOffset;
+      initiativeScrollRef.current?.scrollTo({ x: nextOffset, animated: false });
+    };
+    drag.end = endEvent => endInitiativeMouseDrag(endEvent);
+    initiativeMouseDragRef.current = drag;
+    window.addEventListener('pointermove', drag.move, { capture: true, passive: false });
+    window.addEventListener('pointerup', drag.end, true);
+    window.addEventListener('pointercancel', drag.end, true);
+    window.addEventListener('lostpointercapture', drag.end, true);
+  }, [endInitiativeMouseDrag]);
+  useEffect(() => () => endInitiativeMouseDrag(), [endInitiativeMouseDrag]);
   useEffect(() => {
     const previousActiveId = previousActiveIdRef.current;
     previousActiveIdRef.current = activeId;
@@ -1932,20 +1997,66 @@ function LocalCombatVisualizerModal(p: CombatVisualizerModalProps) {
     }
   };
 
-  const headerButtons = (
-    <View style={{ pointerEvents: 'box-none', flexDirection: 'row', alignItems: 'center', gap: mobileLandscape ? 4 : 8 }}>
-      <MultiplayerStatusPill
-        compact
-        onPress={() => {
-          p.onClose();
-          multiplayerCtx?.openLobby();
+  const openMultiplayerLobby = () => {
+    p.onClose();
+    multiplayerCtx?.openLobby();
+  };
+  const multiplayerStatusButton = (
+    <MultiplayerStatusPill compact onPress={openMultiplayerLobby} />
+  );
+  const headerIconCompact = !mobileHeaderLayout && mobileLandscape;
+  const headerActionButtons = (
+    <View style={{ pointerEvents: 'box-none', flexDirection: 'row', alignItems: 'center', gap: mobileHeaderLayout ? 5 : mobileLandscape ? 4 : 8 }}>
+      <View
+        testID="combat-visualizer-north-compass"
+        accessibilityRole="text"
+        accessibilityLabel={tr('Map north points {0} degrees clockwise from the top', board.northDirection ?? DEFAULT_TACTICAL_NORTH_DIRECTION)}
+        style={{
+          minHeight: headerIconCompact ? 26 : 30,
+          flexDirection: 'row',
+          alignItems: 'center',
+          gap: 3,
+          paddingHorizontal: headerIconCompact ? 4 : 6,
+          borderWidth: 1,
+          borderColor: c.primary + '55',
+          borderRadius: 7,
+          backgroundColor: c.background + 'dd',
         }}
-      />
+      >
+        <Feather
+          name="navigation"
+          size={headerIconCompact ? 11 : 13}
+          color={c.primary}
+          style={{ transform: [{ rotate: `${board.northDirection ?? DEFAULT_TACTICAL_NORTH_DIRECTION}deg` }] }}
+        />
+        <Text style={{ color: c.primary, fontSize: 8, fontWeight: '900' }}>N</Text>
+      </View>
+      {app.musicEnabled && app.combatVisualizerRadioControlsEnabled && !app.combatVisualizerRadioExpanded ? (
+        <Touch
+          testID="combat-visualizer-radio-expand"
+          accessibilityRole="button"
+          accessibilityLabel={tr('Expand Vault Radio controls')}
+          accessibilityState={{ expanded: false }}
+          onPress={() => app.setCombatVisualizerRadioExpanded(true)}
+          style={{
+            width: headerIconCompact ? 30 : 36,
+            height: headerIconCompact ? 30 : 36,
+            alignItems: 'center',
+            justifyContent: 'center',
+            borderWidth: 1,
+            borderRadius: c.radius,
+            borderColor: c.primary,
+            backgroundColor: c.secondary,
+          }}
+        >
+          <Feather name="radio" size={18} color={c.primary} />
+        </Touch>
+      ) : null}
       <TacticalHeaderIconButton
         icon="settings"
         a11y={tr('Map and grid controls')}
         active={mapMenuOpen}
-        compact={mobileLandscape}
+        compact={headerIconCompact}
         testID="combat-visualizer-map-menu"
         onPress={toggleMapMenu}
       />
@@ -1954,7 +2065,7 @@ function LocalCombatVisualizerModal(p: CombatVisualizerModalProps) {
           icon="box"
           a11y={tr(showCollisionMeshes ? 'Hide collision meshes' : 'Show collision meshes')}
           active={showCollisionMeshes}
-          compact={mobileLandscape}
+          compact={headerIconCompact}
           testID="combat-visualizer-collision-meshes"
           onPress={() => setShowCollisionMeshes(value => !value)}
         />
@@ -1964,7 +2075,7 @@ function LocalCombatVisualizerModal(p: CombatVisualizerModalProps) {
         a11y={tr(initiativePopupOpen ? 'Close initiative tracker' : 'Open initiative tracker')}
         active={initiativePopupOpen}
         expanded={initiativePopupOpen}
-        compact={mobileLandscape}
+        compact={headerIconCompact}
         testID="combat-initiative-tracker-open"
         onPress={toggleInitiativeTracker}
       />
@@ -1973,7 +2084,7 @@ function LocalCombatVisualizerModal(p: CombatVisualizerModalProps) {
           icon="external-link"
           a11y={tr(floatingOpen ? 'Dock floating calculator' : 'Pop out floating calculator')}
           active={floatingOpen}
-          compact={mobileLandscape}
+          compact={headerIconCompact}
           testID="combat-visualizer-float-calculator"
           onPress={() => setFloatCalc(open => !open)}
         />
@@ -1981,10 +2092,16 @@ function LocalCombatVisualizerModal(p: CombatVisualizerModalProps) {
       <TacticalHeaderIconButton
         icon="calculator"
         a11y={tr('Return to calculator')}
-        compact={mobileLandscape}
+        compact={headerIconCompact}
         testID="combat-visualizer-return-to-calculator"
         onPress={closeBoard}
       />
+    </View>
+  );
+  const headerButtons = (
+    <View style={{ pointerEvents: 'box-none', flexDirection: 'row', alignItems: 'center', gap: mobileHeaderLayout ? 6 : mobileLandscape ? 4 : 8 }}>
+      {multiplayerStatusButton}
+      {headerActionButtons}
     </View>
   );
 
@@ -1999,29 +2116,26 @@ function LocalCombatVisualizerModal(p: CombatVisualizerModalProps) {
     >
       <View style={{ flex: 1, backgroundColor: c.background, paddingTop: topPad, paddingLeft: sideL, paddingRight: sideR }}>
         {p.overlayContent}
-        <CombatVisualizerRadioWidget topOffset={topPad + (mobileLandscape ? 42 : 48)} />
+        <CombatVisualizerRadioWidget topOffset={topPad + (mobileHeaderLayout ? 116 : mobileLandscape ? 42 : 48)} />
         <Text testID="combat-visualizer-targeting-step" style={{ display: 'none' }}>
           {targetingStep ?? ''}
         </Text>
-        {mobileLandscape ? (
-          <View
-            testID="combat-visualizer-landscape-header-controls"
-            style={{
-              pointerEvents: 'box-none',
-              position: 'absolute',
-              top: topPad,
-              left: landscapeHeaderControlsAtRight
-                ? undefined
-                : app.initiativeEntries.length ? landscapeInitiativeWidth + 6 : 6,
-              right: landscapeHeaderControlsAtRight ? 8 : undefined,
-              zIndex: 32,
-              elevation: 18,
-            }}
-          >
-            {headerButtons}
-          </View>
+        {mobileHeaderLayout ? (
+          <TacticalHeaderContainer stacked testID="combat-visualizer-header">
+            {multiplayerCtx?.available ? (
+              <View style={{ minHeight: 34, flexDirection: 'row', alignItems: 'center', justifyContent: 'flex-end' }}>
+                {multiplayerStatusButton}
+              </View>
+            ) : null}
+            <Text style={{ color: c.primary, fontSize: 11, fontWeight: '900', letterSpacing: 1.4 }}>
+              {tr('COMBAT VISUALIZER')}
+            </Text>
+            <View style={{ flexDirection: 'row', alignItems: 'center', justifyContent: 'flex-end', gap: 8 }}>
+              {headerActionButtons}
+            </View>
+          </TacticalHeaderContainer>
         ) : (
-          <TacticalHeaderContainer compact={mobileLandscape} testID="combat-visualizer-header">
+          <TacticalHeaderContainer testID="combat-visualizer-header">
             <View style={{ flexDirection: 'row', alignItems: 'center', gap: 8 }}>
               <View style={{ flex: 1, minWidth: 0 }}>
                 <Text numberOfLines={1} style={{ color: c.primary, fontSize: 11, fontWeight: '900', letterSpacing: 1.4 }}>{tr('COMBAT VISUALIZER')}</Text>
@@ -2292,7 +2406,7 @@ function LocalCombatVisualizerModal(p: CombatVisualizerModalProps) {
           </View>
         </Modal>
         {app.initiativeEntries.length > 0 ? (
-        <View testID="combat-visualizer-initiative-strip" style={mobileLandscape ? {
+        <View testID="combat-visualizer-initiative-strip" style={mobileLandscape && !mobileHeaderLayout ? {
           position: 'absolute',
           top: topPad,
           left: 0,
@@ -2301,6 +2415,12 @@ function LocalCombatVisualizerModal(p: CombatVisualizerModalProps) {
           zIndex: 31,
           elevation: 16,
           backgroundColor: c.background,
+        } : mobileLandscape ? {
+          flexDirection: 'row',
+          alignItems: 'stretch',
+          minHeight: 40,
+          borderBottomWidth: 1,
+          borderBottomColor: c.border,
         } : desktopWeb ? {
           flexDirection: 'row',
           alignItems: 'stretch',
@@ -2317,8 +2437,21 @@ function LocalCombatVisualizerModal(p: CombatVisualizerModalProps) {
           <ScrollView
             ref={initiativeScrollRef}
             horizontal
+            nestedScrollEnabled
+            directionalLockEnabled
             showsHorizontalScrollIndicator={false}
-            style={{ flex: 1, minWidth: 0, minHeight: mobileLandscape ? 40 : desktopWeb ? 110 : 88, height: mobileLandscape ? 40 : undefined }}
+            onPointerDown={beginInitiativeMouseDrag}
+            onTouchStart={event => event.stopPropagation()}
+            onTouchMove={event => event.stopPropagation()}
+            style={{
+              flex: 1,
+              minWidth: 0,
+              minHeight: mobileLandscape ? 40 : desktopWeb ? 110 : 88,
+              height: mobileLandscape ? 40 : undefined,
+              touchAction: 'pan-x',
+              overscrollBehaviorX: 'contain',
+              cursor: Platform.OS === 'web' ? 'grab' : undefined,
+            } as never}
             contentContainerStyle={{
               gap: mobileLandscape ? 3 : desktopWeb ? 8 : 5,
               paddingHorizontal: mobileLandscape ? 2 : desktopWeb ? 10 : 6,
@@ -2397,7 +2530,10 @@ function LocalCombatVisualizerModal(p: CombatVisualizerModalProps) {
                     if (characterId === activeId) followActiveInitiativeEntry();
                   }
                 }}
-                onPress={() => { if (characterId) selectInitiativeCombatant(characterId); }}
+                onPress={() => {
+                  if (Date.now() < initiativeSuppressClickUntilRef.current) return;
+                  if (characterId) selectInitiativeCombatant(characterId);
+                }}
                 style={{
                   width: mobileLandscape ? Math.round(78 * 0.8) : desktopWeb ? 136 : narrow ? 82 : 94,
                   minHeight: mobileLandscape ? Math.round(42 * 0.8) : desktopWeb ? 96 : 82,
@@ -3183,6 +3319,7 @@ function LocalCombatVisualizerModal(p: CombatVisualizerModalProps) {
               compact={narrow}
               landscape={floatingHud || desktopHud}
               desktop={desktopHud}
+              portraitCompact={portraitCompactHud}
               horizontalLayout={horizontalHudLayout}
               horizontalLayoutWidth={floatingHud ? floatingHudWidth : desktopHud ? Math.min(DESKTOP_HUD_WIDTH, landscapeContentWidth - 16) : landscapeContentWidth}
               bottomInset={floatingHud || desktopHud
@@ -3486,7 +3623,7 @@ function LocalCombatVisualizerModal(p: CombatVisualizerModalProps) {
             testID="combat-initiative-tracker-popup"
             style={{
               position: 'absolute',
-              top: mobileLandscape ? topPad + 44 : topPad + 135,
+              top: mobileHeaderLayout ? topPad + 116 : mobileLandscape ? topPad + 44 : topPad + 135,
               left: 0,
               right: 0,
               bottom: 0,
@@ -3885,7 +4022,7 @@ function LocalCombatVisualizerModal(p: CombatVisualizerModalProps) {
         {p.vehicleCrashPopup}
         {p.vehicleCollisionPopup}
       </View>
-      <AppTourGuideLayer layer="combat-visualizer-modal" />
+      <AppTourGuideLayer layer="combat-visualizer-modal" visible={p.visible} onTourDismiss={closeBoard} />
     </Modal>
   );
 }

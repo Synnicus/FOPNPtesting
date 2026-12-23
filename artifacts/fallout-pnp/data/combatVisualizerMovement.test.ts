@@ -315,12 +315,12 @@ test('3D middle mouse uses the opposite camera mode without replacing the mode b
   assert.match(visualizer, /testID="combat-visualizer-camera-orbit"[\s\S]*?onPress=\{\(\) => setCameraPan\(false\)\}/);
 });
 
-test('initiative tracker remains a clock action shared by the portrait header and landscape controls', () => {
+test('initiative tracker remains a clock action in stacked mobile and wide headers', () => {
   const start = visualizer.lastIndexOf('<TacticalHeaderIconButton', visualizer.indexOf('testID="combat-initiative-tracker-open"'));
   const end = visualizer.indexOf('/>', start);
   assert.ok(start >= 0 && end > start);
   const button = visualizer.slice(start, end);
-  const headerStart = visualizer.indexOf('<TacticalHeaderContainer compact={mobileLandscape} testID="combat-visualizer-header">');
+  const headerStart = visualizer.indexOf('<TacticalHeaderContainer stacked testID="combat-visualizer-header">');
   const headerEnd = visualizer.indexOf('</TacticalHeaderContainer>', headerStart);
   const headerTitle = visualizer.indexOf("tr('COMBAT VISUALIZER')", headerStart);
   const returnButton = visualizer.indexOf('testID="combat-visualizer-return-to-calculator"');
@@ -328,12 +328,37 @@ test('initiative tracker remains a clock action shared by the portrait header an
   assert.ok(headerStart >= 0 && headerTitle > headerStart && headerEnd > headerTitle);
   assert.ok(start < returnButton && returnButton < headerStart);
   assert.ok(headerEnd < initiativeStrip);
-  assert.match(visualizer.slice(headerStart, headerEnd), /\{headerButtons\}/);
-  assert.match(visualizer, /testID="combat-visualizer-landscape-header-controls"/);
+  const mobileHeader = visualizer.slice(headerStart, headerEnd);
+  assert.match(mobileHeader, /multiplayerCtx\?\.available[\s\S]*?multiplayerStatusButton/);
+  assert.match(mobileHeader, /headerActionButtons/);
+  assert.match(visualizer, /const mobileHeaderLayout = winW < 900 \|\| winH > winW/);
   assert.match(button, /TacticalHeaderIconButton/);
   assert.match(button, /icon="clock"/);
-  assert.match(button, /compact=\{mobileLandscape\}/);
+  assert.match(button, /compact=\{headerIconCompact\}/);
+  assert.match(visualizer, /const headerIconCompact = !mobileHeaderLayout && mobileLandscape/);
   assert.match(button, /active=\{initiativePopupOpen\}/);
+});
+
+test('mobile combat headers reserve space below the phone status bar and Dynamic Island', () => {
+  assert.match(visualizer, /Math\.max\(insets\.top \+ 16, 82\)/);
+  assert.match(mainScreen, /Math\.max\(insets\.top \+ 16, 82\)/);
+  assert.match(visualizer, /Math\.max\(insets\.top \+ 14, 56\)/);
+  assert.match(mainScreen, /mobileHeaderLayout \? insets\.top \+ 8 : 0/);
+});
+
+test('initiative strip supports horizontal touch and mouse drag without selecting a combatant', () => {
+  const scrollStart = visualizer.indexOf('ref={initiativeScrollRef}');
+  const scrollEnd = visualizer.indexOf('</ScrollView>', scrollStart);
+  const initiativeScroll = visualizer.slice(scrollStart, scrollEnd);
+  assert.ok(scrollStart >= 0 && scrollEnd > scrollStart);
+  assert.match(initiativeScroll, /horizontal\s+nestedScrollEnabled\s+directionalLockEnabled/);
+  assert.match(initiativeScroll, /onPointerDown=\{beginInitiativeMouseDrag\}/);
+  assert.match(initiativeScroll, /onTouchStart=\{event => event\.stopPropagation\(\)\}/);
+  assert.match(initiativeScroll, /touchAction: 'pan-x'/);
+  assert.match(initiativeScroll, /overscrollBehaviorX: 'contain'/);
+  assert.match(initiativeScroll, /Date\.now\(\) < initiativeSuppressClickUntilRef\.current/);
+  assert.match(visualizer, /initiativeMouseDragRef\.current = drag/);
+  assert.match(visualizer, /initiativeScrollRef\.current\?\.scrollTo\(\{ x: nextOffset, animated: false \}\)/);
 });
 
 test('combatant placement controls use the player-facing character label', () => {
@@ -390,21 +415,16 @@ test('encounter settings keeps its header pinned and resizes by touch or pointer
   assert.match(visualizer, /style=\{\{ flex: 1, minHeight: 0 \}\}/);
 });
 
-test('landscape visualizer stacks header actions above right-side tools when the tracker is closed', () => {
-  const landscapeControls = visualizer.indexOf('testID="combat-visualizer-landscape-header-controls"');
-  const headerStart = visualizer.indexOf('<TacticalHeaderContainer compact={mobileLandscape} testID="combat-visualizer-header">');
+test('mobile landscape visualizer stacks its header and preserves compact board tools', () => {
+  const headerStart = visualizer.indexOf('<TacticalHeaderContainer stacked testID="combat-visualizer-header">');
   const initiativeStart = visualizer.indexOf('testID="combat-visualizer-initiative-strip"');
-  assert.ok(landscapeControls >= 0 && headerStart > landscapeControls);
+  assert.ok(headerStart >= 0);
   assert.ok(initiativeStart > headerStart);
   const strip = visualizer.slice(initiativeStart, visualizer.indexOf('<ScrollView', initiativeStart));
-  assert.match(strip, /position: 'absolute'/);
-  assert.match(strip, /top: topPad/);
-  assert.match(strip, /left: 0/);
-  assert.match(strip, /width: landscapeInitiativeWidth/);
-  assert.match(strip, /height: 40/);
+  assert.match(strip, /mobileLandscape && !mobileHeaderLayout/);
+  assert.match(strip, /minHeight: 40/);
   assert.match(visualizer, /landscapeInitiativeWidth = Math\.round\([\s\S]*? \* 0\.5\)/);
-  assert.match(visualizer, /landscapeHeaderControlsAtRight = mobileLandscape && !initiativePopupOpen/);
-  assert.match(visualizer, /right: landscapeHeaderControlsAtRight \? 8 : undefined/);
+  assert.match(visualizer, /landscapeHeaderControlsAtRight = mobileLandscape && !mobileHeaderLayout && !initiativePopupOpen/);
   assert.match(visualizer, /landscapeRightToolbarTop = landscapeHeaderControlsAtRight \? topPad \+ 38 : 8/);
   assert.match(visualizer, /top: landscapeRightToolbarTop/);
   assert.match(visualizer, /Math\.max\(mapViewportTop \+ 16 \+ rightToolbarHeight, landscapeRightToolbarTop \+ rightToolbarHeight \+ 16\)/);
@@ -466,7 +486,7 @@ test('turn camera focus smoothly pans in 2D and 3D without the cinematic-camera 
 
 test('targeting and range prompts float above the lower combat controls', () => {
   assert.doesNotMatch(visualizer, /Pick an attacker and a target/);
-  const headerStart = visualizer.indexOf('<TacticalHeaderContainer compact={mobileLandscape} testID="combat-visualizer-header">');
+  const headerStart = visualizer.indexOf('<TacticalHeaderContainer stacked testID="combat-visualizer-header">');
   const headerEnd = visualizer.indexOf('</TacticalHeaderContainer>', headerStart);
   const header = visualizer.slice(headerStart, headerEnd);
   assert.doesNotMatch(header, /Tap a token|Edge to edge/);
@@ -506,8 +526,8 @@ test('mobile web combat log and character controls float independently without a
   assert.match(dock, /export function CombatHudLogButton/);
   assert.match(dock, /iconOnly\?: boolean/);
   assert.match(dock, /showLogButton = true/);
-  assert.match(visualizer, /const topPad = mobileLandscape[\s\S]*?Platform\.OS === 'web'[\s\S]*?insets\.top/);
-  assert.match(mainScreen, /paddingTop: Platform\.OS === 'web' && !showBoard \? insets\.top : 0/);
+  assert.match(visualizer, /const topPad = mobileHeaderLayout[\s\S]*?Platform\.OS === 'web'[\s\S]*?insets\.top/);
+  assert.match(mainScreen, /paddingTop: !showBoard && !aimPopup[\s\S]*?mobileHeaderLayout[\s\S]*?insets\.top/);
   assert.doesNotMatch(mainScreen, /mobileWebLandscape \? 0 : 67/);
 });
 
@@ -526,10 +546,12 @@ test('calculator has a fixed header with controls aligned to the visualizer head
   assert.ok(headerStart >= 0 && headerComponentStart >= 0 && scrollStart > headerStart, 'calculator header should sit outside the scrolling content');
   const header = mainScreen.slice(headerComponentStart, scrollStart);
   assert.match(header, /TacticalHeaderContainer/);
-  assert.match(header, /compact=\{mobileWebLandscape\}/);
-  assert.match(header, /COMBAT CALCULATOR/);
+  assert.match(header, /compact=\{!mobileHeaderLayout && mobileWebLandscape\}/);
+  assert.match(header, /stacked=\{mobileHeaderLayout\}/);
+  assert.match(header, /mobileHeaderLayout \? 'COMBAT' : 'COMBAT CALCULATOR'/);
   assert.match(header, /letterSpacing: 1\.4/);
-  assert.match(visualizer, /TacticalHeaderContainer compact=\{mobileLandscape\} testID="combat-visualizer-header"/);
+  assert.match(visualizer, /TacticalHeaderContainer stacked testID="combat-visualizer-header"/);
+  assert.match(visualizer, /<TacticalHeaderContainer testID="combat-visualizer-header">/);
   const trackerTestId = mainScreen.indexOf('testID="initiative-round-tracker-toggle"');
   const trackerStart = mainScreen.lastIndexOf('<TacticalHeaderIconButton', trackerTestId);
   const trackerEnd = mainScreen.indexOf('/>', trackerStart);
@@ -542,13 +564,13 @@ test('calculator has a fixed header with controls aligned to the visualizer head
   assert.ok(trackerStart < visualizerButtonStart, 'round tracker should appear before the visualizer button');
   assert.match(trackerButton, /TacticalHeaderIconButton/);
   assert.match(trackerButton, /icon="clock"/);
-  assert.match(trackerButton, /compact=\{mobileWebLandscape\}/);
+  assert.match(trackerButton, /compact=\{!mobileHeaderLayout && mobileWebLandscape\}/);
   assert.match(visualizerButton, /TacticalHeaderIconButton/);
   assert.match(visualizerButton, /icon="image"/);
-  assert.match(visualizerButton, /compact=\{mobileWebLandscape\}/);
-  assert.match(tacticalUI, /height: compact \? 35 : 43/);
+  assert.match(visualizerButton, /compact=\{!mobileHeaderLayout && mobileWebLandscape\}/);
+  assert.match(tacticalUI, /height: stacked \? undefined : compact \? 35 : 43/);
   assert.match(tacticalUI, /paddingHorizontal: compact \? 7 : 10/);
-  assert.match(tacticalUI, /paddingBottom: compact \? 4 : 6/);
+  assert.match(tacticalUI, /paddingBottom: stacked \? 9 : compact \? 4 : 6/);
   assert.match(tacticalUI, /borderBottomColor: c\.border/);
   assert.match(tacticalUI, /const size = compact \? 30 : 36/);
   assert.match(tacticalUI, /<Feather name=\{icon\} size=\{20\} color=\{tint\}/);
@@ -695,7 +717,7 @@ test('initiative tracker popup starts directly below the tracker bar', () => {
   const end = visualizer.indexOf('</View>', start);
   assert.ok(start >= 0 && end > start);
   const popup = visualizer.slice(start, end);
-  assert.match(popup, /top: mobileLandscape \? topPad \+ 44 : topPad \+ 135/);
+  assert.match(popup, /top: mobileHeaderLayout \? topPad \+ 116 : mobileLandscape \? topPad \+ 44 : topPad \+ 135/);
   assert.match(popup, /justifyContent: 'flex-start'/);
   assert.match(popup, /paddingTop: 0/);
 });

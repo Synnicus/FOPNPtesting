@@ -1,7 +1,7 @@
 import React, { useMemo, useState } from 'react';
 import { Feather } from '@expo/vector-icons';
 import { router } from 'expo-router';
-import { Text as NativeText, View } from 'react-native';
+import { Platform, Text as NativeText, View } from 'react-native';
 import type { TextProps } from 'react-native';
 import { LocalizedText as Text, LocalizedTextInput as TextInput, LocalizedTouchableOpacity as TouchableOpacity } from '@/components/LocalizedText';
 import { useLocalization } from '@/context/LocalizationContext';
@@ -9,6 +9,8 @@ import { translateText } from '@/data/localization';
 import { useColors } from '@/hooks/useColors';
 import { getManualCatalogDestinations, type ManualCatalogDestination } from '@/data/manualCatalogNavigation';
 import type { QuickRule, QuickRuleTable } from '@/data/quickRules';
+import { manualPdfUrl } from '@/data/manualPdf';
+import { AppTourTarget } from '@/components/AppTourTarget';
 import {
   countQuickRuleResults,
   highlightManualSearchText,
@@ -152,6 +154,71 @@ function openCatalog(destination: ManualCatalogDestination) {
   });
 }
 
+function openManualPage(printedPage: number): boolean {
+  if (Platform.OS !== 'web' || typeof window === 'undefined') {
+    return false;
+  }
+
+  const url = manualPdfUrl(printedPage, window.location.origin);
+  const viewer = window.open(url, '_blank');
+  if (viewer) viewer.opener = null;
+  else window.location.assign(url);
+  return true;
+}
+
+function ManualPageButton({
+  printedPage,
+  testID,
+}: {
+  printedPage: number;
+  testID: string;
+}) {
+  const colors = useColors();
+  const [webOnlyNote, setWebOnlyNote] = useState(false);
+  return (
+    <View style={{ alignSelf: 'flex-start', gap: 4 }}>
+      <TouchableOpacity
+        accessibilityRole="button"
+        accessibilityLabel={`Open manual to printed page ${printedPage}`}
+        testID={testID}
+        onPress={() => setWebOnlyNote(!openManualPage(printedPage))}
+        style={{
+          minHeight: 40,
+          flexDirection: 'row',
+          alignItems: 'center',
+          justifyContent: 'center',
+          gap: 7,
+          paddingHorizontal: 11,
+          paddingVertical: 8,
+          borderRadius: colors.radius,
+          borderWidth: 1,
+          borderColor: colors.primary + '66',
+          backgroundColor: colors.background,
+        }}
+      >
+        <Feather name="book-open" size={13} color={colors.primary} />
+        <Text style={{
+          fontSize: 10,
+          fontFamily: 'Inter_700Bold',
+          color: colors.primary,
+        }}>
+          OPEN MANUAL (P. {printedPage})
+        </Text>
+      </TouchableOpacity>
+      {webOnlyNote ? (
+        <Text style={{
+          maxWidth: 230,
+          fontSize: 9,
+          fontFamily: 'Inter_400Regular',
+          color: colors.mutedForeground,
+        }}>
+          The bundled PDF page viewer is available in the web app.
+        </Text>
+      ) : null}
+    </View>
+  );
+}
+
 function RuleEntry({ rule, query }: { rule: QuickRule; query: string }) {
   const colors = useColors();
   const catalogDestinations = getManualCatalogDestinations(rule.id);
@@ -239,6 +306,10 @@ function RuleEntry({ rule, query }: { rule: QuickRule; query: string }) {
           color: colors.primary,
         }}
       />
+      <ManualPageButton
+        printedPage={rule.manualPageNumber}
+        testID={`quick-rule-open-manual-${rule.id}`}
+      />
     </View>
   );
 }
@@ -269,15 +340,19 @@ export default function ManualQuickRulesReference() {
         gap: 12,
       }}
     >
-      <View style={{ gap: 4 }}>
-        <Text accessibilityRole="header" style={{
-          fontSize: 11,
-          fontFamily: 'Inter_700Bold',
-          color: colors.mutedForeground,
-          letterSpacing: 2,
-        }}>
-          QUICK RULES REFERENCE
-        </Text>
+      <AppTourTarget id="campaign.quickRules">
+        <View style={{ gap: 8 }}>
+        <View style={{ flexDirection: 'row', flexWrap: 'wrap', alignItems: 'center', justifyContent: 'space-between', gap: 8 }}>
+          <Text accessibilityRole="header" style={{
+            fontSize: 11,
+            fontFamily: 'Inter_700Bold',
+            color: colors.mutedForeground,
+            letterSpacing: 2,
+          }}>
+            QUICK RULES REFERENCE
+          </Text>
+          <ManualPageButton printedPage={1} testID="quick-rules-open-manual" />
+        </View>
         <Text style={{
           fontSize: 11,
           fontFamily: 'Inter_400Regular',
@@ -285,7 +360,8 @@ export default function ManualQuickRulesReference() {
         }}>
           Browse the manual by part and chapter, or search for a rule, term, or table value.
         </Text>
-      </View>
+        </View>
+      </AppTourTarget>
 
       <View style={{
         flexDirection: 'row',

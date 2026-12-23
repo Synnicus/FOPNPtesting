@@ -50,6 +50,7 @@ interface CombatHudDockProps {
   compact: boolean;
   landscape: boolean;
   desktop?: boolean;
+  portraitCompact?: boolean;
   horizontalLayout: boolean;
   horizontalLayoutWidth: number;
   bottomInset: number;
@@ -230,6 +231,7 @@ export function CombatHudLogButton({
 export default function CombatHudDock({
   attacker, hasSelectedCharacter, calculatorAttackerId, active, currentAP, maxAP, weaponSlots, selectedWeaponId,
   selectedFireMode, logEntries, onOpenCombatLog, showLogButton = true, compact, landscape, desktop = false,
+  portraitCompact = false,
   horizontalLayout, horizontalLayoutWidth, bottomInset, onSelectWeapon, onToggleWeapon,
   onReloadSelectedWeapon, onSelectFireMode, onOpenTargetedAttack, onCloseTargetedAttack,
   targeting, canAttack, onTarget, movementMode, canMove, movementPreviewAP, movementPreviewInvalid,
@@ -261,13 +263,15 @@ export default function CombatHudDock({
     ? desktop ? 108 : Math.min(88, Math.max(64, Math.round(horizontalLayoutWidth * 0.1)))
     : Math.min(72, Math.max(58, Math.round(viewportWidth * 0.18)));
   const portraitWidth = horizontalLayout
-    ? Math.min(124, Math.max(62, Math.round(horizontalLayoutWidth * 0.16)))
+    ? portraitCompact
+      ? Math.min(58, Math.max(42, Math.round(horizontalLayoutWidth * 0.13)))
+      : Math.min(124, Math.max(62, Math.round(horizontalLayoutWidth * 0.16)))
     : landscape
       ? Math.min(76, Math.max(58, Math.round(viewportWidth * 0.08)))
       : compact
         ? Math.min(76, Math.max(62, Math.round(viewportWidth * 0.16)))
         : Math.min(96, Math.max(72, Math.round(viewportWidth * 0.12)));
-  const portraitHeight = desktop ? 62 : landscape ? 46 : compact ? 50 : 64;
+  const portraitHeight = portraitCompact ? 42 : desktop ? 62 : landscape ? 46 : compact ? 50 : 64;
   const [portraitSlotHeight, setPortraitSlotHeight] = React.useState(portraitHeight);
   const [measuredCenterControlsWidth, setMeasuredCenterControlsWidth] = React.useState(0);
   const portraitDisplayHeight = Math.max(
@@ -275,21 +279,29 @@ export default function CombatHudDock({
     Math.min(portraitSlotHeight, Math.round(portraitWidth * 1.25)),
   );
   const portraitFrameWidth = Math.min(portraitWidth - 6, Math.round(portraitDisplayHeight * 0.86));
-  const actionWidth = desktop
+  const actionWidth = portraitCompact
+    ? Math.min(112, Math.max(92, Math.round(viewportWidth * 0.27)))
+    : desktop
     ? Math.min(168, Math.max(144, Math.round(Math.min(viewportWidth, horizontalLayout ? horizontalLayoutWidth : viewportWidth) * 0.24)))
     : landscape
     ? Math.min(136, Math.max(72, Math.round(Math.min(viewportWidth, horizontalLayout ? horizontalLayoutWidth : viewportWidth) * 0.21)))
     : Math.min(166, Math.max(128, Math.round(viewportWidth * 0.32)));
-  const horizontalCharacterPanelWidth = horizontalLayout
+  const horizontalCharacterPanelWidth = portraitCompact
+    ? hasSelectedCharacter
+      ? Math.min(118, Math.max(92, Math.round(horizontalLayoutWidth * 0.29)))
+      : 80
+    : horizontalLayout
     ? desktop
       ? Math.min(360, Math.max(192, Math.round(horizontalLayoutWidth * 0.34)))
       : Math.min(320, Math.max(144, Math.round(horizontalLayoutWidth * 0.34)))
     : portraitWidth;
   const horizontalLogSize = horizontalLayout
-    ? Math.max(80, horizontalCharacterPanelWidth - portraitWidth - 6)
+    ? portraitCompact
+      ? Math.max(36, horizontalCharacterPanelWidth - portraitWidth - 4)
+      : Math.max(80, horizontalCharacterPanelWidth - portraitWidth - 6)
     : undefined;
-  const horizontalDockGap = desktop ? 10 : landscape ? 6 : compact ? 7 : 10;
-  const horizontalDockPadding = desktop ? 12 : landscape ? 6 : compact ? 7 : 12;
+  const horizontalDockGap = portraitCompact ? 4 : desktop ? 10 : landscape ? 6 : compact ? 7 : 10;
+  const horizontalDockPadding = portraitCompact ? 5 : desktop ? 12 : landscape ? 6 : compact ? 7 : 12;
   const horizontalCenterWidth = horizontalLayout
     ? Math.max(0, horizontalLayoutWidth - horizontalCharacterPanelWidth - actionWidth - horizontalDockGap * 2 - horizontalDockPadding * 2)
     : Math.max(0, viewportWidth - horizontalCharacterPanelWidth - actionWidth - horizontalDockGap * 2 - horizontalDockPadding * 2);
@@ -321,6 +333,78 @@ export default function CombatHudDock({
     : weaponSlots;
   const canSwitchHeldWeapon = hasSelectedCharacter && !attacker?.vehicle && !isWreckageEscaping
     && weaponSlots.some(slot => slot.id !== selectedWeaponId && !slot.isMounted);
+  const movementStyleControl = (
+    <View
+      testID="combat-hud-movement-style"
+      accessibilityLabel={tr('Movement mode')}
+      style={{ flexDirection: 'row', gap: portraitCompact ? 3 : 4, alignSelf: portraitCompact ? 'stretch' : undefined }}
+    >
+      {([
+        { value: 'grid-snap' as const, label: 'GRID SNAP', compactLabel: 'GRID' },
+        { value: 'free' as const, label: 'FREE MOVEMENT', compactLabel: 'FREE' },
+      ]).map(option => {
+        const selected = movementStyle === option.value;
+        return (
+          <TouchableOpacity
+            key={option.value}
+            testID={`combat-hud-movement-style-${option.value}`}
+            accessibilityRole="button"
+            accessibilityLabel={tr(option.label)}
+            accessibilityState={{ selected, disabled: !canChangeMovementStyle }}
+            disabled={!canChangeMovementStyle}
+            onPress={() => onMovementStyleChange(option.value)}
+            style={{
+              flex: 1,
+              minWidth: 0,
+              minHeight: portraitCompact ? 22 : desktop ? 30 : 25,
+              alignItems: 'center',
+              justifyContent: 'center',
+              borderWidth: 1,
+              borderColor: selected ? colors.primary : colors.border,
+              borderRadius: portraitCompact ? 11 : 4,
+              backgroundColor: selected ? colors.primary : colors.background,
+              opacity: canChangeMovementStyle ? 1 : 0.72,
+            }}
+          >
+            <Text numberOfLines={1} style={{
+              color: selected ? colors.primaryForeground : colors.mutedForeground,
+              fontSize: portraitCompact ? 7 : desktop ? 9 : compact ? 6 : 7,
+              fontWeight: '900',
+              letterSpacing: 0.35,
+            }}>{tr(portraitCompact ? option.compactLabel : option.label)}</Text>
+          </TouchableOpacity>
+        );
+      })}
+    </View>
+  );
+  const swimmingStatus = attacker?.isSwimming ? (
+    <View testID="combat-hud-swimming-status" style={{ gap: 3 }}>
+      <Text style={{ color: colors.primary, fontSize: desktop ? 10 : 8, fontWeight: '900' }}>{tr('SWIMMING · MOVEMENT COST ×3 AP')}</Text>
+      <Text style={{ color: colors.mutedForeground, fontSize: desktop ? 9 : 8 }}>{tr('Keep one hand free; apply the Swimming flotation limit.')}</Text>
+      {canEndSwimming ? (
+        <TouchableOpacity
+          testID="combat-hud-end-swimming"
+          accessibilityRole="button"
+          onPress={onEndSwimming}
+          style={{ minHeight: desktop ? 34 : 25, alignItems: 'center', justifyContent: 'center', borderWidth: 1, borderColor: colors.border, borderRadius: 5, backgroundColor: colors.background }}
+        >
+          <Text style={{ color: colors.primary, fontSize: desktop ? 10 : 8, fontWeight: '900' }}>{tr('GM: MARK SAFE ASHORE')}</Text>
+        </TouchableOpacity>
+      ) : null}
+    </View>
+  ) : null;
+  const helpCrewButton = showHelpCrew ? (
+    <TouchableOpacity
+      testID="combat-hud-help-crew"
+      accessibilityRole="button"
+      accessibilityLabel={tr('Help a trapped ally; spend this turn')}
+      onPress={onHelpCrew}
+      style={{ minHeight: desktop ? 38 : 28, flexDirection: 'row', alignItems: 'center', justifyContent: 'center', gap: 5, borderWidth: 1, borderColor: colors.primary, borderRadius: 5, backgroundColor: colors.background }}
+    >
+      <Feather name="user-plus" size={desktop ? 15 : 12} color={colors.primary} />
+      <Text style={{ color: colors.primary, fontSize: desktop ? 10 : 8, fontWeight: '900' }}>{tr('HELP CREW · SPEND TURN')}</Text>
+    </TouchableOpacity>
+  ) : null;
 
   return (
     <View
@@ -330,9 +414,9 @@ export default function CombatHudDock({
         alignItems: 'stretch',
         width: hasSelectedCharacter ? '100%' : undefined,
         gap: horizontalDockGap,
-        paddingHorizontal: desktop ? 12 : landscape ? 6 : compact ? 7 : 12,
-        paddingTop: desktop ? 9 : landscape ? 5 : 7,
-        paddingBottom: desktop ? Math.max(bottomInset, 8) : landscape ? Math.max(bottomInset, 4) : Math.max(bottomInset, Platform.OS === 'web' ? 12 : 7),
+        paddingHorizontal: portraitCompact ? 5 : desktop ? 12 : landscape ? 6 : compact ? 7 : 12,
+        paddingTop: portraitCompact ? 4 : desktop ? 9 : landscape ? 5 : 7,
+        paddingBottom: portraitCompact ? Math.max(bottomInset, 5) : desktop ? Math.max(bottomInset, 8) : landscape ? Math.max(bottomInset, 4) : Math.max(bottomInset, Platform.OS === 'web' ? 12 : 7),
         borderWidth: landscape || desktop ? 1 : 0,
         borderColor: landscape || desktop ? colors.border : undefined,
         borderRadius: landscape || desktop ? 8 : 0,
@@ -718,7 +802,7 @@ export default function CombatHudDock({
           overflow: horizontalLayout ? 'hidden' : undefined,
           justifyContent: horizontalLayout ? 'flex-start' : 'center',
           alignItems: 'stretch',
-          gap: 6,
+          gap: portraitCompact ? 4 : 6,
         }}
       >
         <View
@@ -1083,78 +1167,21 @@ export default function CombatHudDock({
               </View>
           ) : null;
         })()}
+        {portraitCompact ? (
+          <View style={{ gap: 4 }}>
+            {swimmingStatus}
+            {helpCrewButton}
+            {movementStyleControl}
+          </View>
+        ) : null}
       </View>
       ) : null}
 
       {!isVehicle && !isCombatDevice ? (
       <>
-      {attacker?.isSwimming ? (
-        <View testID="combat-hud-swimming-status" style={{ gap: 3 }}>
-          <Text style={{ color: colors.primary, fontSize: desktop ? 10 : 8, fontWeight: '900' }}>{tr('SWIMMING · MOVEMENT COST ×3 AP')}</Text>
-          <Text style={{ color: colors.mutedForeground, fontSize: desktop ? 9 : 8 }}>{tr('Keep one hand free; apply the Swimming flotation limit.')}</Text>
-          {canEndSwimming ? (
-            <TouchableOpacity
-              testID="combat-hud-end-swimming"
-              accessibilityRole="button"
-              onPress={onEndSwimming}
-              style={{ minHeight: desktop ? 34 : 25, alignItems: 'center', justifyContent: 'center', borderWidth: 1, borderColor: colors.border, borderRadius: 5, backgroundColor: colors.background }}
-            >
-              <Text style={{ color: colors.primary, fontSize: desktop ? 10 : 8, fontWeight: '900' }}>{tr('GM: MARK SAFE ASHORE')}</Text>
-            </TouchableOpacity>
-          ) : null}
-        </View>
-      ) : null}
-      {showHelpCrew ? (
-        <TouchableOpacity
-          testID="combat-hud-help-crew"
-          accessibilityRole="button"
-          accessibilityLabel={tr('Help a trapped ally; spend this turn')}
-          onPress={onHelpCrew}
-          style={{ minHeight: desktop ? 38 : 28, flexDirection: 'row', alignItems: 'center', justifyContent: 'center', gap: 5, borderWidth: 1, borderColor: colors.primary, borderRadius: 5, backgroundColor: colors.background }}
-        >
-          <Feather name="user-plus" size={desktop ? 15 : 12} color={colors.primary} />
-          <Text style={{ color: colors.primary, fontSize: desktop ? 10 : 8, fontWeight: '900' }}>{tr('HELP CREW · SPEND TURN')}</Text>
-        </TouchableOpacity>
-      ) : null}
-      <View testID="combat-hud-movement-style" accessibilityLabel={tr('Movement mode')}
-        style={{ flexDirection: 'row', gap: 4 }}>
-        {([
-          { value: 'grid-snap' as const, label: 'GRID SNAP' },
-          { value: 'free' as const, label: 'FREE MOVEMENT' },
-        ]).map(option => {
-          const selected = movementStyle === option.value;
-          return (
-            <TouchableOpacity
-              key={option.value}
-              testID={`combat-hud-movement-style-${option.value}`}
-              accessibilityRole="button"
-              accessibilityLabel={tr(option.label)}
-              accessibilityState={{ selected, disabled: !canChangeMovementStyle }}
-              disabled={!canChangeMovementStyle}
-              onPress={() => onMovementStyleChange(option.value)}
-              style={{
-                flex: 1,
-                minWidth: 0,
-                minHeight: desktop ? 30 : 25,
-                alignItems: 'center',
-                justifyContent: 'center',
-                borderWidth: 1,
-                borderColor: selected ? colors.primary : colors.border,
-                borderRadius: 4,
-                backgroundColor: selected ? colors.primary : colors.background,
-                opacity: canChangeMovementStyle ? 1 : 0.72,
-              }}
-            >
-              <Text numberOfLines={1} style={{
-                color: selected ? colors.primaryForeground : colors.mutedForeground,
-                fontSize: desktop ? 9 : compact ? 6 : 7,
-                fontWeight: '900',
-                letterSpacing: 0.35,
-              }}>{tr(option.label)}</Text>
-            </TouchableOpacity>
-          );
-        })}
-      </View>
+      {!portraitCompact ? swimmingStatus : null}
+      {!portraitCompact ? helpCrewButton : null}
+      {!portraitCompact ? movementStyleControl : null}
       <View testID="combat-hud-action-controls" style={{ width: actionWidth, gap: 5 }}>
         <View style={{ flexDirection: 'row', gap: 5 }}>
           <TouchableOpacity

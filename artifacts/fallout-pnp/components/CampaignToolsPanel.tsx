@@ -1127,7 +1127,11 @@ export default function CampaignToolsPanel({
           ) : renderMapsWorkspace()}
         </ScrollView>
       </View>
-      <AppTourGuideLayer layer="campaign-tool-chest-modal" />
+      <AppTourGuideLayer
+        layer="campaign-tool-chest-modal"
+        visible={visible}
+        onTourDismiss={onClose}
+      />
     </Modal>
     <ObstacleLibraryManager
       visible={visible && propsLibraryOpen}

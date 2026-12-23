@@ -290,12 +290,17 @@ export function defaultRaceStandeeScaleMultiplier(
   race: RaceType | undefined,
   raceTagIds: readonly string[] = [],
   hasCustomArtwork = false,
+  bestiaryTemplateId?: string,
 ): number {
   if (hasCustomArtwork) return 1;
+  if (bestiaryTemplateId === 'greater_radscorpion'
+    || bestiaryTemplateId === 'greater_molerat'
+    || bestiaryTemplateId === 'greater_pigrat') return 2;
   const standee = defaultRaceStandee(race, raceTagIds);
   if (standee === DEFAULT_RACE_STANDEES.superMutant) return 1.3;
   if (standee === DEFAULT_RACE_STANDEES.brahmin) return 2;
-  if (standee === DEFAULT_RACE_STANDEES_BY_TAG['race-sentry-bot']) return 1.3;
+  if (standee === DEFAULT_RACE_STANDEES_BY_TAG['race-mr-handy']) return 1.25;
+  if (standee === DEFAULT_RACE_STANDEES_BY_TAG['race-sentry-bot']) return 1.75;
   if (standee === RAIDER_WARLORD_STANDEE || standee === BROTHERHOOD_PALADIN_STANDEE || standee === ENCLAVE_SOLDIER_STANDEE) return 1.2;
   return standee === DEFAULT_RACE_STANDEES.deathclaw || standee === DEFAULT_RACE_STANDEES.centaur ? 2 : 1;
 }
@@ -307,7 +312,9 @@ export function defaultRaceStandeeOffsetY(
   hasCustomArtwork = false,
 ): number {
   if (hasCustomArtwork) return 0;
-  return defaultRaceStandee(race, raceTagIds) === DEFAULT_RACE_STANDEES_BY_TAG['race-eyebot'] ? 0.35 : 0;
+  const standee = defaultRaceStandee(race, raceTagIds);
+  if (standee === DEFAULT_RACE_STANDEES_BY_TAG['race-mr-handy']) return 0.1;
+  return standee === DEFAULT_RACE_STANDEES_BY_TAG['race-eyebot'] ? 0.35 : 0;
 }
 
 /** Resolve the square crop for circular tokens, compact portraits, and crew badges. */

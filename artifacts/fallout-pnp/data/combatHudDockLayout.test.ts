@@ -104,12 +104,15 @@ test('selected mobile HUD splits the compact combat-log readout from the portrai
   assert.match(dock, /\{tr\('LOG'\)\}/);
   assert.match(dock, /Feather name="book-open" size=\{desktop \? 14 : compact \? 10 : 12\}/);
   assert.match(dock, /testID="combat-hud-character-utility-buttons"[\s\S]*?justifyContent: 'flex-end'/);
-  assert.match(dock, /horizontalCharacterPanelWidth = horizontalLayout[\s\S]*?horizontalLogSize = horizontalLayout/);
+  assert.match(dock, /horizontalCharacterPanelWidth = portraitCompact[\s\S]*?horizontalLogSize = horizontalLayout/);
   assert.match(dock, /size=\{portraitDisplayHeight\}/);
   assert.match(dock, /portraitSlotHeight,[\s\S]*?portraitWidth \* 1\.25/);
   assert.match(dock, /testID="combat-hud-selected-character-name"[\s\S]*?testID="combat-hud-token-settings"/);
-  assert.match(dock, /horizontalLayout\s*\?\s*Math\.min\(124, Math\.max\(62, Math\.round\(horizontalLayoutWidth \* 0\.16\)\)\)/);
-  assert.match(modal, /const horizontalHudLayout = horizontalLayout \|\| \(floatingHud && !!selectedId\)/);
+  assert.match(dock, /horizontalLayout\s*\?\s*portraitCompact[\s\S]*?Math\.min\(124, Math\.max\(62, Math\.round\(horizontalLayoutWidth \* 0\.16\)\)\)/);
+  assert.match(modal, /const portraitCompactHud = mobileHeaderLayout && !mobileLandscape[\s\S]*?const horizontalHudLayout = horizontalLayout \|\| \(floatingHud && !!selectedId\) \|\| portraitCompactHud/);
+  assert.match(modal, /portraitCompact=\{portraitCompactHud\}/);
+  assert.match(dock, /testID="combat-hud-movement-style"[\s\S]*?portraitCompact \? option\.compactLabel : option\.label/);
+  assert.match(dock, /portraitCompact \? movementStyleControl : null/);
   assert.match(modal, /compact=\{narrow\}/);
   assert.match(modal, /desktop=\{desktopHud\}/);
   assert.match(modal, /landscape=\{floatingHud \|\| desktopHud\}/);

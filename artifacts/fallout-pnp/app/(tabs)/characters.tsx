@@ -3622,7 +3622,7 @@ function CharacterFormModal({ character, onSave, onClose, visible, playerEditMod
           </View>
         )}
       </View>
-      <AppTourGuideLayer layer="character-editor-modal" />
+      <AppTourGuideLayer layer="character-editor-modal" visible={visible} onTourDismiss={onClose} />
     </Modal>
     <CustomRulesPanel
       section="perks"

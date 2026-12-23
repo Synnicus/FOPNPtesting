@@ -1,5 +1,9 @@
 import { QUICK_RULES, type QuickRule, type QuickRuleTable } from './quickRules.ts';
 import { PILOT_TERRAINS } from './vehicles.ts';
+import {
+  manualPdfPageFromPrintedPage,
+  resolveManualPrintedPage,
+} from './manualPdf.ts';
 
 export interface QuickRuleSubsection {
   id: string;
@@ -31,8 +35,20 @@ function rule(
   details: string[],
   keywords: string[] = [],
   tables?: QuickRuleTable[],
+  manualPageNumber?: number,
 ): QuickRule {
-  return { id, title, preview, manualPages, details, keywords, tables };
+  const printedPage = resolveManualPrintedPage(manualPages, manualPageNumber);
+  return {
+    id,
+    title,
+    preview,
+    manualPages,
+    manualPageNumber: printedPage,
+    manualPdfPageNumber: manualPdfPageFromPrintedPage(printedPage),
+    details,
+    keywords,
+    tables,
+  };
 }
 
 function subsection(
@@ -126,13 +142,13 @@ const lightingTable = table('To-hit light modifiers', ['Penalty'], [
   { label: 'Full / crescent / new moon (additional)', values: ['−10% / −20% / −40%'] },
 ]);
 
-const radiationTable = table('Radiation poisoning thresholds', ['Effects begin 24 hours after reaching this level'], [
-  { label: '50 rads', values: ['Abnormal tiredness'] },
-  { label: '100 rads', values: ['Weakness, aches, itching, rash'] },
-  { label: '400 rads', values: ['Severe weakness and pain, sores, hair loss; fertility effects for humans'] },
-  { label: '600 rads', values: ['Vomiting, diarrhea, widespread sores, major hair loss, visible glow'] },
-  { label: '800 rads', values: ['Bloody vomiting/diarrhea; death within 72 hours without treatment'] },
-  { label: '1000 rads', values: ['Unconsciousness within minutes, followed by organ shutdown'] },
+const radiationTable = table('Radiation poisoning thresholds', ['Timing and effects'], [
+  { label: '50 rads', values: ['After 24 hours: abnormal tiredness'] },
+  { label: '100 rads', values: ['After 24 hours: weakness, aches, itching, and rash'] },
+  { label: '400 rads', values: ['After 24 hours: severe weakness and pain, sores, hair loss; fertility effects for humans'] },
+  { label: '600 rads', values: ['After 24 hours: vomiting, diarrhea, widespread sores, major hair loss, visible glow'] },
+  { label: '800 rads', values: ['After 24 hours: bloody vomiting/diarrhea; death after 72 hours without treatment'] },
+  { label: '1000 rads', values: ['After 5 minutes: unconsciousness; organ shutdown follows'] },
 ]);
 
 const xpTable = table('XP required by level', ['Total XP'], [
@@ -160,10 +176,10 @@ export const QUICK_RULE_SECTIONS: QuickRuleSection[] = [
     description: 'Purpose, materials, and terminology used by the manual.',
     subsections: [
       subsection('intro-play', 'Playing the game and glossary', 'pp. 4–5', ['equipment required', 'dice', 'glossary', 'round', 'player', 'pc', 'npc', 'critter', 'gm', 'experience', 'level', 'rank'], [
-        rule('intro-glossary', 'Core terms and materials', 'A tabletop roleplaying game guided by a GM and resolved with percentile skill checks and polyhedral dice.', 'pp. 4–5', [
-          'The manual describes the GM as storyteller and rules judge; the GM makes most NPC rolls and adjudicates situations not covered by a specific rule.',
-          'A round is a unit of game time; combat rounds represent 10 seconds. A PC is a player character, an NPC is a non-player character, and “critter” refers to creatures and characters used as opponents.',
-          'The manual recommends a normal set of polyhedral dice (d4, d6, d8, d10, d12, d20), character sheets, and hex sheets for combat.',
+        rule('intro-glossary', 'Core terms and materials', 'Resolve skill checks with percentile dice; combat rounds last 10 seconds.', 'pp. 4–5', [
+          'For a skill check, roll percentile dice; success is a result at or below the final skill chance after applicable modifiers.',
+          'A combat round represents 10 seconds. A turn is one combatant taking actions within that round; the GM resolves NPC actions and adjudicates situations without a specific rule.',
+          'Use the character sheet to track current statistics and the hex map to resolve combat movement and range.',
         ], ['rules from Fallout games', 'Fallout setting', 'experience points', 'XP', 'karma definition', 'skill check']),
       ]),
     ],
@@ -267,15 +283,13 @@ export const QUICK_RULE_SECTIONS: QuickRuleSection[] = [
           'The character or critter that starts combat gets the opportunity to spend all AP before Sequence is rolled. Then determine turn order from highest Sequence downward.',
           'Resolve each combatant’s turn in order. Tied Sequence scores are broken with opposed d10 rolls at the start of combat; that order remains for the combat.',
         ], ['combat procedure', 'determine sequence', 'combat round']),
-        rule('combat-movement-actions', 'Movement and common combat actions', 'Movement usually costs 1 AP per hex; terrain and position can increase the cost.', 'pp. 25–27', [
-          'A hex is one meter. The GM can use terrain multipliers for movement. Using a held item costs 3 AP; equipping an item costs 4 AP per item; taking a ground/container item costs 4 AP per item.',
+        rule('combat-movement-actions', 'Movement and common combat actions', 'Grid movement costs 1 AP per hex; Free Movement charges each completed meter of the path.', 'pp. 25–27', [
+          'A hex is one meter. In Free Movement, the app accumulates fractional path distance and deducts AP when each full 1-meter/1-hex threshold is crossed. Terrain and stance movement costs still apply.',
+          'Using a held item costs 3 AP; equipping an item costs 4 AP per item; taking a ground/container item costs 4 AP per item.',
           'Reloading usually costs 2 AP. Mortars, artillery, and most vehicle weapons require a full turn. AP and JHP ammunition cannot share a clip.',
           'A GM sets combat-skill action costs. A character using a skill does not gain AC bonuses from Agility or unused AP. Healing an unconscious ally takes 10 AP and a successful First Aid or Doctor roll; it restores 1 HP and consumes a daily use.',
           'Getting up from the ground costs 4 AP. Laying a mine costs 6 AP and a successful Traps roll. Setting up a tripod or artillery piece uses all AP for the turn and requires a Big Guns roll.',
         ], ['taking items in combat', 'items in combat', 'reloading weapons', 'skills in combat', 'healing in combat', 'getting up in combat', 'mines in combat', 'tripod setup'], [terrainTable]),
-        rule('combat-defending', 'Defending', 'When a character ends the turn to defend, remaining AP increase AC.', 'p. 27', [
-          'A character may stop acting and defend. Add the unused AP to Armor Class for defense. The character gives up the rest of the turn’s actions.',
-        ], ['defending in combat', 'unused action points']),
         ...existing('action-points', 'positions'),
       ]),
       subsection('combat-attacking', 'Combat — Attacking and To-Hit', 'pp. 27–31', ['attacking', 'to-hit', 'chance to hit', 'base chance', 'range modifiers', 'light modifiers', 'cover modifiers', 'burst mode', 'rate of fire', 'streamlined burst', 'double shot', 'critical failure', 'critical hits', 'knockdowns'], [
@@ -290,9 +304,6 @@ export const QUICK_RULE_SECTIONS: QuickRuleSection[] = [
           'A burst is automatic fire; its minimum is three shots and its maximum is set by the weapon. In the streamlined method, round chance to hit to the nearest 10 and roll one d10 per bullet. For bursts of five or fewer, round up; for larger bursts, round down, except miniguns and Bozars round up.',
           'Bullets that miss the first target may hit the next target in the cone of fire. A burst can only be aimed at the nearest target in its cone. A double-shot weapon makes one to-hit roll but rolls damage twice, and a double shotgun shot reduces effective weapon range by 3 hexes.',
         ], ['burst mode', 'streamlined burst mode', 'rate of fire', 'double-shot weapons', 'cone of fire']),
-        rule('critical-failure-rule', 'Critical failures and weapon wear', 'A failed attack roll of 97–100 triggers the critical-failure table; a missed attack also wears the weapon.', 'pp. 23, 31', [
-          'When an attack fails on 97–100, roll on the Critical Failure table. Each missed attack fills one weapon condition box; at 8 or more filled boxes the weapon takes −10% to hit, and at 10 it is jammed or broken.',
-        ], ['critical failure', 'weapon wear from misses']),
         rule('knockdowns', 'Knockdowns', 'Heavy melee hits and bursts can knock a target down; Endurance may prevent the fall.', 'p. 31', [
           'The manual gives melee knockdown thresholds based on weapon weight and describes an Endurance check when more than half the burst’s bullets hit. Check the weapon or creature entry and apply the manual’s threshold for the specific attack.',
         ], ['knockdown', 'knocked down', 'burst knockdown', 'weapon weight']),
@@ -301,12 +312,8 @@ export const QUICK_RULE_SECTIONS: QuickRuleSection[] = [
         ...existing('damage', 'criticals', 'critical-failure'),
         rule('nonconventional-damage', 'Non-conventional weapon damage', 'Explosive, flame, gas, and other unusual attacks can have special damage or area rules.', 'pp. 31–33', [
           'Use each weapon’s description for damage type, blast or gas area, direct damage, and special effects. Apply the matching DT/DR and any stated exceptions; do not assume every attack uses ordinary bullet damage.',
-          'Damage is reduced by the relevant DT first, then by DR. The manual’s calculation is (initial damage − DT) − ((initial damage − DT) × DR), rounding down.',
+          'Apply the matching DT first, then DR: max(0, round((damage − DT) × (100 − DR) ÷ 100)). The manual describes rounding down; the app’s automated protection calculation rounds to the nearest whole HP.',
         ], ['explosions', 'firearms', 'energy weapons', 'gas weapons', 'damage formula']),
-        rule('critical-shot-rules', 'Critical hit resolution', 'A successful attack can be critical when its roll is within the attacker’s Critical Chance.', 'pp. 33–34', [
-          'Use Luck as the base Critical Chance, then apply applicable weapon, perk, or targeted-shot bonuses. A targeted critical uses the selected body area’s effect; an untargeted critical uses the Critical Hits table.',
-          'The existing critical-result tables are reproduced in the Criticals topic above, with manual page citations.',
-        ], ['critical hits', 'critical chance', 'targeted critical', 'critical effects']),
       ]),
       subsection('combat-ending', 'Combat — Continuing and Ending Combat', 'p. 34', ['ending combat', 'combat resolution', 'experience after combat'], [
         rule('combat-end', 'Ending combat', 'Combat continues until the opposing sides are incapacitated, dead, or have fled.', 'p. 34', [
@@ -336,22 +343,20 @@ export const QUICK_RULE_SECTIONS: QuickRuleSection[] = [
           'Each poison type has its own duration and effect. Some cause hourly or per-round HP loss, some temporarily reduce stats, and severe types cause coma or death. Successful natural recovery without antidote or a doctor adds +2% Poison Resistance.',
           'When poison reduces stats, racial minimums do not protect the character from the reduction. Use the type-specific description and apply its Endurance checks and duration.',
         ], ['poison damage and effects', 'poison types', 'antidote']),
-        rule('radiation-rules', 'Radiation', 'Radiation Resistance reduces the rads entering the body; poisoning effects occur at thresholds after 24 hours.', 'pp. 40–41', [
-          'About 10 rads leave the body in 24 hours. Radiation effects are cumulative and are treated at qualified medical institutions or with appropriate drugs. A Geiger counter can reveal exposure; otherwise the GM tracks it.',
-          'Use the threshold table for the manual’s symptoms and consequences. Around 1,000 rads is lethal; the 1,000-rad threshold causes rapid unconsciousness and bodily shutdown.',
-        ], ['radiation damage', 'rads', 'radiation poisoning', 'Geiger counter'], [radiationTable]),
+        rule('radiation-rules', 'Radiation', 'Track cumulative RAD; the campaign clock resolves threshold and acute-radiation timers.', 'pp. 40–41', [
+          'Apply Radiation Resistance before adding exposure. The campaign clock logs the 50–800 RAD symptom thresholds after 24 hours; 800 RAD also starts a 72-hour fatal window.',
+          'At 1,000 RAD, the app automatically causes unconsciousness after five minutes. The manual estimates about 10 RAD leave the body per day, but the app keeps the RAD total persistent until treatment; RadAway removes 25 RAD after 24 hours and another 25 after 48 hours.',
+          'Use the table for manual symptoms. The app tracks timed events, but the GM still adjudicates symptom effects that are not represented as automatic character-stat changes.',
+        ], ['radiation damage', 'rads', 'radiation poisoning', 'Geiger counter'], [radiationTable], 41),
         rule('gas-electricity', 'Gas and electrical damage', 'Gas may be inhaled or contact-based; equipment resistance determines protection.', 'p. 41', [
           'Gas effects depend on the gas and weapon description. Leaving the cloud promptly limits continuing exposure; the gas can continue affecting a character who remains in it after the cloud disperses.',
           'Armor and gas masks may protect against inhaled gas, contact gas, or both. The two values in gas resistance are inhaled/contact. Electrical damage is reduced by the character’s applicable electrical resistance.',
         ], ['gas damage', 'electrical damage', 'inhaled gas', 'contact gas']),
-        rule('injury-rules', 'Crippled limbs and blindness', 'Crippled limbs restrict movement and weapon use; blindness imposes darkness penalties and PER 1.', 'pp. 41–42', [
-          'One crippled leg halves movement and effective Agility; two reduce movement to one hex per round and effective Agility to 1. Each crippled arm reduces Agility by 1; one prevents two-handed weapon use, and two prevent weapon use.',
-          'A blind character suffers total-darkness penalties and has Perception 1. Doctor treats living characters; Repair treats robots. Treated living limbs or eyes take 48 hours with rest to return near normal; repaired robots regain function immediately.',
-        ], ['blindness', 'crippled limbs', 'broken limb', 'healing injuries']),
         ...existing('injuries'),
-        rule('chem-withdrawal', 'Chems, addiction, and withdrawal', 'When a chem is taken, roll its addiction rate; withdrawal worsens over three days without supply.', 'p. 42', [
-          'If the addiction roll succeeds, the character becomes dependent on that chem. After 24 hours without it, lose 1 PER and 1 AG and the ability to heal; after another 24 hours, lose 2 more PER and AG and 1 STR and EN.',
-          'After a third day, the character becomes unconscious and checks Endurance hourly. Five consecutive successes end the addiction but permanently reduce EN by 1; five consecutive failures cause death.',
+        rule('chem-withdrawal', 'Chems, addiction, and withdrawal', 'Track dependence per chem; start its withdrawal clock when the character runs out.', 'p. 42', [
+          'The app resolves addiction chance when a chem is used, including applicable resistance effects. An existing dependence on that same chem is tracked separately rather than rerolled.',
+          'When supply ends, start withdrawal for that chem in the character status controls. The campaign clock advances its stages; recovery begins after three stage intervals, then hourly Endurance checks apply. Five consecutive successes end withdrawal with permanent −1 EN; five consecutive failures are fatal.',
+          'Flower Child halves withdrawal-stage intervals to 12 hours for chems other than alcohol. Each chem keeps its own stage and timer.',
         ], ['chems addiction withdrawal', 'drug withdrawal']),
         rule('healing-rules', 'Healing living characters', 'Natural healing depends on rest; First Aid and Doctor can restore more HP with limited daily uses.', 'pp. 42–43', [
           'Natural healing restores Healing Rate HP per 24 hours of activity, or that amount every six hours of rest. First Aid heals 1d10 HP on a successful check, takes 1d10 minutes, and can be attempted three times per 24 hours.',
@@ -360,10 +365,17 @@ export const QUICK_RULE_SECTIONS: QuickRuleSection[] = [
         rule('robot-healing-rules', 'Robot healing and maintenance', 'Robots do not heal naturally or benefit from healing chems; use Science and Repair.', 'pp. 10, 43', [
           'A successful Science check restores 1d10 HP in 1d10 minutes, up to three times per 24 hours. Repair can restore 2d10 HP or repair a broken limb/sensor array in one hour, up to twice per 24 hours.',
           'Robots need a successful Repair and Science maintenance examination lasting 12 hours at least once a month. Each 24 hours beyond the deadline causes 1d10 damage.',
-        ], ['robot healing', 'robot maintenance', 'science repair']),
+        ], ['robot healing', 'robot maintenance', 'science repair'], undefined, 43),
         rule('death-rules', 'Death', 'Death is normally permanent; any exception is a GM decision.', 'p. 43', [
           'The manual treats death as a one-way outcome for ordinary play, while leaving unusual story exceptions to the GM. Prepare replacement characters if the campaign needs them.',
         ], ['death definition', 'dead character']),
+      ]),
+      subsection('campaign-time', 'Campaign Clock and Timed Effects', 'pp. 39–43', ['campaign clock', 'campaign time', 'advance time', 'time advancement', 'timed effects', 'recovery timer', 'poison timer'], [
+        rule('campaign-time-automation', 'Advancing campaign time', 'Use the Campaign tab’s +1, +6, +12, or +24 hour controls to resolve due timers.', 'pp. 39–43', [
+          'The campaign clock advances only when the GM uses one of the Campaign tab time controls; combat turns do not advance it automatically. Connected players receive the host’s campaign time.',
+          'Each advance resolves due chem effects, poison, RadAway doses, radiation events, started addiction-withdrawal clocks, natural healing, and treated-injury recovery.',
+          'Withdrawal does not start automatically when a character stops taking a chem: start the clock for that chem in character status. Treated injuries require 48 hours of actual rest before the app clears them.',
+        ], ['campaign clock', 'campaign time', 'advance time', 'time advancement', 'timed effects', 'recovery timer', 'poison timer'], undefined, 41),
       ]),
       subsection('life-wastes', 'Life in the Wastes', 'pp. 43–47', ['barter', 'bartering', 'karma', 'karmic perks', 'reading books', 'doors', 'traps', 'explosives', 'mines', 'energy', 'power', 'random encounters', 'detecting sneaks', 'swimming', 'wading'], [
         rule('barter-rules', 'Trading and Barter', 'Compare Barter skills; the higher skill adds the difference as a percentage to that trader’s goods.', 'p. 43', [
@@ -373,7 +385,7 @@ export const QUICK_RULE_SECTIONS: QuickRuleSection[] = [
         rule('karma-rules', 'Karma', 'The GM awards or subtracts Karma for meaningful actions; it should not force players into a moral path.', 'pp. 6, 43–44', [
           'The manual’s example changes are: help someone +10; attack an innocent person −10; kill an innocent person −30; steal from an honest merchant −10; steal from a crooked merchant +5; run over someone’s dog −5; kill a notorious bandit +50; join one −40; disable a ticking nuclear bomb +100; detonate one −500.',
           'Karma records good or evil actions; the GM should use it descriptively rather than as a tool to compel player choices. The app’s character Karma tracker is separate and records the player’s campaign changes.',
-        ], ['karma in game', 'karma examples', 'karma definition']),
+        ], ['karma in game', 'karma examples', 'karma definition'], undefined, 43),
         rule('karmic-perks', 'Karmic Perks', 'Some notable actions or reputations grant special benefits or social consequences.', 'p. 44', [
           'The manual describes Berserker, Childkiller, Prizefighter, and Slaver as reputation-based karmic perks. Prizefighter grants +20% Unarmed and normal DR; the others primarily affect how people and communities react.',
           'These are distinct from the level-based Perks list in Advancement.',
@@ -430,27 +442,15 @@ export const QUICK_RULE_SECTIONS: QuickRuleSection[] = [
     ],
   },
   {
-    id: 'universe-guide',
-    title: 'Part IV — The Fallout Universe: A Rough Guide',
-    manualPages: 'pp. 58–64',
-    description: 'Setting information and locations; primarily campaign lore rather than mechanical rules.',
-    subsections: [
-      subsection('universe-setting', 'Common Things and Places to Visit', 'pp. 58–64', ['fallout universe', 'common things', 'places to visit', 'lore', 'setting'], [
-        rule('universe-lore', 'Setting guide', 'This part provides background on factions, locations, and the post-war world rather than character or combat mechanics.', 'pp. 58–64', [
-          'Use this material as setting inspiration. Campaigns can use a different continuity or interpretation; the GM decides what is true in their wasteland.',
-        ], ['brotherhood of steel', 'new california republic', 'places']),
-      ]),
-    ],
-  },
-  {
     id: 'bestiary',
     title: 'Part V — A Fallout Bestiary',
     manualPages: 'pp. 65–73',
     description: 'Creature and NPC stat blocks are in the app’s Bestiary tab.',
     subsections: [
       subsection('bestiary-reference', 'Creature entries and combat stats', 'pp. 65–73', ['bestiary', 'creature', 'critter', 'npc', 'hit points', 'natural attack'], [
-        rule('bestiary-catalog-link', 'Using the Bestiary', 'The manual’s creature catalog is kept in the app’s Bestiary tab rather than duplicated here.', 'pp. 65–73', [
-          'Use the Bestiary tab for creature statistics and combat entries. Apply the general combat, damage, injury, and resistance rules from Part III to those entries.',
+        rule('bestiary-catalog-link', 'Using the Bestiary', 'Choose a creature in Bestiary and use its printed combat statistics and attacks.', 'pp. 65–73', [
+          'Use each creature’s listed HP, AC, AP, sequence, resistances, and attacks rather than deriving its combat values from human SPECIAL formulas.',
+          'Add the creature from the Bestiary tab, then resolve its attacks, damage, and injuries with the general rules in Part III.',
         ], ['bestiary stats', 'creature catalog']),
       ]),
     ],
@@ -483,20 +483,6 @@ export const QUICK_RULE_SECTIONS: QuickRuleSection[] = [
         rule('equipment-vehicles-rules', 'Vehicle entries', 'The Equipment tab contains vehicle speeds, system HP, protection, capacity, weapons, and enhancements.', 'pp. 112–118', [
           'Use each vehicle’s entry with the vehicle combat and Pilot-roll procedures in Part III. Enhancements modify the listed vehicle or its operating rules as stated in their entries.',
         ], ['car catalog', 'truck catalog', 'motorcycle', 'boat', 'aircraft', 'tank']),
-      ]),
-    ],
-  },
-  {
-    id: 'appendices',
-    title: 'Appendices',
-    manualPages: 'pp. 119–153',
-    description: 'Maps, GM guidance, adventure material, examples, and references.',
-    subsections: [
-      subsection('appendix-resources', 'Appendices A–G', 'pp. 119–153', ['map', 'gm advice', 'writing adventures', 'sample characters', 'sample adventure', 'bibliography', 'recommended books', 'movies'], [
-        rule('appendix-overview', 'Reference and adventure appendices', 'The appendices provide a map, GM advice, adventure-writing guidance, sample characters, an adventure, and further reading.', 'pp. 119–153', [
-          'Appendix A is a map; B and C offer GM and adventure-writing guidance; D provides sample characters; E is a sample adventure; F–G list bibliography and recommended books and films.',
-          'These appendices are not additional character or combat rule tables. The index on pp. 154–156 is included as searchable aliases throughout this reference.',
-        ], ['appendix a', 'appendix b', 'appendix c', 'appendix d', 'appendix e', 'appendix f', 'appendix g']),
       ]),
     ],
   },

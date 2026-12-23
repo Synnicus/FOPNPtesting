@@ -27,6 +27,7 @@ import { AppTourTarget } from '@/components/AppTourTarget';
 import { useAppTour } from '@/context/AppTourContext';
 import type { CombatHudWeaponSlot } from '@/components/tactical/CombatHudDock';
 import { TacticalHeaderContainer, TacticalHeaderIconButton } from '@/components/tactical/ui';
+import { MultiplayerStatusPill } from '@/components/MultiplayerLobby';
 import { getVisualizerAPResetCharacterIds } from '@/data/combatApReset';
 import { boardSightline, boardTokenFor, tokenDistance, burstConeContainsCell, burstCorridor, footprint, makeBoardToken, type BoardCell } from '@/data/tacticalBoard';
 import VehicleCrashResolutionModal from '@/components/tactical/VehicleCrashResolutionModal';
@@ -1126,8 +1127,9 @@ function CriticalFailureOverlay({ onConfirmResults, rolledEntry, appliedNotes, o
 export default function CombatScreen() {
   const colors = useColors();
   const insets = useSafeAreaInsets();
-  const { width: windowWidth, fontScale } = useWindowDimensions();
+  const { width: windowWidth, height: windowHeight, fontScale } = useWindowDimensions();
   const mobileWebLandscape = useMobileWebLandscape();
+  const mobileHeaderLayout = windowWidth < 900 || windowHeight > windowWidth;
   const stackCombatantCards = windowWidth < 420 || fontScale > 1.2;
   const app = useApp();
   const multiplayer = useOptionalMultiplayer();
@@ -5535,15 +5537,29 @@ export default function CombatScreen() {
   };
   let initiativeTrackerContent: React.ReactNode = null;
   const renderCombatPanel = (aimPopup = false) => (
-    <View testID="landscape-screen-combat-calculator" style={{ flex: 1, backgroundColor: colors.background, paddingTop: Platform.OS === 'web' && !showBoard ? insets.top : 0 }}>
+    <View testID="landscape-screen-combat-calculator" style={{
+      flex: 1,
+      backgroundColor: colors.background,
+      paddingTop: !showBoard && !aimPopup
+        ? Platform.OS === 'web'
+          ? mobileHeaderLayout ? mobileWebLandscape ? 8 : Math.max(insets.top + 16, 82) : insets.top
+          : mobileHeaderLayout ? insets.top + 8 : 0
+        : 0,
+    }}>
       {!aimPopup && (
         <TacticalHeaderContainer
-          compact={mobileWebLandscape}
+          compact={!mobileHeaderLayout && mobileWebLandscape}
+          stacked={mobileHeaderLayout}
           testID="combat-calculator-header"
         >
+          {mobileHeaderLayout && !showBoard && multiplayer?.available ? (
+            <View style={{ minHeight: 34, flexDirection: 'row', alignItems: 'center', justifyContent: 'flex-end' }}>
+              <MultiplayerStatusPill compact />
+            </View>
+          ) : null}
           <View style={{ flexDirection: 'row', alignItems: 'center', gap: 8 }}>
-            <Text numberOfLines={1} style={{ flex: 1, minWidth: 0, fontSize: mobileWebLandscape ? 10 : 11, fontWeight: '900', color: colors.primary, letterSpacing: 1.4 }}>
-              COMBAT CALCULATOR
+            <Text numberOfLines={1} style={{ flex: 1, minWidth: 0, fontSize: mobileHeaderLayout ? 11 : mobileWebLandscape ? 10 : 11, fontWeight: '900', color: colors.primary, letterSpacing: 1.4 }}>
+              {mobileHeaderLayout ? 'COMBAT' : 'COMBAT CALCULATOR'}
             </Text>
             <TacticalHeaderIconButton
               icon="clock"
@@ -5551,7 +5567,7 @@ export default function CombatScreen() {
               testID="initiative-round-tracker-toggle"
               active={showRoundTracker}
               expanded={showRoundTracker}
-              compact={mobileWebLandscape}
+              compact={!mobileHeaderLayout && mobileWebLandscape}
               onPress={() => {
                 if (showRoundTracker) closeInitiativeTracker();
                 else openInitiativeTracker();
@@ -5565,7 +5581,7 @@ export default function CombatScreen() {
                   icon="image"
                   a11y="Open combat visualizer"
                   testID="open-combat-visualizer"
-                  compact={mobileWebLandscape}
+                  compact={!mobileHeaderLayout && mobileWebLandscape}
                   onPress={() => {
                     setUseBoardRange(true);
                     setShowBoard(true);

@@ -5,8 +5,9 @@ import {
 } from './vehicles.ts';
 import {
   DEFAULT_TACTICAL_LIGHTING_CONDITION, DEFAULT_TACTICAL_MOON_PHASE,
-  isTacticalLightingCondition, isTacticalMoonPhase,
-  type TacticalLightingCondition, type TacticalMoonPhase,
+  DEFAULT_TACTICAL_NORTH_DIRECTION, DEFAULT_TACTICAL_TIME_OF_DAY,
+  isTacticalLightingCondition, isTacticalMoonPhase, isTacticalNorthDirection, isTacticalTimeOfDay,
+  type TacticalLightingCondition, type TacticalMoonPhase, type TacticalTimeOfDay,
 } from './combatLighting.ts';
 import { computeInjuryEffects } from './injuries.ts';
 import {
@@ -443,6 +444,12 @@ export interface TacticalBoard {
   pilotTerrainId?: PilotTerrainId;
   lightingCondition?: TacticalLightingCondition;
   moonPhase?: TacticalMoonPhase;
+  /** Local 3D environment toggles; false avoids sky/horizon or weather/solar costs. */
+  skyboxEnabled?: boolean;
+  weatherLightingEnabled?: boolean;
+  timeOfDay?: TacticalTimeOfDay;
+  /** Clockwise compass bearing of map north, in degrees. */
+  northDirection?: number;
   /** Hides character miniature bases in the 3D renderer while retaining facing arrows. */
   removeBases?: boolean;
   /** Plays animated GIFs used by 3D character standees; false preserves first-frame rendering. */
@@ -570,6 +577,10 @@ export const createTacticalBoard = (): TacticalBoard => ({
   pilotTerrainId: DEFAULT_PILOT_TERRAIN_ID,
   lightingCondition: DEFAULT_TACTICAL_LIGHTING_CONDITION,
   moonPhase: DEFAULT_TACTICAL_MOON_PHASE,
+  skyboxEnabled: true,
+  weatherLightingEnabled: true,
+  timeOfDay: DEFAULT_TACTICAL_TIME_OF_DAY,
+  northDirection: DEFAULT_TACTICAL_NORTH_DIRECTION,
   removeBases: false,
   animateStandeeGifs: false,
   cinematicCameraEnabled: false,
@@ -669,6 +680,10 @@ export function isTacticalBoard(value: unknown): value is TacticalBoard {
     || (b.roofsHidden !== undefined && typeof b.roofsHidden !== 'boolean')
     || (b.lightingCondition !== undefined && !isTacticalLightingCondition(b.lightingCondition))
     || (b.moonPhase !== undefined && !isTacticalMoonPhase(b.moonPhase))
+    || (b.skyboxEnabled !== undefined && typeof b.skyboxEnabled !== 'boolean')
+    || (b.weatherLightingEnabled !== undefined && typeof b.weatherLightingEnabled !== 'boolean')
+    || (b.timeOfDay !== undefined && !isTacticalTimeOfDay(b.timeOfDay))
+    || (b.northDirection !== undefined && !isTacticalNorthDirection(b.northDirection))
     || (b.pilotTerrainId !== undefined && !PILOT_TERRAINS.some(terrain => terrain.id === b.pilotTerrainId))
     || (b.gridLineWidth !== undefined && !finite(b.gridLineWidth, MIN_TACTICAL_GRID_LINE_WIDTH, MAX_TACTICAL_GRID_LINE_WIDTH))
     || (b.gridLineColor !== undefined && (typeof b.gridLineColor !== 'string' || !/^#[0-9a-f]{6}$/i.test(b.gridLineColor)))

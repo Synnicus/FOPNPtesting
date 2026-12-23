@@ -208,14 +208,17 @@ const RESTORED_BESTIARY_ENTRIES: BestiaryTemplate[] = [
   },
 ];
 
-/** Legacy humans, ghouls, and super mutants calculate AC from visible sources.
- * Robots retain their historical printed AC as a chassis/creature statistic. */
+/** Humans, super mutants, and Reaver Ghoul derive AC; other legacy NPCs retain printed AC. */
 const FERAL_GHOUL_TEMPLATE_IDS = new Set(['feral_ghoul', 'ghoul_roamer', 'glowing_one']);
 
 export const RESTORED_BESTIARY: BestiaryTemplate[] = RESTORED_BESTIARY_ENTRIES.map(template => {
-  const withArmorPolicy = template.category === 'robot'
-    ? template
-    : { ...template, armorClass: 0, usesDerivedArmorClass: true };
+  const derivesArmorClass = template.category === 'human'
+    || template.id === 'reaver_ghoul'
+    || template.id.startsWith('super_mutant_')
+    || template.id === 'nightkin';
+  const withArmorPolicy = derivesArmorClass
+    ? { ...template, armorClass: 0, usesDerivedArmorClass: true }
+    : { ...template, usesDerivedArmorClass: false };
 
   const extraRaceTags = [
     ...(FERAL_GHOUL_TEMPLATE_IDS.has(template.id) ? ['race-feral-ghoul'] : []),

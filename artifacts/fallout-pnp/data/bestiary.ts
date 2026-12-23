@@ -117,6 +117,7 @@ function manualTemplate(entry: ManualEntry): BestiaryTemplate {
     special: engineSpecial(entry.sequence, entry.ap),
     maxHp: entry.hp,
     armorClass: entry.ac,
+    usesDerivedArmorClass: false,
     maxAP: entry.ap,
     sequence: entry.sequence,
     xpValue: entry.xp,
@@ -451,10 +452,13 @@ export function shouldMigrateSpawnedNpcArmorClass(
   character: Pick<Character, 'type' | 'bestiaryTemplateId' | 'usesDerivedArmorClass'>,
   customTemplateIds: ReadonlySet<string>,
 ): boolean {
-  if (character.type !== 'npc' || character.usesDerivedArmorClass !== undefined) return false;
+  if (character.type !== 'npc' || !character.bestiaryTemplateId) return false;
   const templateId = character.bestiaryTemplateId;
-  if (!templateId) return false;
   const builtInTemplate = BUILT_IN_BESTIARY.find(template => template.id === templateId);
+  if (builtInTemplate?.usesDerivedArmorClass === false) {
+    return character.usesDerivedArmorClass !== false;
+  }
+  if (character.usesDerivedArmorClass !== undefined) return false;
   return customTemplateIds.has(templateId)
     || !builtInTemplate
     || builtInTemplate.usesDerivedArmorClass === true;

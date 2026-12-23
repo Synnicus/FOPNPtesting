@@ -146,9 +146,11 @@ function MenuButton({
 function LanguagePicker({
   visible,
   onClose,
+  onTourDismiss,
 }: {
   visible: boolean;
   onClose: () => void;
+  onTourDismiss: () => void;
 }) {
   const colors = useColors();
   const insets = useSafeAreaInsets();
@@ -178,9 +180,11 @@ function LanguagePicker({
             <Text accessibilityRole="header" style={{ fontSize: 14, fontFamily: 'Inter_700Bold', color: colors.primary, letterSpacing: 1, textTransform: 'uppercase' }}>
               Choose a language
             </Text>
-            <TouchableOpacity accessibilityRole="button" accessibilityLabel="Cancel" onPress={onClose} style={{ padding: 6 }}>
-              <Feather name="x" size={19} color={colors.mutedForeground} />
-            </TouchableOpacity>
+            <AppTourTarget id="main.language.close">
+              <TouchableOpacity accessibilityRole="button" accessibilityLabel="Cancel" onPress={onClose} style={{ padding: 6 }}>
+                <Feather name="x" size={19} color={colors.mutedForeground} />
+              </TouchableOpacity>
+            </AppTourTarget>
           </View>
           <ScrollView keyboardShouldPersistTaps="handled" contentContainerStyle={{ gap: 6 }}>
             {APP_LANGUAGES.map(language => {
@@ -218,6 +222,7 @@ function LanguagePicker({
             })}
           </ScrollView>
         </View>
+        <AppTourGuideLayer layer="language-picker-modal" visible={visible} onTourDismiss={onTourDismiss} />
       </View>
     </Modal>
   );
@@ -349,6 +354,10 @@ export default function MainMenuScreen() {
     setShowNewCampaign(true);
     completeAction('new-campaign-opened');
   };
+  const cancelNewCampaign = () => {
+    setShowNewCampaign(false);
+    completeAction('new-campaign-cancelled');
+  };
 
   const openCampaignLibrary = () => {
     setShowLibrary(true);
@@ -387,7 +396,10 @@ export default function MainMenuScreen() {
           accessibilityRole="button"
           accessibilityLabel="Choose a language"
           testID="menu-language-selector"
-          onPress={() => setShowLanguages(true)}
+          onPress={() => {
+            setShowLanguages(true);
+            completeAction('main-language-opened');
+          }}
           style={{
           position: 'absolute',
           zIndex: 2,
@@ -493,10 +505,16 @@ export default function MainMenuScreen() {
               <MenuButton label="Load Campaign" icon="folder" onPress={() => handleMainMenuAction(openCampaignLibrary)} disabled={!loaded || isContinuePending} testID="open-campaign-library" />
             </AppTourTarget>
             <AppTourTarget id="main.options" style={{ width: '100%' }}>
-              <MenuButton label="Options" icon="settings" onPress={() => handleMainMenuAction(() => setShowOptions(true))} disabled={!loaded || isContinuePending} testID="open-menu-options" />
+            <MenuButton label="Options" icon="settings" onPress={() => handleMainMenuAction(() => {
+              setShowOptions(true);
+              completeAction('main-options-opened');
+            })} disabled={!loaded || isContinuePending} testID="open-menu-options" />
             </AppTourTarget>
             <AppTourTarget id="main.about" style={{ width: '100%' }}>
-              <MenuButton label="About This App" icon="info" onPress={() => handleMainMenuAction(() => setShowAbout(true))} testID="open-about-this-app" />
+            <MenuButton label="About This App" icon="info" onPress={() => handleMainMenuAction(() => {
+              setShowAbout(true);
+              completeAction('main-about-opened');
+            })} testID="open-about-this-app" />
             </AppTourTarget>
           </View>
         </View>
@@ -518,7 +536,7 @@ export default function MainMenuScreen() {
               <TouchableOpacity
                 accessibilityRole="button"
                 accessibilityLabel="Cancel"
-                onPress={() => setShowNewCampaign(false)}
+                onPress={cancelNewCampaign}
                 style={{ padding: 6 }}
               >
                 <Feather name="x" size={21} color={colors.mutedForeground} />
@@ -565,7 +583,7 @@ export default function MainMenuScreen() {
             <View style={{ flexDirection: 'row', justifyContent: 'flex-end', gap: 8, marginTop: 16 }}>
               <TouchableOpacity
                 testID="new-campaign-cancel"
-                onPress={() => setShowNewCampaign(false)}
+                onPress={cancelNewCampaign}
                 style={{ paddingHorizontal: 14, paddingVertical: 11, borderRadius: colors.radius, borderWidth: 1, borderColor: colors.border }}
               >
                 <Text style={{ color: colors.foreground, fontSize: 12, fontFamily: 'Inter_700Bold' }}>Cancel</Text>
@@ -581,18 +599,27 @@ export default function MainMenuScreen() {
               </AppTourTarget>
             </View>
           </View>
-          <AppTourGuideLayer layer="main-menu-modal" />
+          <AppTourGuideLayer
+            layer="main-menu-modal"
+            visible={showNewCampaign}
+            onTourDismiss={() => setShowNewCampaign(false)}
+          />
         </View>
       </Modal>
 
       <CampaignOptionsModal
         visible={showOptions}
-        onClose={() => setShowOptions(false)}
+        onClose={() => {
+          setShowOptions(false);
+          completeAction('main-options-closed');
+        }}
+        onTourDismiss={() => setShowOptions(false)}
         hideLanguageOptions
       />
       <CampaignLibraryModal
         visible={showLibrary}
         onClose={() => setShowLibrary(false)}
+        onTourDismiss={() => setShowLibrary(false)}
         onCampaignLoaded={() => {
           setShowLibrary(false);
           router.push('/(tabs)');
@@ -601,13 +628,24 @@ export default function MainMenuScreen() {
       />
       <AboutThisAppModal
         visible={showAbout}
-        onClose={() => setShowAbout(false)}
+        onClose={() => {
+          setShowAbout(false);
+          completeAction('main-about-closed');
+        }}
+        onTourDismiss={() => setShowAbout(false)}
         onTakeTour={() => {
           setShowAbout(false);
           startTour();
         }}
       />
-      <LanguagePicker visible={showLanguages} onClose={() => setShowLanguages(false)} />
+      <LanguagePicker
+        visible={showLanguages}
+        onClose={() => {
+          setShowLanguages(false);
+          completeAction('main-language-closed');
+        }}
+        onTourDismiss={() => setShowLanguages(false)}
+      />
     </View>
   );
 }

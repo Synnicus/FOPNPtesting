@@ -5,14 +5,17 @@ import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { APP_ABOUT_COPY } from '@/data/appTour';
 import { useColors } from '@/hooks/useColors';
 import { LocalizedText as Text, LocalizedTouchableOpacity as TouchableOpacity } from '@/components/LocalizedText';
+import { AppTourTarget } from '@/components/AppTourTarget';
+import { AppTourGuideLayer } from '@/components/AppTourOverlay';
 
 interface AboutThisAppModalProps {
   visible: boolean;
   onClose: () => void;
+  onTourDismiss?: () => void;
   onTakeTour: () => void;
 }
 
-export default function AboutThisAppModal({ visible, onClose, onTakeTour }: AboutThisAppModalProps) {
+export default function AboutThisAppModal({ visible, onClose, onTourDismiss = onClose, onTakeTour }: AboutThisAppModalProps) {
   const colors = useColors();
   const insets = useSafeAreaInsets();
 
@@ -25,9 +28,11 @@ export default function AboutThisAppModal({ visible, onClose, onTakeTour }: Abou
               <Feather name="info" size={17} color={colors.primary} />
               <Text style={{ color: colors.primary, fontFamily: 'Inter_700Bold', fontSize: 15, letterSpacing: 1.2 }}>ABOUT THIS APP</Text>
             </View>
-            <TouchableOpacity accessibilityRole="button" accessibilityLabel="Close" onPress={onClose} style={{ padding: 5 }}>
-              <Feather name="x" size={21} color={colors.mutedForeground} />
-            </TouchableOpacity>
+            <AppTourTarget id="about.close">
+              <TouchableOpacity accessibilityRole="button" accessibilityLabel="Close" onPress={onClose} style={{ padding: 5 }}>
+                <Feather name="x" size={21} color={colors.mutedForeground} />
+              </TouchableOpacity>
+            </AppTourTarget>
           </View>
           <ScrollView contentContainerStyle={{ padding: 18, gap: 13 }} showsVerticalScrollIndicator>
             {APP_ABOUT_COPY.descriptions.map(description => (
@@ -54,6 +59,7 @@ export default function AboutThisAppModal({ visible, onClose, onTakeTour }: Abou
             </TouchableOpacity>
           </ScrollView>
         </View>
+        <AppTourGuideLayer layer="about-modal" visible={visible} onTourDismiss={onTourDismiss} />
       </View>
     </Modal>
   );

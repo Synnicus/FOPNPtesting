@@ -3,6 +3,11 @@ import assert from 'node:assert/strict';
 
 import { QUICK_RULES, type QuickRule } from './quickRules.ts';
 import {
+  manualPdfPageFromPrintedPage,
+  manualPdfUrl,
+  resolveManualPrintedPage,
+} from './manualPdf.ts';
+import {
   allQuickRules,
   countQuickRuleResults,
   highlightManualSearchText,
@@ -18,6 +23,8 @@ const searchFixtureRule = (id: string, title: string): QuickRule => ({
   keywords: [],
   details: [],
   manualPages: 'p. 1',
+  manualPageNumber: 1,
+  manualPdfPageNumber: 2,
 });
 
 test('manual reference follows the manual parts and major chapter hierarchy', () => {
@@ -25,10 +32,8 @@ test('manual reference follows the manual parts and major chapter hierarchy', ()
     'Part I — Introduction',
     'Part II — Character Creation',
     'Part III — The Game',
-    'Part IV — The Fallout Universe: A Rough Guide',
     'Part V — A Fallout Bestiary',
     'Part VI — Arms, Armor, Equipment, and Vehicles',
-    'Appendices',
   ]);
 
   const gameSubsections = QUICK_RULE_SECTIONS.find(section => section.id === 'the-game')?.subsections ?? [];
@@ -76,6 +81,14 @@ test('all reference topics have unique IDs, details, and printed-page citations'
       for (const item of child.rules) {
         assert.ok(item.details.length > 0, `${item.title} has explanation text`);
         assert.match(item.manualPages, /\bp{1,2}\.\s*\d+/i, `${item.title} has a printed page reference`);
+        assert.ok(Number.isInteger(item.manualPageNumber), `${item.title} has one exact printed-page anchor`);
+        assert.ok(item.manualPageNumber >= 1 && item.manualPageNumber <= 156, `${item.title} has a printed page in the PDF`);
+        assert.ok(Number.isInteger(item.manualPdfPageNumber), `${item.title} has one exact PDF-page anchor`);
+        assert.equal(
+          manualPdfPageFromPrintedPage(item.manualPageNumber),
+          item.manualPdfPageNumber,
+          `${item.title} links to the matching physical PDF page`,
+        );
       }
     }
   }
@@ -103,7 +116,7 @@ test('manual index terms for rules and tables are discoverable through search', 
     'range modifiers', 'rate of fire', 'reading books', 'repairing armor',
     'repairing weapons', 'robot healing', 'sequence', 'skill progression',
     'skill list', 'skills in combat', 'sneaking', 'stealing', 'swimming',
-    'super-mutant race', 'tag skills',
+    'super-mutant race', 'tag skills', 'campaign time advancement',
   ];
   for (const term of indexedTerms) {
     assert.ok(
@@ -227,14 +240,44 @@ test('core manual tables retain the key rows and values', () => {
   assert.equal(armorRows.at(-1)?.values[0], '60%');
 });
 
-test('major manual content outside the rules chapters stays clearly cross-referenced', () => {
+test('catalog topics remain useful app references without adding lore-only sections', () => {
   assert.ok(searchQuickRuleSections('Bestiary creature catalog').some(result =>
     result.section.id === 'bestiary',
   ));
   assert.ok(searchQuickRuleSections('equipment vehicle catalog').some(result =>
     result.section.id === 'equipment-catalog',
   ));
-  assert.ok(searchQuickRuleSections('appendix sample adventure').some(result =>
+  assert.equal(searchQuickRuleSections('common things and places to visit').some(result =>
+    result.section.id === 'universe-guide',
+  ), false);
+  assert.equal(searchQuickRuleSections('appendix sample adventure').some(result =>
     result.section.id === 'appendices',
-  ));
+  ), false);
+});
+
+test('manual links use printed page numbers but target the PDF viewer page index', () => {
+  assert.equal(resolveManualPrintedPage('pp. 18, 33–34, 54'), 18);
+  assert.equal(resolveManualPrintedPage('pp. 18, 33–34, 54', 33), 33);
+  assert.equal(manualPdfPageFromPrintedPage(1), 2);
+  assert.equal(
+    manualPdfUrl(41, 'https://example.test'),
+    'https://example.test/manual/fallout-pnp-2.0.pdf#page=42',
+  );
+  assert.throws(() => manualPdfPageFromPrintedPage(0), RangeError);
+});
+
+test('radiation and damage quick rules match campaign automation and armor resolution', () => {
+  const rules = allQuickRules();
+  const radiation = rules.find(item => item.id === 'radiation-rules');
+  const radiationThresholds = rules.flatMap(item => item.tables ?? [])
+    .find(item => item.title === 'Radiation poisoning thresholds');
+  const damage = rules.find(item => item.id === 'damage');
+  const campaignTime = rules.find(item => item.id === 'campaign-time-automation');
+
+  assert.ok(radiation?.details.some(detail => /five minutes/.test(detail)));
+  assert.ok(radiation?.details.some(detail => /persistent until treatment/.test(detail)));
+  assert.ok(radiationThresholds?.rows.find(row => row.label === '1000 rads')?.values[0].includes('5 minutes'));
+  assert.ok(damage?.details.some(detail => /round\(\(damage − DT\)/.test(detail)));
+  assert.ok(damage?.details.some(detail => /nearest whole HP/.test(detail)));
+  assert.ok(campaignTime?.details.some(detail => /do not advance it automatically/.test(detail)));
 });

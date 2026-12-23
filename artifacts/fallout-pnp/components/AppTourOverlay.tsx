@@ -239,7 +239,15 @@ export default function AppTourOverlay() {
   );
 }
 
-export function AppTourGuideLayer({ layer }: { layer: TourLayer }) {
+export function AppTourGuideLayer({
+  layer,
+  visible = true,
+  onTourDismiss,
+}: {
+  layer: TourLayer;
+  visible?: boolean;
+  onTourDismiss?: () => void;
+}) {
   const colors = useColors();
   const insets = useSafeAreaInsets();
   const { width, height } = useWindowDimensions();
@@ -253,10 +261,24 @@ export function AppTourGuideLayer({ layer }: { layer: TourLayer }) {
     topicId,
     stepIndex,
     targetRects,
+    activeLayers,
+    registerLayer,
+    previousStep,
     nextStep,
     minimizeTour,
     endTour,
   } = useAppTour();
+  const layerOwner = useRef<object>({});
+  const onTourDismissRef = useRef(onTourDismiss);
+  useEffect(() => {
+    onTourDismissRef.current = onTourDismiss;
+  }, [onTourDismiss]);
+  useEffect(() => {
+    if (layer === 'root') return;
+    const dismiss = () => onTourDismissRef.current?.();
+    registerLayer(layer, layerOwner.current, visible, onTourDismissRef.current ? dismiss : undefined);
+    return () => registerLayer(layer, layerOwner.current, false);
+  }, [layer, registerLayer, visible]);
   const topic = APP_TOUR_TOPICS.find(item => item.id === topicId);
   const step = topic?.steps[stepIndex];
   const normalizeRoute = (path: string) => path.replace(/^\/\(tabs\)/, '') || '/';
@@ -289,23 +311,35 @@ export function AppTourGuideLayer({ layer }: { layer: TourLayer }) {
   const requestedTargetIds = routeMismatch
     ? routeTarget ? [routeTarget] : step?.fallbackTarget ? [step.fallbackTarget] : []
     : step?.targets ?? (step?.target ? [step.target] : []);
-  const registeredTargetIds = requestedTargetIds.filter(id => !!targetRects[id]);
+  const modalLayers = activeLayers.filter(activeLayer => activeLayer !== 'root');
+  const activeModalLayer = modalLayers[modalLayers.length - 1];
+  const activeStepLayer = !!step?.layer && activeLayers.includes(step.layer);
+  const registeredTargetIds = requestedTargetIds.filter(id =>
+    !!targetRects[id]
+    && (routeMismatch ? !activeModalLayer : !step?.layer || activeStepLayer),
+  );
   const fallbackTargetId = !routeMismatch && registeredTargetIds.length === 0
     && step?.fallbackTarget && targetRects[step.fallbackTarget]
+    && (!step.layer || !activeStepLayer)
     ? step.fallbackTarget
     : undefined;
-  const displayedTargetIds = registeredTargetIds.length
-    ? registeredTargetIds
-    : fallbackTargetId && !step?.layer ? [fallbackTargetId] : [];
+  const displayLayer = routeMismatch
+    ? activeModalLayer ?? 'root'
+    : activeStepLayer
+      ? step?.layer ?? 'root'
+      : activeModalLayer ?? 'root';
+  const canHighlightTargets = !activeModalLayer
+    ? true
+    : !!step?.layer && displayLayer === step.layer && activeStepLayer;
+  const displayedTargetIds = canHighlightTargets
+    ? registeredTargetIds.length
+      ? registeredTargetIds
+      : fallbackTargetId ? [fallbackTargetId] : []
+    : [];
   const displayedTargets = displayedTargetIds
     .map(id => ({ id, rect: targetRects[id] }))
     .filter((target): target is { id: string; rect: NonNullable<typeof target.rect> } => !!target.rect);
   const target = displayedTargets[0]?.rect;
-  // Keep a modal step's Next button on top of its open modal even when the
-  // only fallback target belongs to the underlying screen.
-  const useRootLayer = routeMismatch
-    || (!!step?.layer && registeredTargetIds.length === 0 && !step.fallbackTarget);
-  const displayLayer = useRootLayer ? 'root' : step?.layer ?? 'root';
   const isVisibleLayer = layer === displayLayer;
   const cursor = useRef(new Animated.ValueXY({ x: -60, y: -60 })).current;
   const [dragOffset, setDragOffset] = useState({ x: 0, y: 0 });
@@ -359,7 +393,7 @@ export function AppTourGuideLayer({ layer }: { layer: TourLayer }) {
     },
   }), [bottomClearance, height, insets.top, width]);
 
-  if (!active || minimized || screen !== 'lesson' || !isVisibleLayer || !step) return null;
+  if (!visible || !active || minimized || screen !== 'lesson' || !isVisibleLayer || !step) return null;
 
   return (
     <View pointerEvents="box-none" style={{ position: 'absolute', top: 0, right: 0, bottom: 0, left: 0, zIndex: 10000, elevation: 10000 }}>
@@ -442,6 +476,16 @@ export function AppTourGuideLayer({ layer }: { layer: TourLayer }) {
           {step.body}
         </Text>
         <View style={{ flexDirection: 'row', justifyContent: 'flex-end', alignItems: 'center', gap: 8, marginTop: 11 }}>
+          <TouchableOpacity
+            accessibilityRole="button"
+            testID="app-tour-previous"
+            onPress={previousStep}
+            style={{ minHeight: 36, paddingHorizontal: 11, alignItems: 'center', justifyContent: 'center', borderWidth: 1, borderColor: colors.border, borderRadius: colors.radius }}
+          >
+            <Text style={{ color: colors.foreground, fontFamily: 'Inter_700Bold', fontSize: 9, letterSpacing: 0.5 }}>
+              {stepIndex === 0 ? 'ALL TOPICS' : 'PREVIOUS'}
+            </Text>
+          </TouchableOpacity>
           <TouchableOpacity
             accessibilityRole="button"
             testID="app-tour-next"

@@ -41,6 +41,8 @@ import {
 import type { CombatAudioSource } from '@/data/combatSoundAssets';
 import { COMBAT_WEAPON_SOUND_BASE_VOLUME } from '@/data/combatSoundProfiles';
 import { VEHICLE_COMBAT_SOUND_ASSETS } from '@/data/vehicleCombatSoundAssets';
+import { AppTourTarget } from '@/components/AppTourTarget';
+import { AppTourGuideLayer } from '@/components/AppTourOverlay';
 
 function SectionHeading({ title }: { title: string }) {
   const palette = useColors();
@@ -746,10 +748,12 @@ function HardcoreRadiationPreviewModal({
 export default function CampaignOptionsModal({
   visible,
   onClose,
+  onTourDismiss = onClose,
   hideLanguageOptions = false,
 }: {
   visible: boolean;
   onClose: () => void;
+  onTourDismiss?: () => void;
   hideLanguageOptions?: boolean;
 }) {
   const palette = useColors();
@@ -962,15 +966,17 @@ export default function CampaignOptionsModal({
                 Changes are saved automatically
               </Text>
             </View>
-            <TouchableOpacity
-              accessibilityRole="button"
-              accessibilityLabel="Close campaign options"
-              testID="campaign-options-close"
-              onPress={closeOptions}
-              style={{ padding: 6 }}
-            >
-              <Feather name="x" size={22} color={palette.mutedForeground} />
-            </TouchableOpacity>
+            <AppTourTarget id="campaign-options.close">
+              <TouchableOpacity
+                accessibilityRole="button"
+                accessibilityLabel="Close campaign options"
+                testID="campaign-options-close"
+                onPress={closeOptions}
+                style={{ padding: 6 }}
+              >
+                <Feather name="x" size={22} color={palette.mutedForeground} />
+              </TouchableOpacity>
+            </AppTourTarget>
           </View>
 
           <KeyboardAwareScrollViewCompat
@@ -1307,6 +1313,7 @@ export default function CampaignOptionsModal({
               })}
             </View>
 
+            <AppTourTarget id="campaign-options.audio" style={{ gap: 12 }}>
             <SectionHeading title="Audio Options" />
             <PreferenceSwitchRow
               label="System sounds"
@@ -1418,6 +1425,7 @@ export default function CampaignOptionsModal({
                 Unable to load this station. Check the connection and audio files.
               </Text>
             )}
+            </AppTourTarget>
 
             <Text style={{ fontSize: 11, lineHeight: 16, fontFamily: 'Inter_400Regular', color: palette.mutedForeground }}>
               Restore built-in NPCs hidden or edited in the Bestiary. Custom NPCs and catalog photos are kept.
@@ -1434,6 +1442,7 @@ export default function CampaignOptionsModal({
               </Text>
             </TouchableOpacity>
           </KeyboardAwareScrollViewCompat>
+          <AppTourGuideLayer layer="campaign-options-modal" visible={visible} onTourDismiss={onTourDismiss} />
         </View>
       </Modal>
 

@@ -326,10 +326,12 @@ function ActionButton({
 export default function CampaignLibraryModal({
   visible,
   onClose,
+  onTourDismiss = onClose,
   onCampaignLoaded,
 }: {
   visible: boolean;
   onClose: () => void;
+  onTourDismiss?: () => void;
   onCampaignLoaded: (statusMessage?: string) => void;
 }) {
   const colors = useColors();
@@ -960,7 +962,11 @@ export default function CampaignLibraryModal({
           )}
         </KeyboardAwareScrollViewCompat>
       </View>
-      <AppTourGuideLayer layer="campaign-library-modal" />
+      <AppTourGuideLayer
+        layer="campaign-library-modal"
+        visible={visible}
+        onTourDismiss={onTourDismiss}
+      />
     </Modal>
   );
 }

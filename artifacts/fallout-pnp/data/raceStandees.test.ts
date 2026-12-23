@@ -40,6 +40,7 @@ const {
   defaultRacePortraitFocusY,
   defaultRaceStandee,
   defaultRaceStandee3D,
+  defaultRaceStandeeOffsetY,
   defaultRaceStandeeScaleMultiplier,
   defaultRaceTokenPortrait,
 } = await import('./raceStandees.ts');
@@ -51,10 +52,22 @@ test('default 3D species standees use their intended size without scaling custom
   assert.equal(defaultRaceStandeeScaleMultiplier('centaur'), 2);
   assert.equal(defaultRaceStandeeScaleMultiplier('superMutant'), 1.3);
   assert.equal(defaultRaceStandeeScaleMultiplier('human'), 1);
+  for (const templateId of ['greater_radscorpion', 'greater_molerat', 'greater_pigrat']) {
+    assert.equal(defaultRaceStandeeScaleMultiplier('molerat', [], false, templateId), 2, templateId);
+    assert.equal(defaultRaceStandeeScaleMultiplier('molerat', [], true, templateId), 1, `${templateId} custom art`);
+  }
+  assert.equal(defaultRaceStandeeScaleMultiplier('robot', ['race-mr-handy']), 1.25);
+  assert.equal(defaultRaceStandeeScaleMultiplier('robot', ['race-sentry-bot']), 1.75);
   assert.equal(defaultRaceStandeeScaleMultiplier('human', ['race-deathclaw']), 2);
   assert.equal(defaultRaceStandeeScaleMultiplier('deathclaw', [], true), 1);
   assert.equal(defaultRaceStandeeScaleMultiplier('centaur', [], true), 1);
   assert.equal(defaultRaceStandeeScaleMultiplier('superMutant', [], true), 1);
+});
+
+test('Mr. Handy default standee receives its requested vertical lift only without custom artwork', () => {
+  assert.equal(defaultRaceStandeeOffsetY('robot', ['race-mr-handy']), 0.1);
+  assert.equal(defaultRaceStandeeOffsetY('robot', ['race-mr-handy'], true), 0);
+  assert.equal(defaultRaceStandeeOffsetY('robot', ['race-sentry-bot']), 0);
 });
 
 test('every built-in and custom race has a compact portrait standee asset', async () => {

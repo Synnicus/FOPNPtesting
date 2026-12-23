@@ -5,7 +5,9 @@ import { useColors } from '@/hooks/useColors';
 import { ColorControl } from './ModelColorPicker';
 import {
   DEFAULT_TACTICAL_LIGHTING_CONDITION, DEFAULT_TACTICAL_MOON_PHASE,
-  TACTICAL_LIGHTING_CONDITIONS, TACTICAL_MOON_PHASES, tacticalLightingPenalty,
+  DEFAULT_TACTICAL_NORTH_DIRECTION, DEFAULT_TACTICAL_TIME_OF_DAY,
+  TACTICAL_ATMOSPHERE_PRESETS, TACTICAL_LIGHTING_CONDITIONS, TACTICAL_MOON_PHASES,
+  TACTICAL_NORTH_DIRECTIONS, TACTICAL_TIMES_OF_DAY, tacticalLightingPenalty,
 } from '@/data/combatLighting';
 import {
   DEFAULT_TACTICAL_GRID_LINE_WIDTH, MAX_BOARD_TOTAL_ASSETS, MAX_TACTICAL_GRID_LINE_WIDTH,
@@ -44,9 +46,80 @@ export default function SettingsPanel(props: {
   };
   const lightingCondition = board.lightingCondition ?? DEFAULT_TACTICAL_LIGHTING_CONDITION;
   const moonPhase = board.moonPhase ?? DEFAULT_TACTICAL_MOON_PHASE;
+  const timeOfDay = board.timeOfDay ?? DEFAULT_TACTICAL_TIME_OF_DAY;
+  const northDirection = board.northDirection ?? DEFAULT_TACTICAL_NORTH_DIRECTION;
+  const skyboxEnabled = board.skyboxEnabled !== false;
+  const weatherLightingEnabled = board.weatherLightingEnabled !== false;
   const scenePenalty = tacticalLightingPenalty(lightingCondition, moonPhase);
   return (
     <View style={{ gap: 8 }}>
+      <Section title="3D ATMOSPHERE">
+        <View style={{ gap: 6 }}>
+          <Btn
+            icon="image"
+            label={tr('3D SKYBOX')}
+            active={skyboxEnabled}
+            testID="combat-map-skybox-toggle"
+            onPress={() => set({ skyboxEnabled: !skyboxEnabled })}
+          />
+          <Btn
+            icon="cloud"
+            label={tr('3D WEATHER & SOLAR LIGHTING')}
+            active={weatherLightingEnabled}
+            testID="combat-map-weather-solar-toggle"
+            onPress={() => set({ weatherLightingEnabled: !weatherLightingEnabled })}
+          />
+        </View>
+        <Note>{tr('These switches affect 3D visuals only. Combat lighting penalties remain unchanged.')}</Note>
+        <Label>{tr('TIME OF DAY')}</Label>
+        <Row>
+          {TACTICAL_TIMES_OF_DAY.map(option => (
+            <Btn
+              key={option.id}
+              compact
+              label={tr(option.label)}
+              active={timeOfDay === option.id}
+              testID={`combat-map-time-${option.id}`}
+              onPress={() => set({ timeOfDay: option.id })}
+            />
+          ))}
+        </Row>
+        <Label>{tr('MAP NORTH ORIENTATION')}</Label>
+        <Row>
+          {TACTICAL_NORTH_DIRECTIONS.map(direction => (
+            <Btn
+              key={direction.id}
+              compact
+              label={tr(direction.label)}
+              active={northDirection === direction.id}
+              testID={`combat-map-north-${direction.id}`}
+              onPress={() => set({ northDirection: direction.id })}
+            />
+          ))}
+        </Row>
+        <Label>{tr('ATMOSPHERE PRESETS')}</Label>
+        <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: 6 }}>
+          {TACTICAL_ATMOSPHERE_PRESETS.map(preset => {
+            const active = timeOfDay === preset.timeOfDay
+              && lightingCondition === preset.lightingCondition
+              && moonPhase === preset.moonPhase;
+            return (
+              <Btn
+                key={preset.id}
+                compact
+                label={tr(preset.label)}
+                active={active}
+                testID={`combat-map-atmosphere-${preset.id}`}
+                onPress={() => set({
+                  timeOfDay: preset.timeOfDay,
+                  lightingCondition: preset.lightingCondition,
+                  moonPhase: preset.moonPhase,
+                })}
+              />
+            );
+          })}
+        </View>
+      </Section>
       <Section title="GRID">
         <Row>
           <Btn label="HEX" active={board.grid === 'hex'} onPress={() => set({ grid: 'hex' })} />

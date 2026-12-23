@@ -250,6 +250,24 @@ try {
   await clickSelector('[data-testid="continue-campaign"]', 'Continue campaign');
   await assertTipContains('Combat is where you choose attackers');
 
+  await cdp('Emulation.setDeviceMetricsOverride', {
+    width: 390, height: 844, deviceScaleFactor: 1, mobile: true,
+  });
+  await waitFor(`(() => {
+    const panel = document.querySelector('[data-testid="app-tour-tip-panel"]');
+    const previous = document.querySelector('[data-testid="app-tour-previous"]');
+    const next = document.querySelector('[data-testid="app-tour-next"]');
+    if (!panel || !previous || !next) return false;
+    const bounds = panel.getBoundingClientRect();
+    return bounds.left >= 0 && bounds.right <= innerWidth && bounds.top >= 0
+      && bounds.bottom <= innerHeight && previous.getClientRects().length > 0
+      && next.getClientRects().length > 0;
+  })()`, 'mobile lesson controls to remain visible inside the viewport');
+  await cdp('Emulation.setDeviceMetricsOverride', {
+    width: 1280, height: 900, deviceScaleFactor: 1, mobile: false,
+  });
+  await delay(350);
+
   const tabs = [
     { label: 'Characters', body: 'The Characters tab holds player characters' },
     { label: 'Bestiary', body: 'The Bestiary is the catalog' },
@@ -298,13 +316,13 @@ try {
   await clickSelector('[data-testid="campaign-tool-chest-open"]', 'open Campaign Tool Chest');
   await waitFor(`!!document.querySelector('[data-testid="campaign-tools-panel"]')`, 'tool chest to open');
   await assertTipContains('Loot tables can roll multiple items');
-  for (let step = 0; step < 6; step++) {
+  for (let step = 0; step < 8; step++) {
     const expectedStep = 6 + step;
     let advanced = false;
     for (let attempt = 0; attempt < 3 && !advanced; attempt++) {
       await clickSelector('[data-testid="app-tour-next"]', 'skip tutorial substep with Next');
       advanced = await waitFor(
-        `document.querySelector('[data-testid="app-tour-tip-panel"]')?.innerText.includes('STEP ${expectedStep} / 12')`,
+        `document.querySelector('[data-testid="app-tour-tip-panel"]')?.innerText.includes('STEP ${expectedStep} / ')`,
         `Next to advance to Campaign tutorial step ${expectedStep}`,
         4_000,
       ).catch(() => false);
@@ -314,7 +332,10 @@ try {
   await assertTipContains('Close the tool chest to return to Campaign');
   await clickSelector('[aria-label="Close Campaign Tool Chest"]', 'close Campaign Tool Chest');
   await assertTipContains('Campaign Options contains optional gameplay');
-  await clickSelector('[data-testid="app-tour-next"]', 'finish Campaign topic');
+  await clickSelector('[data-testid="campaign-options-button"]', 'open Campaign Options');
+  await waitFor(`!!document.querySelector('[data-testid="campaign-options-modal"]')`, 'Campaign Options to open');
+  await assertTipContains('Campaign Options hold optional gameplay rules');
+  await clickSelector('[data-testid="campaign-options-close"]', 'close Campaign Options');
   await waitFor(
     `document.body.innerText.includes('This section is complete.')`,
     'Campaign topic completion screen',

@@ -15,10 +15,11 @@ type TacticalIconName = FeatherName | 'calculator' | 'car';
 type TacticalHeaderIconName = 'clock' | 'settings' | 'image' | 'calculator' | 'external-link' | 'box';
 
 export function TacticalHeaderContainer({
-  children, compact, testID,
+  children, compact, stacked, testID,
 }: {
   children: React.ReactNode;
   compact?: boolean;
+  stacked?: boolean;
   testID: string;
 }) {
   const c = useColors();
@@ -26,10 +27,11 @@ export function TacticalHeaderContainer({
     <View
       testID={testID}
       style={{
-        height: compact ? 35 : 43,
-        gap: compact ? 2 : 6,
+        height: stacked ? undefined : compact ? 35 : 43,
+        gap: stacked ? 7 : compact ? 2 : 6,
         paddingHorizontal: compact ? 7 : 10,
-        paddingBottom: compact ? 4 : 6,
+        paddingTop: stacked ? 10 : 0,
+        paddingBottom: stacked ? 9 : compact ? 4 : 6,
         borderBottomWidth: 1,
         borderBottomColor: c.border,
       }}

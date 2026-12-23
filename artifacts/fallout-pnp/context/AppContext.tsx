@@ -928,11 +928,30 @@ function normalizeArmorEffectsData(parsed: AppState): AppState {
     ) {
       normalized = { ...normalized, breakTheRulesPending: true };
     }
-    // Existing spawned bestiary saves predate the explicit derived-AC policy.
-    // Use durable template identity so edited/renamed humanoids migrate safely
-    // without changing a coincidentally similar custom NPC.
-    if (normalized.type === 'npc' && normalized.usesDerivedArmorClass === undefined) {
-      if (shouldMigrateSpawnedNpcArmorClass(normalized, customTemplateIds)) {
+    // Apply the current built-in manual AC policy to already-spawned NPCs.
+    // Explicit user-fixed AC is retained; older derived/unspecified entries
+    // receive the source template's printed AC and baseline.
+    if (normalized.type === 'npc' && shouldMigrateSpawnedNpcArmorClass(normalized, customTemplateIds)) {
+      const sourceTemplate = normalized.bestiaryTemplateId
+        ? bestiaryTemplateById.get(normalized.bestiaryTemplateId)
+        : undefined;
+      if (sourceTemplate?.usesDerivedArmorClass === false) {
+        const manualDerivedStats = normalized.manualDerivedStats
+          ? { ...normalized.manualDerivedStats, armorClass: sourceTemplate.armorClass }
+          : {
+            armorClass: sourceTemplate.armorClass,
+            maxAP: sourceTemplate.maxAP,
+            sequence: sourceTemplate.sequence,
+            criticalChance: sourceTemplate.criticalChance,
+            baseMaxHp: sourceTemplate.maxHp,
+          };
+        normalized = {
+          ...normalized,
+          armorClass: sourceTemplate.armorClass,
+          manualDerivedStats,
+          usesDerivedArmorClass: false,
+        };
+      } else {
         normalized = { ...normalized, usesDerivedArmorClass: true };
       }
     }
@@ -956,10 +975,16 @@ function normalizeArmorEffectsData(parsed: AppState): AppState {
     }
     return normalized;
   };
-  const normalizeTemplate = (template: BestiaryTemplate): BestiaryTemplate => {
+  const normalizeTemplate = (
+    template: BestiaryTemplate,
+    defaultAcPolicy?: boolean,
+  ): BestiaryTemplate => {
     const portraitSettings = normalizeCatalogPortraitSettings(template);
+    const withDefaultAcPolicy = template.usesDerivedArmorClass === undefined && defaultAcPolicy !== undefined
+      ? { ...template, usesDerivedArmorClass: defaultAcPolicy }
+      : template;
     return {
-      ...normalizeCustomTemplateArmorClass(template),
+      ...normalizeCustomTemplateArmorClass(withDefaultAcPolicy),
       // Preserve explicit fixed-AC choices; older templates still default to derived.
       portrait: isCatalogImageDataUri(template.portrait) ? template.portrait : undefined,
       portraitFit: portraitSettings?.portraitFit,
@@ -968,11 +993,14 @@ function normalizeArmorEffectsData(parsed: AppState): AppState {
       sequence: template.sequence ?? template.special.perception * 2,
     };
   };
-  const normalizedTemplates = (parsed.customBestiaryTemplates ?? []).map(normalizeTemplate);
+  const normalizedTemplates = (parsed.customBestiaryTemplates ?? []).map(template => normalizeTemplate(template));
   const builtInTemplateIds = new Set(BUILT_IN_BESTIARY.map(template => template.id));
   const normalizedBuiltInOverrides = (parsed.builtInBestiaryOverrides ?? [])
     .filter(template => isBestiaryTemplateRecord(template) && builtInTemplateIds.has(template.id))
-    .map(normalizeTemplate);
+    .map(template => normalizeTemplate(
+      template,
+      BUILT_IN_BESTIARY.find(builtIn => builtIn.id === template.id)?.usesDerivedArmorClass,
+    ));
   const removedBuiltInBestiaryTemplateIds = Array.from(new Set(
     (parsed.removedBuiltInBestiaryTemplateIds ?? []).filter((id): id is string =>
       typeof id === 'string' && builtInTemplateIds.has(id),
@@ -1202,6 +1230,8 @@ function normalizePersistedState(parsed: AppState): AppState {
 }
 
 interface AppContextValue extends AppState {
+  combatVisualizerRadioExpanded: boolean;
+  setCombatVisualizerRadioExpanded: (expanded: boolean) => void;
   applyPlayerPatch: (patch: PlayerStatePatch, selfCharacterId: string | null, restricted: boolean) => string | null;
   advanceCampaignTime: (hours: 1 | 6 | 12 | 24) => void;
   campaignLoadRevision: number;
@@ -1519,6 +1549,7 @@ function validateTacticalMapName(name: string, maps: readonly TacticalMap[], exc
 
 export function AppProvider({ children }: { children: React.ReactNode }) {
   const [state, commitState] = useState<AppState>(defaultState);
+  const [combatVisualizerRadioExpanded, setCombatVisualizerRadioExpanded] = useState(true);
   const latestState = useRef(state);
   const [campaignSaveError, setCampaignSaveError] = useState(false);
   const [campaignSaveSucceeded, setCampaignSaveSucceeded] = useState(false);
@@ -5264,6 +5295,8 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
 
   const contextValue: AppContextValue = guardAppActions({
       ...state,
+      combatVisualizerRadioExpanded,
+      setCombatVisualizerRadioExpanded,
       campaignLoadRevision,
       applyPlayerPatch,
       advanceCampaignTime,

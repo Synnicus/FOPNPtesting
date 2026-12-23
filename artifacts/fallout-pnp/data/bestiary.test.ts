@@ -291,7 +291,7 @@ test('spawning preserves every printed catalog value and natural attack', () => 
   }
 });
 
-test('restored humanoids derive AC while printed creatures retain manual AC', () => {
+test('humans and named exceptions derive AC while non-humanoid NPCs retain printed AC', () => {
   const paladinTemplate = RESTORED_BESTIARY.find(template => template.id === 'brotherhood_paladin');
   assert.ok(paladinTemplate);
   const paladin = spawnBestiaryTemplate(paladinTemplate, BUILT_IN_WEAPONS, paladinTemplate.name, 'paladin');
@@ -312,9 +312,23 @@ test('restored humanoids derive AC while printed creatures retain manual AC', ()
     [5, 28, 13],
   );
 
+  const feralGhoul = RESTORED_BESTIARY.find(template => template.id === 'feral_ghoul');
+  assert.ok(feralGhoul);
+  assert.equal(feralGhoul.armorClass, 10);
+  assert.equal(feralGhoul.usesDerivedArmorClass, false);
+  const reaverGhoul = RESTORED_BESTIARY.find(template => template.id === 'reaver_ghoul');
+  assert.ok(reaverGhoul);
+  assert.equal(reaverGhoul.armorClass, 0);
+  assert.equal(reaverGhoul.usesDerivedArmorClass, true);
+  const superMutant = RESTORED_BESTIARY.find(template => template.id === 'super_mutant_grunt');
+  assert.ok(superMutant);
+  assert.equal(superMutant.usesDerivedArmorClass, true);
+
   const creatureTemplate = BUILT_IN_BESTIARY.find(template => template.id === 'brahmin');
   assert.ok(creatureTemplate);
+  assert.equal(creatureTemplate.usesDerivedArmorClass, false);
   const creature = spawnBestiaryTemplate(creatureTemplate, BUILT_IN_WEAPONS, creatureTemplate.name, 'creature');
+  assert.equal(creature.usesDerivedArmorClass, false);
   const creatureSheet = resolveArmorAwareSheet({
     special: creature.special,
     skills: creature.skills,
@@ -325,12 +339,36 @@ test('restored humanoids derive AC while printed creatures retain manual AC', ()
   assert.equal(creatureSheet.armorClass, creatureTemplate.armorClass);
 });
 
+test('every built-in non-human, non-super-mutant NPC uses its printed AC policy', () => {
+  const allBuiltIns = [...BUILT_IN_BESTIARY, ...RESTORED_BESTIARY];
+  for (const template of allBuiltIns) {
+    const isExcluded = template.category === 'human'
+      || template.id === 'reaver_ghoul'
+      || template.race === 'superMutant';
+    assert.equal(template.usesDerivedArmorClass, isExcluded, `${template.name} AC policy`);
+    const spawned = spawnBestiaryTemplate(template, BUILT_IN_WEAPONS, template.name, `ac-policy-${template.id}`);
+    assert.equal(spawned.usesDerivedArmorClass, isExcluded, `${template.name} spawned AC policy`);
+    if (!isExcluded) {
+      const sheet = resolveArmorAwareSheet({
+        special: spawned.special,
+        skills: spawned.skills,
+        manualDerivedStats: spawned.manualDerivedStats,
+        usesDerivedArmorClass: spawned.usesDerivedArmorClass,
+        naturalArmorClass: spawned.naturalProtection?.armorClass,
+        allArmor: [],
+      });
+      assert.equal(sheet.armorClass, template.armorClass, `${template.name} resolved manual AC`);
+    }
+  }
+});
+
 test('custom NPC armor is derived once and changes normally with Agility', () => {
   const template = {
     ...byId('brahmin'),
     id: 'custom-armored-npc',
     name: 'Custom Armored NPC',
     isCustom: true,
+    usesDerivedArmorClass: undefined,
     special: { ...byId('brahmin').special, agility: 5 },
     armorClass: 36,
     equippedBodyArmorId: 'greater_banding',
@@ -481,7 +519,22 @@ test('legacy custom templates and their spawned NPCs migrate to derived AC', () 
     type: 'npc',
     bestiaryTemplateId: 'brahmin',
     usesDerivedArmorClass: undefined,
+  }, new Set()), true);
+  assert.equal(shouldMigrateSpawnedNpcArmorClass({
+    type: 'npc',
+    bestiaryTemplateId: 'brahmin',
+    usesDerivedArmorClass: true,
+  }, new Set()), true);
+  assert.equal(shouldMigrateSpawnedNpcArmorClass({
+    type: 'npc',
+    bestiaryTemplateId: 'brahmin',
+    usesDerivedArmorClass: false,
   }, new Set()), false);
+  assert.equal(shouldMigrateSpawnedNpcArmorClass({
+    type: 'npc',
+    bestiaryTemplateId: 'reaver_ghoul',
+    usesDerivedArmorClass: undefined,
+  }, new Set()), true);
 });
 
 test('robot bestiary NPCs spawn as robots with complete poison resistance', () => {

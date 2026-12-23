@@ -1,5 +1,5 @@
 import React, { createContext, useCallback, useContext, useMemo, useRef, useState } from 'react';
-import { APP_TOUR_TOPICS, type AppTourStep, type AppTourLayer } from '@/data/appTour';
+import { advanceAppTourStep, APP_TOUR_TOPICS, type AppTourStep, type AppTourLayer } from '@/data/appTour';
 
 export type TourScreen = 'confirm' | 'topics' | 'prerequisite' | 'lesson' | 'section-complete';
 export type TourLayer = AppTourLayer;
@@ -18,7 +18,10 @@ interface AppTourContextValue {
   topicId: string | null;
   stepIndex: number;
   targetRects: Readonly<Record<string, TourTargetRect>>;
+  activeLayers: readonly TourLayer[];
   registerTarget: (id: string, owner: object, rect: TourTargetRect | null) => void;
+  registerLayer: (layer: TourLayer, owner: object, visible: boolean, onDismiss?: () => void) => void;
+  dismissLayer: (layer: TourLayer) => void;
   startTour: () => void;
   confirmStart: () => void;
   selectTopic: (topicId: string) => void;
@@ -41,7 +44,10 @@ export function AppTourProvider({ children }: { children: React.ReactNode }) {
   const [topicId, setTopicId] = useState<string | null>(null);
   const [stepIndex, setStepIndex] = useState(0);
   const [targetRects, setTargetRects] = useState<Record<string, TourTargetRect>>({});
+  const [activeLayers, setActiveLayers] = useState<TourLayer[]>([]);
   const targetOwners = useRef<Record<string, object>>({});
+  const layerOwners = useRef<Partial<Record<TourLayer, object>>>({});
+  const layerDismissers = useRef<Partial<Record<TourLayer, () => void>>>({});
 
   const registerTarget = useCallback((
     id: string,
@@ -72,6 +78,32 @@ export function AppTourProvider({ children }: { children: React.ReactNode }) {
       }
       return { ...current, [id]: rect };
     });
+  }, []);
+
+  const registerLayer = useCallback((
+    layer: TourLayer,
+    owner: object,
+    visible: boolean,
+    onDismiss?: () => void,
+  ) => {
+    if (!visible) {
+      if (layerOwners.current[layer] !== owner) return;
+      delete layerOwners.current[layer];
+      delete layerDismissers.current[layer];
+      setActiveLayers(current => current.includes(layer)
+        ? current.filter(activeLayer => activeLayer !== layer)
+        : current);
+      return;
+    }
+
+    layerOwners.current[layer] = owner;
+    if (onDismiss) layerDismissers.current[layer] = onDismiss;
+    else delete layerDismissers.current[layer];
+    setActiveLayers(current => current.includes(layer) ? current : [...current, layer]);
+  }, []);
+
+  const dismissLayer = useCallback((layer: TourLayer) => {
+    layerDismissers.current[layer]?.();
   }, []);
 
   const startTour = useCallback(() => {
@@ -107,20 +139,30 @@ export function AppTourProvider({ children }: { children: React.ReactNode }) {
   }, []);
 
   const showTopics = useCallback(() => {
+    const currentStep = APP_TOUR_TOPICS.find(item => item.id === topicId)?.steps[stepIndex];
+    if (currentStep?.layer && activeLayers.includes(currentStep.layer)) dismissLayer(currentStep.layer);
     setTopicId(null);
     setStepIndex(0);
     setScreen('topics');
     setMinimized(false);
-  }, []);
+  }, [activeLayers, dismissLayer, stepIndex, topicId]);
 
   const previousStep = useCallback(() => {
     if (stepIndex > 0) {
+      const topic = APP_TOUR_TOPICS.find(item => item.id === topicId);
+      const currentLayer = topic?.steps[stepIndex]?.layer;
+      const previousLayer = topic?.steps[stepIndex - 1]?.layer;
+      if (currentLayer && currentLayer !== previousLayer && activeLayers.includes(currentLayer)) {
+        dismissLayer(currentLayer);
+      }
       setStepIndex(index => index - 1);
     } else {
+      const currentLayer = APP_TOUR_TOPICS.find(item => item.id === topicId)?.steps[stepIndex]?.layer;
+      if (currentLayer && activeLayers.includes(currentLayer)) dismissLayer(currentLayer);
       setTopicId(null);
       setScreen('topics');
     }
-  }, [stepIndex]);
+  }, [activeLayers, dismissLayer, stepIndex, topicId]);
 
   const nextStep = useCallback(() => {
     const topic = APP_TOUR_TOPICS.find(item => item.id === topicId);
@@ -129,24 +171,39 @@ export function AppTourProvider({ children }: { children: React.ReactNode }) {
       setScreen('topics');
       return;
     }
-    if (stepIndex < topic.steps.length - 1) {
-      setStepIndex(index => index + 1);
-    } else {
-      setScreen('section-complete');
+    const transition = advanceAppTourStep(stepIndex, topic.steps.length);
+    const currentLayer = topic.steps[stepIndex]?.layer;
+    const nextLayer = transition.finished ? undefined : topic.steps[transition.stepIndex]?.layer;
+    if (currentLayer && currentLayer !== nextLayer && activeLayers.includes(currentLayer)) {
+      dismissLayer(currentLayer);
     }
-  }, [stepIndex, topicId]);
+    if (transition.finished) {
+      setScreen('section-complete');
+    } else {
+      setStepIndex(transition.stepIndex);
+    }
+  }, [activeLayers, dismissLayer, stepIndex, topicId]);
 
   const completeAction = useCallback((actionId: string) => {
     const topic = APP_TOUR_TOPICS.find(item => item.id === topicId);
     const jumpToStep = (predicate: (step: AppTourStep) => boolean) => {
       const index = topic?.steps.findIndex(predicate) ?? -1;
       if (index < 0) return false;
+      const currentLayer = topic?.steps[stepIndex]?.layer;
+      const nextLayer = topic?.steps[index]?.layer;
+      if (currentLayer && currentLayer !== nextLayer && activeLayers.includes(currentLayer)) {
+        dismissLayer(currentLayer);
+      }
       setStepIndex(index);
       setScreen('lesson');
       setMinimized(false);
       return true;
     };
 
+    if (topicId === 'start-here' && actionId === 'new-campaign-cancelled') {
+      jumpToStep(step => step.target === 'main.newCampaign');
+      return;
+    }
     if (topicId === 'start-here' && actionId === 'new-campaign-opened') {
       jumpToStep(step => step.target === 'main.newCampaign.name');
       return;
@@ -164,7 +221,7 @@ export function AppTourProvider({ children }: { children: React.ReactNode }) {
     if (actionId === 'combat-visualizer-opened') {
       if (jumpToStep(step => step.target === 'combat-visualizer.place-combatant')) return;
     }
-    if (actionId === 'campaign-tool-chest-opened') {
+    if (actionId === 'campaign-tool-chest-opened' && topic?.steps[stepIndex]?.target === 'campaign.toolChest') {
       if (jumpToStep(step => step.target === 'campaign-tools.loot')) return;
     }
     if (topicId === 'campaign' && actionId === 'campaign-library-loaded') {
@@ -174,7 +231,7 @@ export function AppTourProvider({ children }: { children: React.ReactNode }) {
     if (topic?.steps[stepIndex]?.waitForAction === actionId) {
       nextStep();
     }
-  }, [nextStep, stepIndex, topicId]);
+  }, [activeLayers, dismissLayer, nextStep, stepIndex, topicId]);
 
   const minimizeTour = useCallback(() => setMinimized(true), []);
   const resumeTour = useCallback(() => setMinimized(false), []);
@@ -193,7 +250,10 @@ export function AppTourProvider({ children }: { children: React.ReactNode }) {
     topicId,
     stepIndex,
     targetRects,
+    activeLayers,
     registerTarget,
+    registerLayer,
+    dismissLayer,
     startTour,
     confirmStart,
     selectTopic,
@@ -206,7 +266,8 @@ export function AppTourProvider({ children }: { children: React.ReactNode }) {
     resumeTour,
     endTour,
   }), [
-    active, minimized, screen, topicId, stepIndex, targetRects, registerTarget,
+    active, minimized, screen, topicId, stepIndex, targetRects, activeLayers, registerTarget,
+    registerLayer, dismissLayer,
     startTour, confirmStart, selectTopic, showPrerequisite, showTopics, previousStep, nextStep, completeAction,
     minimizeTour, resumeTour, endTour,
   ]);

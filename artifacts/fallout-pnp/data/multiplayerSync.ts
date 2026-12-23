@@ -2,6 +2,7 @@ import {
   applyCharacterBoardAppearance, isBoardImage, isBoardModel, isCharacterBoardAppearance,
   type ObstacleLibraryItem, type TacticalBoard,
 } from './tacticalBoard.ts';
+import { isTacticalNorthDirection, isTacticalTimeOfDay } from './combatLighting.ts';
 import { DEFAULT_SKILLS, type Character, type CharacterBoardAppearance } from '../context/types.ts';
 import type { SessionPublicCharacter } from './multiplayer.ts';
 import {
@@ -410,6 +411,10 @@ function validBoardShape(board: unknown): board is SyncBoard {
     && typeof board.columns === 'number' && Number.isInteger(board.columns) && board.columns >= 1 && board.columns <= 500
     && typeof board.rows === 'number' && Number.isInteger(board.rows) && board.rows >= 1 && board.rows <= 500
     && typeof board.metersPerCell === 'number' && Number.isFinite(board.metersPerCell) && board.metersPerCell > 0
+    && (board.skyboxEnabled === undefined || typeof board.skyboxEnabled === 'boolean')
+    && (board.weatherLightingEnabled === undefined || typeof board.weatherLightingEnabled === 'boolean')
+    && (board.timeOfDay === undefined || isTacticalTimeOfDay(board.timeOfDay))
+    && (board.northDirection === undefined || isTacticalNorthDirection(board.northDirection))
     && validItems(board.tokens, MAX_TOKENS, 'characterId')
     && validItems(board.obstacles, MAX_OBSTACLES, 'id');
 }

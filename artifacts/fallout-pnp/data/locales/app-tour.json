@@ -51,7 +51,6 @@
     "Customize armor protection and ammunition damage properties in their equipment sections. Spawned gear also tracks condition during play.",
     "Vehicle entries support custom stats, parts, weapons, and portraits. Spawn a vehicle from Equipment to use it as a persistent combatant.",
     "Load Campaign and Save Campaign open the campaign library, where named campaign snapshots can be saved, loaded, renamed, imported, exported, or deleted.",
-    "In Campaign Assets, expand a category to review its records and download individual JSON files for characters, NPCs, custom equipment, and vehicles.",
     "Campaign Tools manage configurable loot and encounter tables, plus map records with an uploaded image, notes, party markers, and JSON export.",
     "Campaign Options contains optional gameplay and sound settings. Change the interface language from the flag selector on the main menu.",
     "The Campaign tab includes a Quick Rules reference based on the Fallout PnP 2.0 manual. Search filters out entries without your terms and highlights matching words.",
@@ -75,7 +74,9 @@
     "Equipment organizes weapons, armor, ammunition, consumables, traps, tools, and vehicles, including campaign-made assets.",
     "Campaign contains saving and export tools, campaign assets, configurable loot and encounter tables, maps, rules, and options.",
     "BEFORE THIS COMBAT TOUR",
-    "This section is complete. Continue to the next tutorial or return to all tutorials."
+    "This section is complete. Continue to the next tutorial or return to all tutorials.",
+    "Open Encounters to save or load battlefield presets and import or export an encounter JSON file.",
+    "Load or save encounter presets here. Use Back to return to the Campaign Tool Chest."
   ],
   "fr": [
     "À propos de l’application",
@@ -129,7 +130,6 @@
     "Personnalisez la protection des armures et les dégâts des munitions dans leurs sections. L’équipement porté suit aussi son état en jeu.",
     "Les véhicules prennent en charge statistiques, pièces, armes et portraits personnalisés. Faites apparaître un véhicule depuis Équipement pour l’utiliser comme combattant persistant.",
     "Charger/Enregistrer la campagne ouvre la bibliothèque, où vous pouvez enregistrer, charger, renommer, importer, exporter ou supprimer des campagnes nommées.",
-    "Dans Actifs de campagne, développez une catégorie pour consulter ses éléments et télécharger les fichiers JSON des personnages, PNJ, équipements personnalisés et véhicules.",
     "Les outils de campagne gèrent les tables de butin et de rencontres configurables, ainsi que des cartes avec image, notes, marqueurs du groupe et export JSON.",
     "Les Options de campagne contiennent les règles de jeu facultatives et les réglages audio. Changez la langue avec le sélecteur de drapeau du menu principal.",
     "L’onglet Campagne contient un guide rapide fondé sur le manuel Fallout PnP 2.0. La recherche filtre les entrées sans correspondance et surligne les mots trouvés.",
@@ -153,7 +153,9 @@
     "Équipement regroupe les armes, armures, munitions, consommables, pièges, outils et véhicules, y compris ceux créés pour la campagne.",
     "Campagne regroupe les outils de sauvegarde et d’exportation, les actifs, les tables de butin et de rencontres configurables, les cartes, les règles et les options.",
     "AVANT CE GUIDE DE COMBAT",
-    "Cette section est terminée. Continuez vers le prochain tutoriel ou revenez à tous les tutoriels."
+    "Cette section est terminée. Continuez vers le prochain tutoriel ou revenez à tous les tutoriels.",
+    "Ouvrez ENCOUNTERS pour enregistrer ou charger des préréglages de champ de bataille et importer ou exporter un fichier JSON de rencontre.",
+    "Chargez ou enregistrez les rencontres ici. Utilisez Retour pour revenir à la boîte à outils de campagne."
   ],
   "it": [
     "Informazioni sull’app",
@@ -207,7 +209,6 @@
     "Personalizza la protezione delle armature e i danni delle munizioni nelle rispettive sezioni. L’equipaggiamento indossato registra anche le condizioni durante il gioco.",
     "I veicoli supportano statistiche, parti, armi e immagini personalizzate. Genera un veicolo da Equipaggiamento per usarlo come combattente persistente.",
     "Carica/Salva campagna apre la libreria, dove puoi salvare, caricare, rinominare, importare, esportare o eliminare campagne con nome.",
-    "In Risorse campagna espandi una categoria per consultare gli elementi e scaricare singoli JSON di personaggi, PNG, equipaggiamento personalizzato e veicoli.",
     "Gli strumenti campagna gestiscono tabelle configurabili di bottino e incontri, oltre a mappe con immagine, note, segnalini del gruppo ed esportazione JSON.",
     "Le Opzioni campagna contengono regole di gioco facoltative e impostazioni audio. Cambia la lingua dal selettore con la bandiera nel menu principale.",
     "La scheda Campagna include un riferimento rapido basato sul manuale Fallout PnP 2.0. La ricerca filtra le voci non pertinenti ed evidenzia le parole trovate.",
@@ -231,7 +232,9 @@
     "Equipaggiamento organizza armi, armature, munizioni, consumabili, trappole, strumenti e veicoli, inclusi quelli creati per la campagna.",
     "Campagna contiene strumenti di salvataggio ed esportazione, risorse, tabelle configurabili di bottino e incontri, mappe, regole e opzioni.",
     "PRIMA DI QUESTA GUIDA AL COMBATTIMENTO",
-    "Questa sezione è completa. Continua con il tutorial successivo oppure torna a tutti i tutorial."
+    "Questa sezione è completa. Continua con il tutorial successivo oppure torna a tutti i tutorial.",
+    "Apri ENCOUNTERS per salvare o caricare preset del campo di battaglia e importare o esportare un file JSON dell'incontro.",
+    "Carica o salva qui i preset degli incontri. Usa Indietro per tornare alla cassetta degli attrezzi della campagna."
   ],
   "de": [
     "Über diese App",
@@ -285,7 +288,6 @@
     "Passe Rüstungsschutz und Munitionsschaden in den jeweiligen Bereichen an. Getragene Ausrüstung behält im Spiel auch ihren Zustand.",
     "Fahrzeuge können eigene Werte, Teile, Waffen und Bilder haben. Erzeuge ein Fahrzeug aus Ausrüstung, um es als dauerhaften Kampfteilnehmer zu verwenden.",
     "Kampagne laden/speichern öffnet die Bibliothek für benannte Kampagnenstände. Dort kannst du sie speichern, laden, umbenennen, importieren, exportieren oder löschen.",
-    "Klappe unter Kampagneninhalte eine Kategorie auf, um Einträge zu sehen und einzelne JSON-Dateien für Figuren, NSCs, eigene Ausrüstung und Fahrzeuge herunterzuladen.",
     "Kampagnenwerkzeuge verwalten anpassbare Beute- und Begegnungstabellen sowie Karten mit Bild, Notizen, Gruppenmarkern und JSON-Export.",
     "Kampagnenoptionen enthalten optionale Spielregeln und Audioeinstellungen. Die Sprache änderst du über die Flaggenauswahl im Hauptmenü.",
     "Der Kampagnen-Tab enthält eine Schnellreferenz zum Fallout-PnP-2.0-Handbuch. Die Suche blendet unpassende Einträge aus und hebt Treffer hervor.",
@@ -309,7 +311,9 @@
     "Ausrüstung ordnet Waffen, Rüstungen, Munition, Verbrauchsgüter, Fallen, Werkzeuge und Fahrzeuge – auch kampagneneigene Inhalte.",
     "Kampagne enthält Speicher- und Exportwerkzeuge, Kampagneninhalte, anpassbare Beute- und Begegnungstabellen, Karten, Regeln und Optionen.",
     "VOR DIESER KAMPF-TOUR",
-    "Dieser Abschnitt ist abgeschlossen. Fahre mit der nächsten Tour fort oder kehre zu allen Touren zurück."
+    "Dieser Abschnitt ist abgeschlossen. Fahre mit der nächsten Tour fort oder kehre zu allen Touren zurück.",
+    "Öffne BEGEGNUNGEN, um Schlachtfeldvorlagen zu speichern oder zu laden und eine Begegnungs-JSON-Datei zu importieren oder zu exportieren.",
+    "Hier kannst du Begegnungsvorlagen laden oder speichern. Mit Zurück kehrst du zur Kampagnen-Werkzeugkiste zurück."
   ],
   "es-ES": [
     "Acerca de esta aplicación",
@@ -363,7 +367,6 @@
     "Personaliza la protección de las armaduras y el daño de la munición en sus secciones. El equipo usado también registra su estado durante el juego.",
     "Los vehículos admiten estadísticas, piezas, armas e imágenes personalizadas. Genera uno desde Equipo para usarlo como combatiente persistente.",
     "Cargar/Guardar campaña abre la biblioteca para guardar, cargar, renombrar, importar, exportar o eliminar campañas con nombre.",
-    "En Activos de campaña, expande una categoría para ver sus registros y descargar JSON individuales de personajes, PNJ, equipo personalizado y vehículos.",
     "Herramientas de campaña gestiona tablas configurables de botín y encuentros, además de mapas con imagen, notas, marcadores del grupo y exportación JSON.",
     "Opciones de campaña contiene reglas opcionales y ajustes de sonido. Cambia el idioma con el selector de bandera del menú principal.",
     "La pestaña Campaña incluye una referencia rápida basada en el manual Fallout PnP 2.0. La búsqueda filtra las entradas sin coincidencias y resalta las palabras encontradas.",
@@ -387,7 +390,9 @@
     "Equipo organiza armas, armaduras, munición, consumibles, trampas, herramientas y vehículos, incluidos los creados para la campaña.",
     "Campaña incluye herramientas para guardar y exportar, activos de campaña, tablas configurables de botín y encuentros, mapas, reglas y opciones.",
     "ANTES DE ESTA GUÍA DE COMBATE",
-    "Esta sección ha terminado. Continúa con el siguiente tutorial o vuelve a todos los tutoriales."
+    "Esta sección ha terminado. Continúa con el siguiente tutorial o vuelve a todos los tutoriales.",
+    "Abre ENCUENTROS para guardar o cargar preajustes de campo de batalla e importar o exportar un archivo JSON de encuentro.",
+    "Guarda o carga aquí los preajustes de encuentros. Usa Atrás para volver al Cofre de herramientas de campaña."
   ],
   "es-MX": [
     "Acerca de esta aplicación",
@@ -441,7 +446,6 @@
     "Personaliza la protección de armaduras y el daño de munición en sus secciones. El equipo usado también registra su condición durante el juego.",
     "Los vehículos admiten estadísticas, piezas, armas e imágenes personalizadas. Genera uno desde Equipo para usarlo como combatiente persistente.",
     "Cargar/Guardar campaña abre la biblioteca para guardar, cargar, renombrar, importar, exportar o eliminar campañas con nombre.",
-    "En Activos de campaña, expande una categoría para consultar sus registros y descargar JSON individuales de personajes, PNJ, equipo personalizado y vehículos.",
     "Herramientas de campaña administra tablas configurables de botín y encuentros, además de mapas con imagen, notas, marcadores del grupo y exportación JSON.",
     "Opciones de campaña contiene reglas opcionales y ajustes de sonido. Cambia el idioma con el selector de bandera del menú principal.",
     "La pestaña Campaña incluye una referencia rápida basada en el manual Fallout PnP 2.0. La búsqueda filtra las entradas sin coincidencia y resalta las palabras encontradas.",
@@ -465,7 +469,9 @@
     "Equipo organiza armas, armaduras, munición, consumibles, trampas, herramientas y vehículos, incluidos los creados para la campaña.",
     "Campaña incluye herramientas para guardar y exportar, activos de campaña, tablas configurables de botín y encuentros, mapas, reglas y opciones.",
     "ANTES DE ESTA GUÍA DE COMBATE",
-    "Esta sección terminó. Continúa con el siguiente tutorial o regresa a todos los tutoriales."
+    "Esta sección terminó. Continúa con el siguiente tutorial o regresa a todos los tutoriales.",
+    "Abre ENCUENTROS para guardar o cargar preajustes del campo de batalla e importar o exportar un archivo JSON de encuentro.",
+    "Guarda o carga aquí los preajustes de encuentros. Usa Atrás para volver al Cofre de herramientas de campaña."
   ],
   "ja": [
     "このアプリについて",
@@ -519,7 +525,6 @@
     "防具の保護値や弾薬のダメージ特性を各セクションで設定します。装備中のアイテムはプレイ中に状態も記録されます。",
     "車両には独自の能力値、部品、武器、画像を設定できます。装備からスポーンすると戦闘に参加する永続的なユニットになります。",
     "キャンペーンの読み込み／保存からライブラリを開き、名前付きキャンペーンを保存、読み込み、改名、インポート、エクスポート、削除できます。",
-    "キャンペーン資産のカテゴリーを開くと内容を確認でき、キャラクター、NPC、カスタム装備、車両を個別のJSONとしてダウンロードできます。",
     "キャンペーンツールでは戦利品表や遭遇表を設定できます。マップには画像、メモ、パーティーマーカーを追加し、JSONに書き出せます。",
     "キャンペーンオプションには任意ルールとサウンド設定があります。言語はメインメニューの旗アイコンから変更します。",
     "キャンペーンタブにはFallout PnP 2.0マニュアルに基づくクイックルールがあります。検索語を含まない項目を除外し、該当語をハイライトします。",
@@ -543,7 +548,9 @@
     "装備では武器、防具、弾薬、消耗品、罠、道具、車両を整理できます。キャンペーンで作成した資産も含まれます。",
     "キャンペーンには保存・書き出し、キャンペーン資産、設定可能な戦利品表と遭遇表、マップ、ルール、オプションがあります。",
     "この戦闘ガイドを始める前に",
-    "このセクションは完了です。次のチュートリアルに進むか、すべてのチュートリアルに戻ってください。"
+    "このセクションは完了です。次のチュートリアルに進むか、すべてのチュートリアルに戻ってください。",
+    "「遭遇」を開くと、戦場プリセットの保存・読み込み、遭遇 JSON ファイルのインポート・エクスポートができます。",
+    "ここで遭遇プリセットを保存または読み込みます。「戻る」でキャンペーンツールチェストに戻ります。"
   ],
   "pl": [
     "O aplikacji",
@@ -597,7 +604,6 @@
     "Dostosuj ochronę pancerza i obrażenia amunicji w odpowiednich sekcjach. Wyposażenie używane w grze śledzi też swój stan.",
     "Pojazdy obsługują własne statystyki, części, broń i portrety. Przywołaj pojazd z Wyposażenia, aby użyć go jako trwałego uczestnika walki.",
     "Wczytaj/Zapisz kampanię otwiera bibliotekę nazwanych kopii kampanii. Możesz je zapisywać, wczytywać, zmieniać nazwy, importować, eksportować i usuwać.",
-    "Rozwiń kategorię w Zasobach kampanii, aby zobaczyć elementy i pobrać osobne pliki JSON postaci, NPC, własnego wyposażenia i pojazdów.",
     "Narzędzia kampanii obsługują konfigurowalne tabele łupów i spotkań oraz mapy z obrazem, notatkami, znacznikami drużyny i eksportem JSON.",
     "Opcje kampanii zawierają opcjonalne zasady i ustawienia dźwięku. Język zmienisz przyciskiem flagi w menu głównym.",
     "Zakładka Kampania zawiera szybkie zasady z podręcznika Fallout PnP 2.0. Wyszukiwanie ukrywa niedopasowane wpisy i wyróżnia znalezione słowa.",
@@ -621,7 +627,9 @@
     "Wyposażenie porządkuje broń, pancerze, amunicję, przedmioty użytkowe, pułapki, narzędzia i pojazdy, także utworzone na potrzeby kampanii.",
     "Kampania zawiera narzędzia zapisu i eksportu, zasoby kampanii, konfigurowalne tabele łupów i spotkań, mapy, zasady oraz opcje.",
     "PRZED TĄ WYCIECZKĄ PO WALCE",
-    "Ta sekcja jest ukończona. Przejdź do następnego samouczka lub wróć do wszystkich samouczków."
+    "Ta sekcja jest ukończona. Przejdź do następnego samouczka lub wróć do wszystkich samouczków.",
+    "Otwórz SPOTKANIA, aby zapisywać lub wczytywać układy pola bitwy oraz importować lub eksportować plik JSON spotkania.",
+    "Zapisuj lub wczytuj tutaj układy spotkań. Wybierz Wstecz, aby wrócić do skrzynki narzędzi kampanii."
   ],
   "pt-BR": [
     "Sobre este aplicativo",
@@ -675,7 +683,6 @@
     "Personalize a proteção das armaduras e as propriedades de dano da munição nas respectivas seções. Equipamentos usados também registram sua condição durante o jogo.",
     "Veículos aceitam estatísticas, peças, armas e imagens personalizadas. Gere um veículo em Equipamento para usá-lo como combatente persistente.",
     "Carregar/Salvar campanha abre a biblioteca para salvar, carregar, renomear, importar, exportar ou excluir campanhas nomeadas.",
-    "Em Ativos da campanha, expanda uma categoria para ver os registros e baixar JSONs individuais de personagens, NPCs, equipamentos personalizados e veículos.",
     "Ferramentas da campanha gerenciam tabelas configuráveis de saque e encontros e mapas com imagem, notas, marcadores do grupo e exportação JSON.",
     "Opções da campanha contêm regras opcionais e configurações de som. Mude o idioma pelo seletor de bandeira no menu principal.",
     "A aba Campanha inclui uma referência rápida baseada no manual Fallout PnP 2.0. A pesquisa filtra entradas sem correspondência e destaca as palavras encontradas.",
@@ -699,7 +706,9 @@
     "Equipamento organiza armas, armaduras, munição, consumíveis, armadilhas, ferramentas e veículos, incluindo os criados para a campanha.",
     "Campanha reúne ferramentas para salvar e exportar, recursos da campanha, tabelas configuráveis de saque e encontros, mapas, regras e opções.",
     "ANTES DESTE TOUR DE COMBATE",
-    "Esta seção foi concluída. Continue para o próximo tutorial ou volte a todos os tutoriais."
+    "Esta seção foi concluída. Continue para o próximo tutorial ou volte a todos os tutoriais.",
+    "Abra ENCONTROS para salvar ou carregar predefinições do campo de batalha e importar ou exportar um arquivo JSON de encontro.",
+    "Salve ou carregue predefinições de encontros aqui. Use Voltar para retornar à Caixa de Ferramentas da Campanha."
   ],
   "ru": [
     "Об этом приложении",
@@ -753,7 +762,6 @@
     "Настраивайте защиту брони и типы урона боеприпасов в соответствующих разделах. Надетое снаряжение также отслеживает состояние во время игры.",
     "Для транспорта можно настроить характеристики, части, оружие и изображения. Создайте его из Снаряжения, чтобы использовать как постоянного участника боя.",
     "Загрузка/сохранение кампании открывает библиотеку, где можно сохранять, загружать, переименовывать, импортировать, экспортировать и удалять кампании.",
-    "Разверните категорию в ресурсах кампании, чтобы просмотреть записи и скачать отдельные JSON-файлы персонажей, NPC, пользовательского снаряжения и транспорта.",
     "Инструменты кампании управляют таблицами добычи и встреч, а также картами с изображением, заметками, маркерами группы и экспортом JSON.",
     "Настройки кампании содержат дополнительные правила и звуковые параметры. Язык интерфейса меняется флажком в главном меню.",
     "На вкладке Кампания есть быстрый справочник по руководству Fallout PnP 2.0. Поиск скрывает неподходящие записи и выделяет совпавшие слова.",
@@ -777,7 +785,9 @@
     "В разделе «Снаряжение» собраны оружие, броня, боеприпасы, расходники, ловушки, инструменты и транспорт, в том числе созданные для кампании.",
     "В разделе «Кампания» находятся инструменты сохранения и экспорта, материалы кампании, таблицы добычи и встреч, карты, правила и параметры.",
     "ПЕРЕД ЭТИМ ОБЗОРОМ БОЯ",
-    "Этот раздел завершён. Перейдите к следующему уроку или вернитесь ко всем урокам."
+    "Этот раздел завершён. Перейдите к следующему уроку или вернитесь ко всем урокам.",
+    "Откройте «Встречи», чтобы сохранять или загружать шаблоны поля боя, а также импортировать и экспортировать JSON встречи.",
+    "Сохраняйте или загружайте шаблоны встреч здесь. Нажмите «Назад», чтобы вернуться в инструменты кампании."
   ],
   "zh-Hans": [
     "关于此应用",
@@ -831,7 +841,6 @@
     "在对应区域自定义护甲防护和弹药伤害属性。已装备物品在游戏中也会记录状况。",
     "载具条目支持自定义属性、部件、武器和图片。从装备页生成载具后，它会作为持续存在的战斗单位。",
     "加载/保存战役会打开战役库，可保存、加载、重命名、导入、导出或删除命名战役快照。",
-    "在战役资产中展开分类查看内容，并单独下载角色、NPC、自定义装备和载具的 JSON 文件。",
     "战役工具用于配置战利品表和遭遇表，也可管理地图记录，添加地图图片、备注、队伍标记并导出 JSON。",
     "战役选项包含可选规则和声音设置。通过主菜单右上角的旗帜选择界面语言。",
     "战役页包含基于 Fallout PnP 2.0 手册的快速规则参考。搜索会筛除不匹配的条目并高亮关键词。",
@@ -855,7 +864,9 @@
     "“装备”按类别整理武器、护甲、弹药、消耗品、陷阱、工具和载具，也包括战役自建内容。",
     "“战役”包含保存和导出工具、战役资产、可配置的战利品表和遭遇表、地图、规则及选项。",
     "开始此战斗导览前",
-    "本节已完成。继续下一个教程，或返回所有教程。"
+    "本节已完成。继续下一个教程，或返回所有教程。",
+    "打开“遭遇”以保存或加载战场预设，并导入或导出遭遇 JSON 文件。",
+    "在此加载或保存遭遇预设。使用“返回”回到战役工具箱。"
   ],
   "zh-Hant": [
     "關於此應用程式",
@@ -909,7 +920,6 @@
     "在對應區域自訂護甲防護和彈藥傷害屬性。已裝備物品在遊戲中也會記錄狀況。",
     "載具條目支援自訂數值、部件、武器和圖片。從裝備頁生成載具後，它會成為持續存在的戰鬥單位。",
     "載入／儲存戰役會開啟戰役庫，可儲存、載入、重新命名、匯入、匯出或刪除已命名的戰役快照。",
-    "在戰役資產中展開分類查看內容，並個別下載角色、NPC、自訂裝備和載具的 JSON 檔案。",
     "戰役工具可設定戰利品表與遭遇表，也可管理地圖記錄，新增地圖圖片、備註、隊伍標記並匯出 JSON。",
     "戰役選項包含可選規則和聲音設定。透過主選單的旗幟選擇介面語言。",
     "戰役頁包含依據 Fallout PnP 2.0 手冊的快速規則參考。搜尋會篩除不符合的條目並標示符合的字詞。",
@@ -933,6 +943,8 @@
     "「裝備」依類別整理武器、護甲、彈藥、消耗品、陷阱、工具與載具，也包含戰役自建內容。",
     "「戰役」包含儲存與匯出工具、戰役資產、可設定的戰利品表與遭遇表、地圖、規則和選項。",
     "開始此戰鬥導覽前",
-    "本節已完成。繼續下一個教學，或返回所有教學。"
+    "本節已完成。繼續下一個教學，或返回所有教學。",
+    "開啟「遭遇」以儲存或載入戰場預設，並匯入或匯出遭遇 JSON 檔案。",
+    "在此儲存或載入遭遇預設。使用「返回」回到戰役工具箱。"
   ]
 }

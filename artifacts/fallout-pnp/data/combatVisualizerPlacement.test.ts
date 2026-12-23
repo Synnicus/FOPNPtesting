@@ -246,7 +246,10 @@ test('2D tokens, the lower HUD, and vehicle crew badges use tag-aware cropped po
 
 test('3D fallback standees keep cutouts while custom artwork preserves its supplied background and alpha', () => {
   assert.match(board3D, /defaultRaceStandee3D\(character\.race, characterRaceTagIds\)/);
-  assert.match(board3D, /defaultRaceStandeeScaleMultiplier\(character\.race, characterRaceTagIds, hasCustomCharacterArtwork\)/);
+  assert.match(
+    board3D,
+    /defaultRaceStandeeScaleMultiplier\(\s*character\.race,\s*characterRaceTagIds,\s*hasCustomCharacterArtwork,\s*character\.bestiaryTemplateId,\s*\)/,
+  );
   assert.match(board3D, /const removeWhiteBackground = !hasCustomCharacterArtwork/);
   assert.match(board3D, /uniform float standeeRemoveWhiteBackground/);
   assert.match(board3D, /standeeRemoveWhiteBackground \* standeeHasWhiteBackground\(\) \* standeeWhitePixel/);
@@ -517,7 +520,7 @@ test('3D picking favors the nearest actual model while initiative can select ove
   assert.match(board2D, /const selected = overlapping\.find\(item => item\.characterId === propsRef\.current\.selectedId\)/);
   assert.match(board3D, /const nearestHit = resolvedHits\[0\] \?\? null/);
   assert.doesNotMatch(board3D, /const selectedHit = resolvedHits\.find/);
-  assert.match(combat, /onPress=\{\(\) => \{ if \(characterId\) selectInitiativeCombatant\(characterId\); \}\}/);
+  assert.match(combat, /onPress=\{\(\) => \{[\s\S]*?initiativeSuppressClickUntilRef\.current[\s\S]*?selectInitiativeCombatant\(characterId\)/);
 });
 
 test('3D combatants select from visible art, model, base, or exactly their occupied ground hex', () => {

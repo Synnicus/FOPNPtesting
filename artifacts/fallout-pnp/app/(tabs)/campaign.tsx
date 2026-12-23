@@ -1,5 +1,5 @@
 import { pipBoyDialog } from '@/data/pipBoyDialogService';
-import React, { useState } from 'react';
+import React, { useEffect, useRef, useState } from 'react';
 import { router } from 'expo-router';
 import {
   ActivityIndicator,
@@ -317,7 +317,23 @@ export default function CampaignScreen() {
   } = useApp();
   const multiplayer = useOptionalMultiplayer();
   const isPlayerClient = multiplayer?.role === 'player';
-  const { completeAction } = useAppTour();
+  const {
+    active: appTourActive,
+    topicId: appTourTopicId,
+    stepIndex: appTourStepIndex,
+    completeAction,
+  } = useAppTour();
+  const campaignScrollRef = useRef<ScrollView>(null);
+  useEffect(() => {
+    if (!appTourActive || appTourTopicId !== 'rules-options') return;
+    const timer = setTimeout(() => {
+      if (appTourStepIndex === 1) campaignScrollRef.current?.scrollToEnd({ animated: true });
+      else if (appTourStepIndex === 0 || appTourStepIndex === 2) {
+        campaignScrollRef.current?.scrollTo({ y: 0, animated: true });
+      }
+    }, 80);
+    return () => clearTimeout(timer);
+  }, [appTourActive, appTourStepIndex, appTourTopicId]);
   const [importJson, setImportJson] = useState('');
   const [status, setStatus] = useState<{ type: 'success' | 'warning' | 'error'; message: string } | null>(null);
   const [showImportModal, setShowImportModal] = useState(false);
@@ -1134,6 +1150,7 @@ export default function CampaignScreen() {
   return (
     <View testID="landscape-screen-campaign" style={{ flex: 1, backgroundColor: colors.background, paddingTop: Platform.OS === 'web' ? (mobileWebLandscape ? 8 : 67) : 0 }}>
       <ScrollView
+        ref={campaignScrollRef}
         contentContainerStyle={{ padding: mobileWebLandscape ? 10 : 16, paddingBottom: insets.bottom + 100 }}
         showsVerticalScrollIndicator={false}
       >
@@ -1155,16 +1172,21 @@ export default function CampaignScreen() {
                 Main Menu
               </Text>
             </TouchableOpacity>
-            <TouchableOpacity
-              accessibilityRole="button"
-              accessibilityLabel="Campaign options"
-              testID="campaign-options-button"
-              onPress={() => setShowCampaignOptions(true)}
-              style={{ flexDirection: 'row', alignItems: 'center', gap: 7, paddingHorizontal: 12, paddingVertical: 8, backgroundColor: colors.secondary, borderRadius: colors.radius, borderWidth: 1, borderColor: colors.border }}
-            >
-              <Feather name="settings" size={15} color={colors.primary} />
-              <Text style={{ fontSize: 11, fontFamily: 'Inter_700Bold', color: colors.primary, letterSpacing: 1 }}>OPTIONS</Text>
-            </TouchableOpacity>
+            <AppTourTarget id="campaign.options">
+              <TouchableOpacity
+                accessibilityRole="button"
+                accessibilityLabel="Campaign options"
+                testID="campaign-options-button"
+                onPress={() => {
+                  setShowCampaignOptions(true);
+                  completeAction('campaign-options-opened');
+                }}
+                style={{ flexDirection: 'row', alignItems: 'center', gap: 7, paddingHorizontal: 12, paddingVertical: 8, backgroundColor: colors.secondary, borderRadius: colors.radius, borderWidth: 1, borderColor: colors.border }}
+              >
+                <Feather name="settings" size={15} color={colors.primary} />
+                <Text style={{ fontSize: 11, fontFamily: 'Inter_700Bold', color: colors.primary, letterSpacing: 1 }}>OPTIONS</Text>
+              </TouchableOpacity>
+            </AppTourTarget>
             <AppTourTarget id="campaign.save">
               <TouchableOpacity
                 accessibilityRole="button"
@@ -1556,11 +1578,16 @@ export default function CampaignScreen() {
 
       <CampaignOptionsModal
         visible={showCampaignOptions}
-        onClose={() => setShowCampaignOptions(false)}
+        onClose={() => {
+          setShowCampaignOptions(false);
+          completeAction('campaign-options-closed');
+        }}
+        onTourDismiss={() => setShowCampaignOptions(false)}
       />
       <CampaignLibraryModal
         visible={showCampaignLibrary}
         onClose={() => setShowCampaignLibrary(false)}
+        onTourDismiss={() => setShowCampaignLibrary(false)}
         onCampaignLoaded={statusMessage => {
           setShowCampaignLibrary(false);
           completeAction('campaign-library-loaded');

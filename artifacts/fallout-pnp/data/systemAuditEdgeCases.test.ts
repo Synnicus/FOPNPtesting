@@ -1,5 +1,6 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
+import { readFileSync } from 'node:fs';
 import * as THREE from 'three';
 import type { Character } from '../context/types.ts';
 import {
@@ -63,6 +64,14 @@ import {
   buildPartitionSkinAttributes, buildSkinAttributes, makeNifBoneInverse, nifTransformToMatrix4,
 } from './fo3/model.ts';
 import { shouldUseFo3CharacterModel } from './fo3/appearance.ts';
+import {
+  TACTICAL_ATMOSPHERE_PRESETS,
+  tacticalCelestialAzimuth,
+} from './combatLighting.ts';
+import {
+  applyValidatedDelta, buildSyncBoardView, diffBoardView, isSyncBoardView,
+} from './multiplayerSync.ts';
+import { advanceAppTourStep, APP_TOUR_TOPICS } from './appTour.ts';
 
 const stats = (n: number) => ({
   strength: n, perception: n, endurance: n, charisma: n, intelligence: n, agility: n, luck: n,
@@ -1076,4 +1085,180 @@ test('free movement counts climbable elevation transitions and renders the upper
   assert.ok(preview.verticalMeters >= 2.9, 'the path includes ascent and descent');
   assert.ok(preview.distanceMeters > preview.horizontalMeters);
   assert.equal(tokenObstacleSupportElevation({ ...token, q: 6, r: 5 }, board.obstacles, 'square'), 1.5);
+});
+
+test('cardinal sunrise and sunset azimuths rotate relative to map north', () => {
+  assert.equal(tacticalCelestialAzimuth('dawn', 0), 90, 'sunrise is east of north');
+  assert.equal(tacticalCelestialAzimuth('sunset', 0), 270, 'sunset is west of north');
+  assert.equal(tacticalCelestialAzimuth('dawn', 90), 180, 'rotated map north rotates east with it');
+  assert.equal(tacticalCelestialAzimuth('sunset', 90), 0);
+});
+
+test('atmosphere presets set their shared time, lighting, and moon values', () => {
+  const presets = Object.fromEntries(TACTICAL_ATMOSPHERE_PRESETS.map(preset => [preset.id, preset]));
+  assert.deepEqual(
+    [presets.clear_noon.timeOfDay, presets.clear_noon.lightingCondition, presets.clear_noon.moonPhase],
+    ['day', 'clear_sunny', 'none'],
+  );
+  assert.deepEqual(
+    [presets.golden_sunset.timeOfDay, presets.golden_sunset.lightingCondition, presets.golden_sunset.moonPhase],
+    ['sunset', 'clear_sunny', 'none'],
+  );
+  assert.deepEqual(
+    [presets.moonlit_night.timeOfDay, presets.moonlit_night.lightingCondition, presets.moonlit_night.moonPhase],
+    ['night', 'clear_sunny', 'full'],
+  );
+  assert.deepEqual(
+    [presets.blizzard_radstorm.timeOfDay, presets.blizzard_radstorm.lightingCondition, presets.blizzard_radstorm.moonPhase],
+    ['night', 'blizzard_hurricane_tornado', 'new'],
+  );
+  assert.equal(TACTICAL_ATMOSPHERE_PRESETS.length, 9);
+});
+
+test('new TacticalBoard atmosphere defaults survive JSON and multiplayer board serialization', () => {
+  const board = createTacticalBoard();
+  assert.deepEqual(
+    [board.skyboxEnabled, board.weatherLightingEnabled, board.timeOfDay, board.northDirection],
+    [true, true, 'day', 0],
+  );
+  const serializedBoard = JSON.parse(JSON.stringify(board));
+  assert.equal(isTacticalBoard(serializedBoard), true);
+  const view = buildSyncBoardView({
+    map: { id: 'atmosphere-map', name: 'Atmosphere Map', board },
+    library: [],
+    characters: [],
+  }).view;
+  assert.equal(isSyncBoardView(view), true);
+  assert.deepEqual(
+    [view.board.skyboxEnabled, view.board.weatherLightingEnabled, view.board.timeOfDay, view.board.northDirection],
+    [true, true, 'day', 0],
+  );
+  const rotatedView = buildSyncBoardView({
+    map: {
+      id: 'atmosphere-map',
+      name: 'Atmosphere Map',
+      board: { ...board, timeOfDay: 'sunset', northDirection: 90 },
+    },
+    library: [],
+    characters: [],
+  }).view;
+  const delta = diffBoardView(view, rotatedView, 1);
+  assert.equal(delta?.board?.timeOfDay, 'sunset');
+  assert.equal(delta?.board?.northDirection, 90);
+  const applied = delta ? applyValidatedDelta(view, delta) : null;
+  assert.equal(applied?.board.timeOfDay, 'sunset');
+  assert.equal(applied?.board.northDirection, 90);
+});
+
+test('tutorial targets, routes, actions, and step progression stay connected', () => {
+  const readSource = (path: string) => readFileSync(new URL(path, import.meta.url).pathname, 'utf8');
+  const sourcePaths = [
+    '../app/index.tsx',
+    '../app/(tabs)/_layout.tsx',
+    '../app/(tabs)/index.tsx',
+    '../app/(tabs)/characters.tsx',
+    '../app/(tabs)/bestiary.tsx',
+    '../app/(tabs)/equipment.tsx',
+    '../app/(tabs)/campaign.tsx',
+    '../components/AboutThisAppModal.tsx',
+    '../components/CampaignLibraryModal.tsx',
+    '../components/CampaignOptionsModal.tsx',
+    '../components/CampaignToolsPanel.tsx',
+    '../components/CombatVisualizerModal.tsx',
+    '../components/ManualQuickRulesReference.tsx',
+    '../components/AppTourOverlay.tsx',
+    '../context/AppTourContext.tsx',
+  ];
+  const sources = sourcePaths.map(readSource);
+  const uiSource = sources.join('\n');
+  const targets = new Set<string>();
+  for (const source of sources) {
+    for (const match of source.matchAll(/<AppTourTarget\b[^>]*\bid="([^"]+)"/g)) {
+      targets.add(match[1]);
+    }
+  }
+
+  const tabsSource = readSource('../app/(tabs)/_layout.tsx');
+  assert.match(tabsSource, /id=\{`navigation\.\$\{id\}`\}/);
+  for (const id of ['combat', 'characters', 'bestiary', 'equipment', 'campaign']) {
+    assert.ok(tabsSource.includes(`tourIcon('${id}'`), `navigation target ${id} is registered`);
+    targets.add(`navigation.${id}`);
+  }
+
+  const equipmentSource = readSource('../app/(tabs)/equipment.tsx');
+  assert.match(equipmentSource, /id=\{`equipment\.tab\.\$\{item\.key\}`\}/);
+  for (const key of ['weapons', 'armor', 'ammo', 'consumables', 'traps', 'tools', 'vehicles']) {
+    assert.ok(equipmentSource.includes(`key: '${key}'`), `equipment tab key ${key} is registered`);
+    targets.add(`equipment.tab.${key}`);
+  }
+
+  const campaignToolsSource = readSource('../components/CampaignToolsPanel.tsx');
+  assert.match(campaignToolsSource, /id=\{`campaign-tools\.\$\{kind\}`\}/);
+  for (const kind of ['loot', 'encounters']) targets.add(`campaign-tools.${kind}`);
+
+  const campaignRouteFiles: Record<string, string> = {
+    '/': '../app/index.tsx',
+    '/(tabs)': '../app/(tabs)/index.tsx',
+    '/(tabs)/characters': '../app/(tabs)/characters.tsx',
+    '/(tabs)/bestiary': '../app/(tabs)/bestiary.tsx',
+    '/(tabs)/equipment': '../app/(tabs)/equipment.tsx',
+    '/(tabs)/campaign': '../app/(tabs)/campaign.tsx',
+  };
+  const assertRouteExists = (route: string, label: string) => {
+    const file = campaignRouteFiles[route];
+    assert.ok(file, `${label} uses a known app route: ${route}`);
+    assert.doesNotThrow(() => readSource(file), `${route} screen exists`);
+  };
+
+  const emitters = [
+    readSource('../app/index.tsx'),
+    readSource('../app/(tabs)/index.tsx'),
+    readSource('../app/(tabs)/characters.tsx'),
+    readSource('../app/(tabs)/bestiary.tsx'),
+    readSource('../app/(tabs)/campaign.tsx'),
+    readSource('../components/CampaignLibraryModal.tsx'),
+    campaignToolsSource,
+    readSource('../components/CombatVisualizerModal.tsx'),
+  ].join('\n');
+  const expectedDynamicAction = 'campaign-tools-${kind}-opened';
+  const steps = APP_TOUR_TOPICS.flatMap(topic => topic.steps);
+  for (const topic of APP_TOUR_TOPICS) {
+    for (const route of topic.routes ?? []) assertRouteExists(route.path, `${topic.id} shortcut`);
+    let activeRoute = topic.routes?.[0]?.path;
+    for (const [index, step] of topic.steps.entries()) {
+      if (step.route) activeRoute = step.route;
+      assert.ok(activeRoute, `${topic.id} step ${index + 1} has a screen route`);
+      assertRouteExists(activeRoute!, `${topic.id} step ${index + 1}`);
+      for (const id of [
+        ...(step.target ? [step.target] : []),
+        ...(step.targets ?? []),
+        ...(step.fallbackTarget ? [step.fallbackTarget] : []),
+      ]) {
+        assert.ok(targets.has(id), `${topic.id} step ${index + 1} target ${id} is registered`);
+      }
+      if (step.layer) {
+        assert.ok(uiSource.includes(`layer="${step.layer}"`), `${topic.id} step ${index + 1} layer ${step.layer} is mounted`);
+      }
+      if (step.waitForAction) {
+        const action = step.waitForAction;
+        assert.ok(
+          emitters.includes(`'${action}'`) || (action.startsWith('campaign-tools-') && emitters.includes(expectedDynamicAction)),
+          `${topic.id} step ${index + 1} waits for emitted action ${action}`,
+        );
+      }
+    }
+
+    let stepIndex = 0;
+    for (let index = 0; index < topic.steps.length; index += 1) {
+      const transition = advanceAppTourStep(stepIndex, topic.steps.length);
+      if (index < topic.steps.length - 1) {
+        assert.deepEqual(transition, { stepIndex: index + 1, finished: false }, `${topic.id} advances from step ${index + 1}`);
+        stepIndex = transition.stepIndex;
+      } else {
+        assert.deepEqual(transition, { stepIndex: index, finished: true }, `${topic.id} reaches completion`);
+      }
+    }
+  }
+  assert.ok(steps.length > 0);
+  assert.match(uiSource, /testID="app-tour-previous"/, 'lesson controls expose a Back/All Topics path');
 });

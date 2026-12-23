@@ -255,7 +255,7 @@ function BestiaryDetailModal({ template, visible, onClose, onSpawn, onSetPortrai
           </AppTourTarget>
         </View>
       </View>
-      <AppTourGuideLayer layer="bestiary-spawn-modal" />
+      <AppTourGuideLayer layer="bestiary-spawn-modal" visible={visible} onTourDismiss={onClose} />
     </Modal>
   );
 }
@@ -1276,7 +1276,10 @@ export default function BestiaryScreen() {
               <BestiaryCard
                 template={item}
                 allWeapons={allWeapons}
-                onPress={() => setDetailTarget(item)}
+                onPress={() => {
+                  setDetailTarget(item);
+                  completeAction('bestiary-detail-opened');
+                }}
                 onEdit={item.isCustom || BUILT_IN_BESTIARY.some(defaultTemplate => defaultTemplate.id === item.id)
                   ? () => handleEdit(item)
                   : undefined}
