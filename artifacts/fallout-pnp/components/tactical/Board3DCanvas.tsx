@@ -93,6 +93,7 @@ import { createMovementAnimation, sampleMovementAnimation, type MovementAnimatio
 import { sampleCombatFloatingText, type CombatFloatingText } from '@/data/combatFx';
 import { localTextureUri } from './modelAssetPicker';
 import { captureModelPreviewSnapshot } from './modelPreviewSnapshot';
+import { tacticalTerrainAsset } from './terrainAsset';
 import { decodeModelDataUri, sanitizedGlbArrayBufferAsync, validateModelBytes } from './modelFormat';
 import { tr } from './i18n';
 import { vehicleCrewBadgeOffset, vehicleCrewIds } from './crew';
@@ -110,7 +111,6 @@ import {
 
 const CELL = 1;
 const MINIATURE_BASE_TOP = 0.094;
-const DEFAULT_TERRAIN = require('../../assets/images/combat-desert.jpg');
 
 interface Props {
   board: TacticalBoard;
@@ -3112,7 +3112,7 @@ function appendScene(runtime: Runtime, props: Props, color: ReturnType<typeof us
   backgroundMaterial.color.set(0xffffff);
   backgroundMaterial.map?.dispose();
   backgroundMaterial.map = null;
-  const backgroundUri = board.backgroundDataUri ?? DEFAULT_TERRAIN;
+  const backgroundUri = board.backgroundDataUri ?? tacticalTerrainAsset(board.terrainPresetId);
   addTexture(runtime, backgroundUri, generation, texture => {
     // Keep uploaded artwork at its original map scale as board bounds grow;
     // mirrored wrapping extends only the additional texture area.

@@ -19,6 +19,7 @@ import {
 export interface BoardCell { q: number; r: number }
 export type BoardGrid = 'hex' | 'square';
 export type BoardMovementMode = 'grid-snap' | 'free';
+export type TacticalTerrainPresetId = 'blasted-city' | 'irradiated-swamp';
 export interface BoardPath {
   round: number;
   speedKph: number;
@@ -442,6 +443,8 @@ export interface TacticalBoard {
   fogRevealedCells?: BoardCell[];
   fogHiddenCells?: BoardCell[];
   backgroundDataUri?: string;
+  /** Bundled built-in ground artwork; an uploaded background takes precedence. */
+  terrainPresetId?: TacticalTerrainPresetId;
   /** Map bounds the terrain image originally covered, retained as the map expands. */
   backgroundTextureColumns?: number;
   backgroundTextureRows?: number;
@@ -709,6 +712,9 @@ export function isTacticalBoard(value: unknown): value is TacticalBoard {
       && (!finite(b.backgroundTextureRows, 10, 200) || !Number.isInteger(b.backgroundTextureRows)))
     || !finite(b.backgroundScale, 0.1, 10) || ![1, 2, 3].includes(b.movementTerrain)
     || (b.backgroundDataUri !== undefined && !isBoardImage(b.backgroundDataUri))
+    || (b.terrainPresetId !== undefined
+      && b.terrainPresetId !== 'blasted-city'
+      && b.terrainPresetId !== 'irradiated-swamp')
     || !Array.isArray(b.tokens) || b.tokens.length > 200
     || !Array.isArray(b.obstacles) || b.obstacles.length > 100) return false;
   const shape = (

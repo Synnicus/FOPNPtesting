@@ -4,6 +4,7 @@ import Svg, { ClipPath, Defs, G, Circle, Path, Polygon, Pattern, Rect, Text as S
 import { useColors } from '@/hooks/useColors';
 import { useOptionalMultiplayer } from '@/context/MultiplayerContext';
 import { vehicleCrewBadgeOffset, vehicleCrewIds, visibleTokens } from './crew';
+import { tacticalTerrainAsset } from './terrainAsset';
 import { initialCameraFocus } from './cameraMath';
 import { raceIconPath } from './raceIcons';
 import { vehicleTopDownSilhouette } from '@/data/vehicleSilhouettes';
@@ -39,7 +40,6 @@ const VEHICLE_CREW_BADGE_STEP = 14;
 const VEHICLE_CREW_BADGE_CENTER_BELOW_HEALTH = 13.5;
 // Preserve Metro's image source: SVG resolves numeric IDs on native and URI
 // objects on web, where Image.resolveAssetSource is not available.
-const DEFAULT_TERRAIN = require('../../assets/images/combat-desert.jpg');
 
 export type BoardHit = { kind: 'token' | 'obstacle' | 'crew'; id: string };
 export interface BoardCanvasHandle {
@@ -645,7 +645,7 @@ const BoardCanvas = forwardRef<BoardCanvasHandle, Props>(function BoardCanvas(pr
     : [], [board, fogState]);
 
   const charOf = (id: string) => props.characters.find(ch => ch.id === id);
-  const bg = board.backgroundDataUri ?? DEFAULT_TERRAIN;
+  const bg = board.backgroundDataUri ?? tacticalTerrainAsset(board.terrainPresetId);
   const bgS = board.backgroundScale;
   const backgroundTextureBounds = boardPlaneDimensions(
     board.backgroundTextureColumns ?? board.columns,

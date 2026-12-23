@@ -296,7 +296,7 @@ export default function SettingsPanel(props: {
       <Section title="TERRAIN IMAGE">
         <Row>
           <Btn icon="image" label="UPLOAD TERRAIN" onPress={() => void upBg()} />
-          {board.backgroundDataUri ? <Btn icon="rotate-ccw" label="USE DEFAULT DESERT" onPress={() => set({
+          {board.backgroundDataUri ? <Btn icon="rotate-ccw" label={board.terrainPresetId ? 'USE TERRAIN PRESET' : 'USE DEFAULT DESERT'} onPress={() => set({
             backgroundDataUri: undefined,
             backgroundTextureColumns: board.columns,
             backgroundTextureRows: board.rows,

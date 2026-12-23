@@ -507,6 +507,7 @@ test('encounter preset JSON round-trips terrain textures, buildings, vehicles, N
   board.grid = 'square';
   board.gridLineWidth = 2;
   board.backgroundDataUri = texture;
+  board.terrainPresetId = 'irradiated-swamp';
   board.backgroundScale = 1.4;
   board.backgroundTextureColumns = 12;
   board.backgroundTextureRows = 10;
@@ -626,6 +627,7 @@ test('encounter preset JSON round-trips terrain textures, buildings, vehicles, N
   if (!imported.ok) return;
   const roundTripped = imported.preset;
   assert.equal(roundTripped.map.board.backgroundDataUri, texture);
+  assert.equal(roundTripped.map.board.terrainPresetId, 'irradiated-swamp');
   assert.equal(roundTripped.map.board.backgroundScale, 1.4);
   assert.equal(roundTripped.map.board.backgroundTextureColumns, 12);
   assert.equal(roundTripped.map.board.backgroundTextureRows, 10);

@@ -19,6 +19,7 @@ import {
   type EncounterPreset,
   type EncounterPresetLoadMode,
 } from '@/data/encounterPresets';
+import { BUILT_IN_BATTLEFIELD_TERRAIN_PRESETS } from '@/data/battlefieldTerrainPresets';
 
 function uniqueId() {
   return `${Date.now()}-${Math.random().toString(36).slice(2, 9)}`;
@@ -238,8 +239,98 @@ export default function EncounterPresetControls({
     }
   };
 
+  const addBuiltInBattlefield = async (presetId: typeof BUILT_IN_BATTLEFIELD_TERRAIN_PRESETS[number]['id']) => {
+    if (busy || isReadOnly) return;
+    const preset = BUILT_IN_BATTLEFIELD_TERRAIN_PRESETS.find(item => item.id === presetId);
+    if (!preset) return;
+    setBusy(true);
+    try {
+      const names = new Set(app.tacticalMaps.map(map => map.name.trim().toLocaleLowerCase()));
+      let mapName: string = preset.name;
+      let suffix = 2;
+      while (names.has(mapName.toLocaleLowerCase())) {
+        mapName = `${preset.name} (${suffix++})`.slice(0, 80);
+      }
+      app.createTacticalMap(mapName);
+      app.updateTacticalBoard(board => ({
+        ...board,
+        backgroundDataUri: undefined,
+        backgroundTextureColumns: board.columns,
+        backgroundTextureRows: board.rows,
+        terrainPresetId: preset.id,
+      }));
+      onLoaded?.();
+    } catch (error) {
+      await dialog.alert(
+        'Could not create battlefield',
+        error instanceof Error ? error.message : 'The battlefield template could not be applied.',
+      );
+    } finally {
+      setBusy(false);
+    }
+  };
+
   return (
     <View testID="encounter-preset-controls" style={{ gap: 8 }}>
+      {pickerMode ? (
+        <View
+          testID="built-in-battlefield-presets"
+          style={{
+            padding: compact ? 8 : 12,
+            gap: 7,
+            borderWidth: 1,
+            borderColor: colors.border,
+            borderRadius: 9,
+            backgroundColor: colors.card,
+          }}
+        >
+          <Text style={{ color: colors.primary, fontFamily: 'Inter_700Bold', fontSize: 10, letterSpacing: 0.8 }}>
+            BUILT-IN BATTLEFIELDS
+          </Text>
+          <Text style={{ color: colors.mutedForeground, fontSize: 9, lineHeight: 14 }}>
+            Add a ready-to-use terrain map to this campaign.
+          </Text>
+          {BUILT_IN_BATTLEFIELD_TERRAIN_PRESETS.map(preset => (
+            <TouchableOpacity
+              key={preset.id}
+              testID={`battlefield-template-${preset.id}`}
+              accessibilityRole="button"
+              accessibilityLabel={`Create ${preset.name} battlefield`}
+              disabled={busy || isReadOnly}
+              onPress={() => void addBuiltInBattlefield(preset.id)}
+              style={{
+                minHeight: 48,
+                flexDirection: 'row',
+                alignItems: 'center',
+                gap: 9,
+                paddingHorizontal: 9,
+                paddingVertical: 7,
+                borderWidth: 1,
+                borderColor: colors.border,
+                borderRadius: 8,
+                backgroundColor: colors.background,
+                opacity: busy || isReadOnly ? 0.55 : 1,
+              }}
+            >
+              <Feather name={preset.icon} size={16} color={colors.primary} />
+              <View style={{ flex: 1, gap: 3 }}>
+                <Text style={{ color: colors.foreground, fontFamily: 'Inter_700Bold', fontSize: 10 }}>
+                  {preset.name}
+                </Text>
+                <Text style={{ color: colors.mutedForeground, fontSize: 9, lineHeight: 13 }}>
+                  {preset.description}
+                </Text>
+              </View>
+              <Feather name="plus-circle" size={16} color={colors.primary} />
+            </TouchableOpacity>
+          ))}
+          {isReadOnly ? (
+            <Text style={{ color: colors.mutedForeground, fontSize: 9 }}>
+              Only the GM host can add battlefield templates.
+            </Text>
+          ) : null}
+        </View>
+      ) : null}
       {pickerMode ? (
         <View
           testID="encounter-import-export-section"

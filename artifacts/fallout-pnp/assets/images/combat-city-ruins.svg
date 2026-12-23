@@ -1,0 +1,86 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1024 768">
+  <defs>
+    <linearGradient id="ground" x2="0.9" y2="1">
+      <stop stop-color="#655d50"/>
+      <stop offset="1" stop-color="#403d36"/>
+    </linearGradient>
+    <linearGradient id="road" x2="0" y2="1">
+      <stop stop-color="#44433d"/>
+      <stop offset="1" stop-color="#353733"/>
+    </linearGradient>
+    <pattern id="grit" width="47" height="43" patternUnits="userSpaceOnUse">
+      <circle cx="6" cy="10" r="1.5" fill="#c2a980" opacity=".24"/>
+      <circle cx="29" cy="32" r="2" fill="#191d1b" opacity=".3"/>
+      <path d="M16 4l5 2m13 25l-7 3M3 39l4-2" stroke="#c2a980" stroke-width="1" opacity=".18"/>
+    </pattern>
+    <pattern id="roadgrit" width="68" height="53" patternUnits="userSpaceOnUse">
+      <path d="M4 10l12-3m28 18l-11 4m30 18l-12 2M17 43l-6 2" stroke="#aaa08a" stroke-width="1" opacity=".15"/>
+      <circle cx="51" cy="8" r="2" fill="#171a18" opacity=".4"/>
+      <circle cx="23" cy="32" r="1.5" fill="#c4b696" opacity=".2"/>
+    </pattern>
+    <linearGradient id="roof" x2="0.2" y2="1">
+      <stop stop-color="#706857"/>
+      <stop offset="1" stop-color="#393a35"/>
+    </linearGradient>
+    <filter id="shadow" x="-.3" y="-.3" width="1.8" height="1.8">
+      <feGaussianBlur in="SourceAlpha" stdDeviation="7"/>
+      <feOffset dx="5" dy="8"/>
+      <feComponentTransfer><feFuncA type="linear" slope=".52"/></feComponentTransfer>
+      <feMerge><feMergeNode/><feMergeNode in="SourceGraphic"/></feMerge>
+    </filter>
+  </defs>
+  <rect width="1024" height="768" fill="url(#ground)"/>
+  <rect width="1024" height="768" fill="url(#grit)"/>
+  <!-- Main broken avenues cut through the ruined blocks. -->
+  <path d="M-30 292L355 276L450 291L640 284L1050 273L1050 426L635 438L444 424L354 414L-25 438Z" fill="#292e2c" opacity=".42"/>
+  <path d="M-30 300L354 286L447 300L635 293L1050 281L1050 414L638 426L447 412L355 402L-25 426Z" fill="url(#road)"/>
+  <path d="M-30 300L354 286L447 300L635 293L1050 281L1050 414L638 426L447 412L355 402L-25 426Z" fill="url(#roadgrit)"/>
+  <path d="M532 -30L666 -20L659 260L651 301L664 438L671 788L534 796L527 439L513 306L524 258Z" fill="#252b29" opacity=".45"/>
+  <path d="M548 -30L649 -20L644 260L637 301L650 438L657 788L550 796L543 439L529 306L540 258Z" fill="url(#road)"/>
+  <path d="M548 -30L649 -20L644 260L637 301L650 438L657 788L550 796L543 439L529 306L540 258Z" fill="url(#roadgrit)"/>
+  <!-- Worn, interrupted lane markings. -->
+  <g fill="#c4b38d" opacity=".36">
+    <path d="M62 348l63-2 2 7-63 2zM162 344l51-2 2 7-51 2zM276 338l43-2 1 7-43 2zM705 329l44-2 1 7-44 2zM809 325l66-2 1 7-66 2zM927 321l45-1 1 7-45 1z"/>
+    <path d="M584 45l7 1-1 53-7-1zM583 145l7 1-2 61-7-1zM587 499l7 1-1 48-7-1zM589 622l7 1-2 57-7-1z"/>
+  </g>
+  <!-- Ruined blocks and collapsed building foundations. -->
+  <g filter="url(#shadow)">
+    <g fill="url(#roof)" stroke="#282b28" stroke-width="9">
+      <path d="M45 39L229 50L244 90L225 222L189 252L36 232L27 119Z"/>
+      <path d="M287 44L463 34L486 73L476 202L447 239L275 220L269 93Z"/>
+      <path d="M704 40L908 32L952 69L940 222L900 250L706 226L689 182Z"/>
+      <path d="M62 488L243 473L262 518L250 699L211 729L41 712L31 566Z"/>
+      <path d="M288 478L478 463L496 513L474 682L446 719L282 700L273 559Z"/>
+      <path d="M691 482L906 469L953 512L938 690L904 727L698 708L680 574Z"/>
+      <path d="M780 279L943 266L967 283L971 408L938 423L798 414L771 382Z"/>
+    </g>
+    <g fill="#252a28" opacity=".76">
+      <path d="M58 74L179 81L188 178L71 186Z"/>
+      <path d="M310 74L417 68L438 128L422 195L300 182Z"/>
+      <path d="M729 68L858 57L890 106L872 207L734 199Z"/>
+      <path d="M67 526L197 514L217 577L203 681L66 674Z"/>
+      <path d="M309 517L433 507L452 570L433 669L301 663Z"/>
+      <path d="M716 518L864 507L904 562L880 681L717 675Z"/>
+      <path d="M813 298L923 287L943 344L921 393L817 388Z"/>
+    </g>
+    <g fill="#8e795e" opacity=".72">
+      <path d="M17 248l52-28 25 13-18 28-53 7zM231 242l39-23 22 18-18 29-42-4zM449 248l44-38 22 18-28 31zM649 242l54-31 16 30-43 24zM917 239l61-26 29 28-33 24-53-7z"/>
+      <path d="M21 710l41-20 20 27-30 31H7zM242 707l35-35 30 17-19 49-45 18zM476 710l43-41 21 21-22 54-50 8zM648 707l47-30 18 28-26 53-46-10zM929 702l45-38 30 15-10 60-50 18z"/>
+    </g>
+  </g>
+  <!-- Craters, fractured pavement and scattered wreckage. -->
+  <g fill="none" stroke="#1d2422" stroke-width="8" opacity=".72">
+    <path d="M359 299l-20 20 10 16-22 25 18 18-19 30M443 302l-21 17 14 24-18 29 11 20"/>
+    <path d="M652 304l19 20-11 18 21 22-12 26M539 437l22 21-13 17 18 24"/>
+    <path d="M101 287l18-24 12 8 19-18M913 434l17 18 19-9 18 13"/>
+  </g>
+  <g>
+    <ellipse cx="380" cy="376" rx="33" ry="17" fill="#202421"/>
+    <ellipse cx="380" cy="372" rx="20" ry="8" fill="#625947"/>
+    <ellipse cx="694" cy="469" rx="26" ry="13" fill="#202421"/>
+    <ellipse cx="694" cy="466" rx="15" ry="6" fill="#625947"/>
+    <path d="M499 247l27 13-14 24-25-9zM471 450l30 13-13 22-27-11zM665 250l28 16-18 19-22-12zM335 435l24 12-16 22-22-12z" fill="#9a7850"/>
+    <path d="M501 247l26 13M471 450l30 13M665 250l28 16M335 435l24 12" stroke="#2b2d29" stroke-width="4"/>
+  </g>
+  <rect x="2" y="2" width="1020" height="764" fill="none" stroke="#232725" stroke-width="5" opacity=".5"/>
+</svg>

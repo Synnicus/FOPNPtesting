@@ -1,0 +1,146 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1024 768">
+  <defs>
+    <linearGradient id="mud" x2="1" y2="1">
+      <stop stop-color="#343b2b"/>
+      <stop offset=".5" stop-color="#4d5033"/>
+      <stop offset="1" stop-color="#292f25"/>
+    </linearGradient>
+    <linearGradient id="water" x2=".8" y2="1">
+      <stop stop-color="#667343"/>
+      <stop offset=".55" stop-color="#344c36"/>
+      <stop offset="1" stop-color="#202f2b"/>
+    </linearGradient>
+    <linearGradient id="barrel" x2="1" y2=".2">
+      <stop stop-color="#865d31"/>
+      <stop offset=".48" stop-color="#c08a42"/>
+      <stop offset=".78" stop-color="#80532e"/>
+      <stop offset="1" stop-color="#473a2b"/>
+    </linearGradient>
+    <pattern id="muck" width="53" height="41" patternUnits="userSpaceOnUse">
+      <circle cx="8" cy="8" r="2" fill="#171e19" opacity=".45"/>
+      <circle cx="34" cy="28" r="3" fill="#85905a" opacity=".2"/>
+      <path d="M17 31l8-3m17-21l-6 3M3 18l6 2" stroke="#a5a06a" stroke-width="1.4" opacity=".23"/>
+    </pattern>
+    <filter id="glow" x="-.5" y="-.5" width="2" height="2">
+      <feGaussianBlur stdDeviation="13"/>
+    </filter>
+    <filter id="shadow" x="-.4" y="-.4" width="1.9" height="1.9">
+      <feGaussianBlur in="SourceAlpha" stdDeviation="5"/>
+      <feOffset dx="5" dy="7"/>
+      <feComponentTransfer><feFuncA type="linear" slope=".65"/></feComponentTransfer>
+      <feMerge><feMergeNode/><feMergeNode in="SourceGraphic"/></feMerge>
+    </filter>
+  </defs>
+  <rect width="1024" height="768" fill="url(#mud)"/>
+  <rect width="1024" height="768" fill="url(#muck)"/>
+  <!-- Pale toxic seepage halos under dark marsh pools. -->
+  <g fill="#a8cc4c" opacity=".18" filter="url(#glow)">
+    <ellipse cx="186" cy="160" rx="130" ry="68"/>
+    <ellipse cx="498" cy="274" rx="152" ry="84"/>
+    <ellipse cx="841" cy="166" rx="135" ry="78"/>
+    <ellipse cx="250" cy="514" rx="152" ry="90"/>
+    <ellipse cx="692" cy="583" rx="175" ry="93"/>
+    <ellipse cx="922" cy="444" rx="104" ry="68"/>
+  </g>
+  <g fill="url(#water)" stroke="#879949" stroke-width="9">
+    <path d="M61 132Q83 83 153 91Q218 76 260 120Q294 159 260 195Q228 231 171 214Q119 235 83 201Q47 179 61 132Z"/>
+    <path d="M379 244Q411 183 482 193Q548 171 601 219Q645 257 613 304Q584 345 521 331Q464 360 411 328Q366 299 379 244Z"/>
+    <path d="M739 130Q771 78 839 94Q904 75 947 122Q980 163 948 201Q922 238 863 219Q807 239 765 205Q729 179 739 130Z"/>
+    <path d="M114 472Q142 408 215 419Q282 401 326 449Q363 493 330 537Q302 579 239 559Q183 587 135 552Q99 521 114 472Z"/>
+    <path d="M563 548Q592 480 671 494Q743 470 798 518Q846 562 811 610Q778 659 707 639Q639 666 590 627Q550 597 563 548Z"/>
+    <path d="M850 420Q877 373 928 385Q979 372 1010 412L1027 472Q1009 516 961 511Q913 530 878 498Q840 469 850 420Z"/>
+  </g>
+  <g fill="none" stroke="#b7cb68" stroke-width="5" opacity=".52">
+    <path d="M81 137Q111 104 159 113T232 137M396 249Q429 215 478 220T574 245M761 136Q798 104 844 113T923 138"/>
+    <path d="M134 483Q168 446 211 450T297 480M586 558Q620 518 672 522T773 551M869 429Q899 399 942 405T1000 427"/>
+  </g>
+  <!-- Reeds and drowned roots break up the muddy ground around the pools. -->
+  <g fill="none" stroke="#1d2b20" stroke-width="9" stroke-linecap="round">
+    <path d="M42 80l22 27m-9-35l-4 41m-28-20l32 15M300 191l-18 26m30-40l-6 44m-27-14l27 4"/>
+    <path d="M344 81l18 23m-5-38l-5 43m-27-21l32 18M690 232l27 29m-7-42l-3 48m-32-21l40 12"/>
+    <path d="M455 377l19 24m-3-38l-2 41m-28-14l32 12M357 623l23 28m-3-44l-5 48m-29-17l38 12"/>
+    <path d="M513 690l19 21m-4-39l-4 44m-26-17l31 11M836 654l23 26m-5-41l-2 47m-31-19l39 12"/>
+    <path d="M981 302l17 24m-3-36l-3 40m-24-12l30 10M63 369l20 24m-4-37l-3 40m-25-12l31 10"/>
+  </g>
+  <!-- Radioactive drums sit in and beside the seepage. -->
+  <g filter="url(#shadow)">
+    <g transform="translate(165 151) rotate(-7)">
+      <ellipse cy="8" rx="25" ry="14" fill="#171d17" opacity=".65"/>
+      <path d="M-17-22Q0-30 17-22L21 21Q0 31-21 21Z" fill="url(#barrel)" stroke="#292a23" stroke-width="3"/>
+      <ellipse cy="-22" rx="17" ry="6" fill="#a77a3e" stroke="#292a23" stroke-width="3"/>
+      <path d="M-20-6Q0 0 20-6M-21 10Q0 17 21 10" fill="none" stroke="#302c23" stroke-width="4"/>
+      <g fill="#c7e46a" stroke="#27351f" stroke-width="1.5">
+        <circle cy="-1" r="3"/><path d="M-2-5Q-5-14-12-12Q-18-10-15-4Q-12 1-4 1Z"/>
+        <path d="M2-5Q5-14 12-12Q18-10 15-4Q12 1 4 1Z"/><path d="M-3 1Q-12 5-9 11Q-7 17 0 15Q5 14 3 3Z"/>
+        <path d="M3 1Q12 5 9 11Q7 17 0 15Q-5 14-3 3Z"/>
+      </g>
+    </g>
+    <g transform="translate(223 180) rotate(11)">
+      <ellipse cy="8" rx="25" ry="14" fill="#171d17" opacity=".65"/>
+      <path d="M-17-22Q0-30 17-22L21 21Q0 31-21 21Z" fill="url(#barrel)" stroke="#292a23" stroke-width="3"/>
+      <ellipse cy="-22" rx="17" ry="6" fill="#a77a3e" stroke="#292a23" stroke-width="3"/>
+      <path d="M-20-6Q0 0 20-6M-21 10Q0 17 21 10" fill="none" stroke="#302c23" stroke-width="4"/>
+      <g fill="#c7e46a" stroke="#27351f" stroke-width="1.5">
+        <circle cy="-1" r="3"/><path d="M-2-5Q-5-14-12-12Q-18-10-15-4Q-12 1-4 1Z"/>
+        <path d="M2-5Q5-14 12-12Q18-10 15-4Q12 1 4 1Z"/><path d="M-3 1Q-12 5-9 11Q-7 17 0 15Q5 14 3 3Z"/>
+        <path d="M3 1Q12 5 9 11Q7 17 0 15Q-5 14-3 3Z"/>
+      </g>
+    </g>
+    <g transform="translate(461 263) rotate(-9)">
+      <ellipse cy="8" rx="25" ry="14" fill="#171d17" opacity=".65"/>
+      <path d="M-17-22Q0-30 17-22L21 21Q0 31-21 21Z" fill="url(#barrel)" stroke="#292a23" stroke-width="3"/>
+      <ellipse cy="-22" rx="17" ry="6" fill="#a77a3e" stroke="#292a23" stroke-width="3"/>
+      <path d="M-20-6Q0 0 20-6M-21 10Q0 17 21 10" fill="none" stroke="#302c23" stroke-width="4"/>
+      <g fill="#c7e46a" stroke="#27351f" stroke-width="1.5">
+        <circle cy="-1" r="3"/><path d="M-2-5Q-5-14-12-12Q-18-10-15-4Q-12 1-4 1Z"/>
+        <path d="M2-5Q5-14 12-12Q18-10 15-4Q12 1 4 1Z"/><path d="M-3 1Q-12 5-9 11Q-7 17 0 15Q5 14 3 3Z"/>
+        <path d="M3 1Q12 5 9 11Q7 17 0 15Q-5 14-3 3Z"/>
+      </g>
+    </g>
+    <g transform="translate(537 292) rotate(8)">
+      <ellipse cy="8" rx="25" ry="14" fill="#171d17" opacity=".65"/>
+      <path d="M-17-22Q0-30 17-22L21 21Q0 31-21 21Z" fill="url(#barrel)" stroke="#292a23" stroke-width="3"/>
+      <ellipse cy="-22" rx="17" ry="6" fill="#a77a3e" stroke="#292a23" stroke-width="3"/>
+      <path d="M-20-6Q0 0 20-6M-21 10Q0 17 21 10" fill="none" stroke="#302c23" stroke-width="4"/>
+      <g fill="#c7e46a" stroke="#27351f" stroke-width="1.5">
+        <circle cy="-1" r="3"/><path d="M-2-5Q-5-14-12-12Q-18-10-15-4Q-12 1-4 1Z"/>
+        <path d="M2-5Q5-14 12-12Q18-10 15-4Q12 1 4 1Z"/><path d="M-3 1Q-12 5-9 11Q-7 17 0 15Q5 14 3 3Z"/>
+        <path d="M3 1Q12 5 9 11Q7 17 0 15Q-5 14-3 3Z"/>
+      </g>
+    </g>
+    <g transform="translate(215 510) rotate(9)">
+      <ellipse cy="8" rx="25" ry="14" fill="#171d17" opacity=".65"/>
+      <path d="M-17-22Q0-30 17-22L21 21Q0 31-21 21Z" fill="url(#barrel)" stroke="#292a23" stroke-width="3"/>
+      <ellipse cy="-22" rx="17" ry="6" fill="#a77a3e" stroke="#292a23" stroke-width="3"/>
+      <path d="M-20-6Q0 0 20-6M-21 10Q0 17 21 10" fill="none" stroke="#302c23" stroke-width="4"/>
+      <g fill="#c7e46a" stroke="#27351f" stroke-width="1.5">
+        <circle cy="-1" r="3"/><path d="M-2-5Q-5-14-12-12Q-18-10-15-4Q-12 1-4 1Z"/>
+        <path d="M2-5Q5-14 12-12Q18-10 15-4Q12 1 4 1Z"/><path d="M-3 1Q-12 5-9 11Q-7 17 0 15Q5 14 3 3Z"/>
+        <path d="M3 1Q12 5 9 11Q7 17 0 15Q-5 14-3 3Z"/>
+      </g>
+    </g>
+    <g transform="translate(652 573) rotate(-5)">
+      <ellipse cy="8" rx="25" ry="14" fill="#171d17" opacity=".65"/>
+      <path d="M-17-22Q0-30 17-22L21 21Q0 31-21 21Z" fill="url(#barrel)" stroke="#292a23" stroke-width="3"/>
+      <ellipse cy="-22" rx="17" ry="6" fill="#a77a3e" stroke="#292a23" stroke-width="3"/>
+      <path d="M-20-6Q0 0 20-6M-21 10Q0 17 21 10" fill="none" stroke="#302c23" stroke-width="4"/>
+      <g fill="#c7e46a" stroke="#27351f" stroke-width="1.5">
+        <circle cy="-1" r="3"/><path d="M-2-5Q-5-14-12-12Q-18-10-15-4Q-12 1-4 1Z"/>
+        <path d="M2-5Q5-14 12-12Q18-10 15-4Q12 1 4 1Z"/><path d="M-3 1Q-12 5-9 11Q-7 17 0 15Q5 14 3 3Z"/>
+        <path d="M3 1Q12 5 9 11Q7 17 0 15Q-5 14-3 3Z"/>
+      </g>
+    </g>
+    <g transform="translate(724 598) rotate(10)">
+      <ellipse cy="8" rx="25" ry="14" fill="#171d17" opacity=".65"/>
+      <path d="M-17-22Q0-30 17-22L21 21Q0 31-21 21Z" fill="url(#barrel)" stroke="#292a23" stroke-width="3"/>
+      <ellipse cy="-22" rx="17" ry="6" fill="#a77a3e" stroke="#292a23" stroke-width="3"/>
+      <path d="M-20-6Q0 0 20-6M-21 10Q0 17 21 10" fill="none" stroke="#302c23" stroke-width="4"/>
+      <g fill="#c7e46a" stroke="#27351f" stroke-width="1.5">
+        <circle cy="-1" r="3"/><path d="M-2-5Q-5-14-12-12Q-18-10-15-4Q-12 1-4 1Z"/>
+        <path d="M2-5Q5-14 12-12Q18-10 15-4Q12 1 4 1Z"/><path d="M-3 1Q-12 5-9 11Q-7 17 0 15Q5 14 3 3Z"/>
+        <path d="M3 1Q12 5 9 11Q7 17 0 15Q-5 14-3 3Z"/>
+      </g>
+    </g>
+  </g>
+  <rect x="2" y="2" width="1020" height="764" fill="none" stroke="#1c261d" stroke-width="5" opacity=".6"/>
+</svg>
