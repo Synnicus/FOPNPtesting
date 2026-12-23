@@ -1286,6 +1286,7 @@ interface AppContextValue extends AppState {
   setCombatEffectsVolume: (volume: number) => void;
   setMusicEnabled: (enabled: boolean) => void;
   setMusicVolume: (volume: number) => void;
+  setCombatVisualizerRadioControlsEnabled: (enabled: boolean) => void;
   saveRadioStations: (stations: RadioStation[]) => void;
   selectRadioStation: (stationId: string) => void;
   spendAP: (characterId: string, amount: number) => boolean;
@@ -5147,6 +5148,10 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
     setState(s => ({ ...s, musicVolume: normalizedVolume }));
   }, []);
 
+  const setCombatVisualizerRadioControlsEnabled = useCallback((enabled: boolean) => {
+    setState(s => ({ ...s, combatVisualizerRadioControlsEnabled: enabled }));
+  }, []);
+
   const setMissingExplosiveBlastZoneHouseRule = useCallback((enabled: boolean) => {
     setState(s => ({ ...s, missingExplosiveBlastZoneHouseRule: enabled }));
   }, []);
@@ -5286,6 +5291,7 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
         setMutantGhoulRadiationRules, setGhoulRadiationHealingOption, setAreaProfileRangeOverride, setAmmoWeightProfile,
         hardcoreRadiationRules: state.hardcoreRadiationRules,
           setVisualTheme, setSystemSoundsEnabled, setCombatSoundsEnabled, setCombatVoiceVolume, setCombatEffectsVolume, setMusicEnabled, setMusicVolume,
+          setCombatVisualizerRadioControlsEnabled,
           setMissingExplosiveBlastZoneHouseRule, setAutomaticInventoryTrackingEnabled, setAmmoWeightEnabled, setAimingSpendsAP, setFloatingCombatTextEnabled, setFo3LocalAssetsEnabled,
           saveRadioStations, selectRadioStation,
         spendAP, spendAttackResources, restoreAP, startTimedSkillAction, resolveHealFallen, resolveRobotRepairHealing, completeHealFallen, cancelCombatSkillAction, setPosition, setKnockedOut, applyAreaAttack, markAreaEffectForRemoval, removeAreaEffect, addTempAC, clearTempAC,

@@ -19,6 +19,7 @@ test('campaign options preserve explicit preferences and normalize invalid value
     combatEffectsVolume: 0.35,
     musicEnabled: false,
     musicVolume: 0.35,
+    combatVisualizerRadioControlsEnabled: true,
   }), {
     visualTheme: 'eastern',
     systemSoundsEnabled: false,
@@ -27,6 +28,7 @@ test('campaign options preserve explicit preferences and normalize invalid value
     combatEffectsVolume: 0.35,
     musicEnabled: false,
     musicVolume: 0.35,
+    combatVisualizerRadioControlsEnabled: true,
     missingExplosiveBlastZoneHouseRule: false,
     automaticInventoryTrackingEnabled: false,
     ammoWeightEnabled: false,
@@ -45,6 +47,12 @@ test('campaign options preserve explicit preferences and normalize invalid value
     combatEffectsVolume: 2,
     musicEnabled: null,
   }), DEFAULT_CAMPAIGN_OPTIONS);
+});
+
+test('Combat Visualizer radio controls default on and preserve the saved choice', () => {
+  assert.equal(normalizeCampaignOptions({}).combatVisualizerRadioControlsEnabled, true);
+  assert.equal(normalizeCampaignOptions({ combatVisualizerRadioControlsEnabled: false }).combatVisualizerRadioControlsEnabled, false);
+  assert.equal(normalizeCampaignOptions({ combatVisualizerRadioControlsEnabled: 'off' }).combatVisualizerRadioControlsEnabled, true);
 });
 
 test('combat voice and effects volumes default safely and accept independent values from zero through one', () => {

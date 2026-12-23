@@ -1,6 +1,6 @@
 import { pipBoyDialog } from '@/data/pipBoyDialogService';
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import { Modal, Platform, ScrollView, View, useWindowDimensions } from 'react-native';
+import { Modal, PanResponder, Platform, ScrollView, View, useWindowDimensions } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { Feather, MaterialCommunityIcons } from '@expo/vector-icons';
 import {
@@ -65,6 +65,7 @@ import { getInitiativeAutoScrollOffset, getInitiativeRoleStates } from '@/data/i
 import { useMobileWebLandscape } from '@/hooks/useMobileWebLandscape';
 import { useFloatingCalculatorEligible } from '@/hooks/useFloatingCalculatorEligible';
 import FloatingCalculatorWindow from './tactical/FloatingCalculatorWindow';
+import CombatVisualizerRadioWidget from './CombatVisualizerRadioWidget';
 import { MultiplayerStatusPill } from '@/components/MultiplayerLobby';
 import EncounterPresetControls from './EncounterPresetControls';
 import { createBoardRangedMotionAnimationsFromEvents } from '@/data/combatShotVisuals';
@@ -76,6 +77,11 @@ import type {
   BoardShotRenderFrame,
 } from '@/data/combatShotVisuals';
 import { createCombatFloatingText, type CombatFloatingText, type CombatFxEvent } from '@/data/combatFx';
+import {
+  clampEncounterSettingsHeight,
+  defaultEncounterSettingsHeight,
+  ENCOUNTER_SETTINGS_MIN_HEIGHT,
+} from '@/data/encounterSettingsPanel';
 
 type Tab = 'token' | 'crew' | 'vehicleStatus' | 'characterStatus' | 'blast' | 'spawn' | 'place' | 'obstacles' | null;
 const EMPTY_AREA_RINGS: { radius: number; color: string }[] = [];
@@ -396,8 +402,76 @@ function LocalCombatVisualizerModal(p: CombatVisualizerModalProps) {
   const [mapEditor, setMapEditor] = useState<'create' | 'rename' | 'delete' | null>(null);
   const [mapNameDraft, setMapNameDraft] = useState('');
   const [mapMenuOpen, setMapMenuOpen] = useState(false);
+  const [mapMenuHeight, setMapMenuHeight] = useState(() => defaultEncounterSettingsHeight(winH));
   const [encounterPickerOpen, setEncounterPickerOpen] = useState(false);
   const [mapSaveNotice, setMapSaveNotice] = useState('');
+  const mapMenuHeightRef = useRef(mapMenuHeight);
+  const resizePointerRef = useRef<{ pointerId: number; startY: number; startHeight: number } | null>(null);
+  const resizeGestureStartRef = useRef<{ height: number } | null>(null);
+  const pointerResizeMoveRef = useRef<(event: PointerEvent) => void>(() => {});
+  const pointerResizeEndRef = useRef<(event: PointerEvent) => void>(() => {});
+  mapMenuHeightRef.current = mapMenuHeight;
+  const updateMapMenuHeight = useCallback((height: number) => {
+    setMapMenuHeight(clampEncounterSettingsHeight(height, winH));
+  }, [winH]);
+  const stopPointerResize = useCallback((event?: PointerEvent) => {
+    const gesture = resizePointerRef.current;
+    if (!gesture || (event && event.pointerId !== gesture.pointerId)) return;
+    resizePointerRef.current = null;
+    if (typeof window !== 'undefined') {
+      window.removeEventListener('pointermove', pointerResizeMoveRef.current, true);
+      window.removeEventListener('pointerup', pointerResizeEndRef.current, true);
+      window.removeEventListener('pointercancel', pointerResizeEndRef.current, true);
+      window.removeEventListener('lostpointercapture', pointerResizeEndRef.current, true);
+    }
+  }, []);
+  const movePointerResize = useCallback((event: PointerEvent) => {
+    const gesture = resizePointerRef.current;
+    if (!gesture || event.pointerId !== gesture.pointerId) return;
+    if (event.pointerType === 'mouse' && event.buttons === 0) {
+      stopPointerResize();
+      return;
+    }
+    event.preventDefault();
+    updateMapMenuHeight(gesture.startHeight + event.clientY - gesture.startY);
+  }, [stopPointerResize, updateMapMenuHeight]);
+  pointerResizeMoveRef.current = movePointerResize;
+  pointerResizeEndRef.current = stopPointerResize;
+  const beginPointerResize = (event: any) => {
+    if (event.button !== undefined && event.button !== 0) return;
+    event.stopPropagation?.();
+    event.preventDefault?.();
+    stopPointerResize();
+    resizePointerRef.current = {
+      pointerId: event.pointerId ?? 1,
+      startY: event.clientY,
+      startHeight: mapMenuHeightRef.current,
+    };
+    window.addEventListener('pointermove', movePointerResize, { capture: true, passive: false });
+    window.addEventListener('pointerup', stopPointerResize, true);
+    window.addEventListener('pointercancel', stopPointerResize, true);
+    window.addEventListener('lostpointercapture', stopPointerResize, true);
+  };
+  const resizePanResponder = useMemo(() => PanResponder.create({
+    onStartShouldSetPanResponder: () => true,
+    onMoveShouldSetPanResponder: () => true,
+    onStartShouldSetPanResponderCapture: () => true,
+    onMoveShouldSetPanResponderCapture: () => true,
+    onPanResponderTerminationRequest: () => false,
+    onPanResponderGrant: () => {
+      resizeGestureStartRef.current = { height: mapMenuHeightRef.current };
+    },
+    onPanResponderMove: (_event, gesture) => {
+      const start = resizeGestureStartRef.current;
+      if (start) updateMapMenuHeight(start.height + gesture.dy);
+    },
+    onPanResponderRelease: () => { resizeGestureStartRef.current = null; },
+    onPanResponderTerminate: () => { resizeGestureStartRef.current = null; },
+  }), [updateMapMenuHeight]);
+  useEffect(() => {
+    setMapMenuHeight(current => clampEncounterSettingsHeight(current, winH));
+  }, [winH]);
+  useEffect(() => () => stopPointerResize(), [stopPointerResize]);
 
   const topPad = mobileLandscape
     ? 0
@@ -1777,6 +1851,7 @@ function LocalCombatVisualizerModal(p: CombatVisualizerModalProps) {
         p.onCloseInitiativeTracker();
       }
       setMapSaveNotice('');
+      setMapMenuHeight(defaultEncounterSettingsHeight(winH));
     } else {
       setMapEditor(null);
     }
@@ -1924,6 +1999,7 @@ function LocalCombatVisualizerModal(p: CombatVisualizerModalProps) {
     >
       <View style={{ flex: 1, backgroundColor: c.background, paddingTop: topPad, paddingLeft: sideL, paddingRight: sideR }}>
         {p.overlayContent}
+        <CombatVisualizerRadioWidget topOffset={topPad + (mobileLandscape ? 42 : 48)} />
         <Text testID="combat-visualizer-targeting-step" style={{ display: 'none' }}>
           {targetingStep ?? ''}
         </Text>
@@ -1957,34 +2033,39 @@ function LocalCombatVisualizerModal(p: CombatVisualizerModalProps) {
         {mapMenuOpen ? (
           <View
             testID="combat-visualizer-map-panel"
+            onPointerDown={(event: any) => event.stopPropagation?.()}
+            onPointerMove={(event: any) => event.stopPropagation?.()}
+            onPointerUp={(event: any) => event.stopPropagation?.()}
+            onTouchStart={(event: any) => event.stopPropagation?.()}
+            onTouchMove={(event: any) => event.stopPropagation?.()}
             style={{
               position: 'absolute',
-              top: topPad,
+              top: 0,
               left: 0,
               right: 0,
-              height: mobileLandscape ? Math.min(320, Math.round(winH * 0.68)) : narrow ? '32%' : '34%',
-              maxHeight: mobileLandscape ? Math.min(320, Math.round(winH * 0.68)) : narrow ? '32%' : '34%',
-              flexShrink: 0,
+              height: mapMenuHeight,
+              maxHeight: Math.max(ENCOUNTER_SETTINGS_MIN_HEIGHT, Math.round(winH * 0.85)),
               borderBottomWidth: 1,
               borderBottomColor: c.border,
               backgroundColor: c.background,
               zIndex: 60,
               elevation: 40,
+              flexDirection: 'column',
             }}
           >
+            <View style={{ minHeight: 32, paddingHorizontal: 8, paddingTop: 2, flexDirection: 'row', alignItems: 'center', gap: 8 }}>
+              <Text style={{ flex: 1, color: c.primary, fontSize: 10, fontWeight: '900', letterSpacing: 1 }}>
+                {tr('ENCOUNTER SETTINGS')}
+              </Text>
+              <Touch accessibilityLabel={tr('Close encounter settings')} onPress={() => { setMapMenuOpen(false); setMapEditor(null); }} style={{ padding: 4 }}>
+                <Feather name="x" size={17} color={c.primary} />
+              </Touch>
+            </View>
             <ScrollView
-              style={{ flex: 1 }}
-              contentContainerStyle={{ padding: 8, gap: 8 }}
+              style={{ flex: 1, minHeight: 0 }}
+              contentContainerStyle={{ padding: 8, paddingTop: 2, gap: 8 }}
               keyboardShouldPersistTaps="handled"
             >
-              <View style={{ flexDirection: 'row', alignItems: 'center', gap: 8 }}>
-                <Text style={{ flex: 1, color: c.primary, fontSize: 10, fontWeight: '900', letterSpacing: 1 }}>
-                  {tr('ENCOUNTER SETTINGS')}
-                </Text>
-                <Touch accessibilityLabel={tr('Close encounter settings')} onPress={() => { setMapMenuOpen(false); setMapEditor(null); }} style={{ padding: 4 }}>
-                  <Feather name="x" size={17} color={c.primary} />
-                </Touch>
-              </View>
               <View style={{
                 padding: 9,
                 gap: 8,
@@ -2067,6 +2148,42 @@ function LocalCombatVisualizerModal(p: CombatVisualizerModalProps) {
                 }}
               />
             </ScrollView>
+            <View
+              testID="combat-visualizer-encounter-settings-resize-handle"
+              accessibilityRole="adjustable"
+              accessibilityLabel={tr('Resize encounter settings panel')}
+              accessibilityHint={tr('Drag up or down to resize the panel.')}
+              accessibilityValue={{ min: ENCOUNTER_SETTINGS_MIN_HEIGHT, max: Math.round(winH * 0.85), now: mapMenuHeight }}
+              onAccessibilityAction={event => {
+                const delta = event.nativeEvent.actionName === 'increment' ? 48 : -48;
+                updateMapMenuHeight(mapMenuHeight + delta);
+              }}
+              accessibilityActions={[{ name: 'increment' }, { name: 'decrement' }]}
+              onPointerDown={Platform.OS === 'web' ? beginPointerResize as never : undefined}
+              {...(Platform.OS === 'web' ? {} : resizePanResponder.panHandlers)}
+              onTouchStart={(event: any) => event.stopPropagation?.()}
+              onTouchMove={(event: any) => event.stopPropagation?.()}
+              style={{
+                height: 22,
+                flexShrink: 0,
+                alignItems: 'center',
+                justifyContent: 'center',
+                borderTopWidth: 1,
+                borderTopColor: c.border,
+                backgroundColor: c.card,
+                cursor: Platform.OS === 'web' ? 'ns-resize' : undefined,
+                touchAction: Platform.OS === 'web' ? 'none' : undefined,
+                userSelect: 'none',
+              } as never}
+            >
+              <View pointerEvents="none" style={{
+                width: 44,
+                height: 4,
+                borderRadius: 2,
+                backgroundColor: c.primary,
+                opacity: 0.82,
+              }} />
+            </View>
           </View>
         ) : null}
         <Modal

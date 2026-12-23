@@ -368,16 +368,26 @@ test('encounter picker lists campaign battlefields and exports the active encoun
   assert.match(encounterPresetControls, /pickerMode/);
 });
 
-test('map settings overlay covers the header and initiative strip without displacing them', () => {
+test('encounter settings floats above the battlefield without changing its viewport height', () => {
   const mapPanelStart = visualizer.indexOf('testID="combat-visualizer-map-panel"');
   const initiativeStart = visualizer.indexOf('testID="combat-visualizer-initiative-strip"');
   const panel = visualizer.slice(mapPanelStart, visualizer.indexOf('>\\n            <ScrollView', mapPanelStart));
   assert.ok(mapPanelStart >= 0 && initiativeStart > mapPanelStart);
   assert.match(panel, /position: 'absolute'/);
-  assert.match(panel, /top: topPad/);
+  assert.match(panel, /top: 0/);
+  assert.match(panel, /height: mapMenuHeight/);
   assert.match(panel, /left: 0/);
   assert.match(panel, /right: 0/);
   assert.match(panel, /zIndex: 60/);
+});
+
+test('encounter settings keeps its header pinned and resizes by touch or pointer', () => {
+  assert.match(visualizer, /testID="combat-visualizer-encounter-settings-resize-handle"/);
+  assert.match(visualizer, /PanResponder\.create/);
+  assert.match(visualizer, /onPointerDown=\{Platform\.OS === 'web' \? beginPointerResize/);
+  assert.match(visualizer, /height: 22,[\s\S]*?flexShrink: 0/);
+  assert.match(visualizer, /onTouchStart=\{\(event: any\) => event\.stopPropagation/);
+  assert.match(visualizer, /style=\{\{ flex: 1, minHeight: 0 \}\}/);
 });
 
 test('landscape visualizer stacks header actions above right-side tools when the tracker is closed', () => {

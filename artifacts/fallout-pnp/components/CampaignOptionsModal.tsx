@@ -809,6 +809,8 @@ export default function CampaignOptionsModal({
     setMusicEnabled,
     musicVolume,
     setMusicVolume,
+    combatVisualizerRadioControlsEnabled,
+    setCombatVisualizerRadioControlsEnabled,
     restoreBuiltInBestiaryDefaults,
   } = useApp();
   const previewCombatSound = (source: CombatAudioSource, volume: number) => {
@@ -1369,6 +1371,13 @@ export default function CampaignOptionsModal({
                   value={musicVolume}
                   onValueChange={setMusicVolume}
                   testID="radio-volume"
+                />
+                <PreferenceSwitchRow
+                  label="Combat Visualizer Pop-Up Radio Controls"
+                  description="Show compact playback and local volume controls above the combat board."
+                  value={combatVisualizerRadioControlsEnabled}
+                  onValueChange={setCombatVisualizerRadioControlsEnabled}
+                  testID="combat-visualizer-radio-controls-toggle"
                 />
                 <PreferenceSwitchRow
                   label="Mute Radio on This Device"

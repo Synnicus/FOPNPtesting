@@ -14,6 +14,8 @@ export interface CampaignOptions {
   combatEffectsVolume: number;
   musicEnabled: boolean;
   musicVolume: number;
+  /** Show local playback controls in the Combat Visualizer while Vault Radio is enabled. */
+  combatVisualizerRadioControlsEnabled: boolean;
   /** Give built-in explosive ammo without manual blast zones a temporary 5m radius. */
   missingExplosiveBlastZoneHouseRule: boolean;
   /** Track reserve rounds and consume carried items when they are used. */
@@ -40,6 +42,7 @@ export const DEFAULT_CAMPAIGN_OPTIONS: CampaignOptions = {
   combatEffectsVolume: 1,
   musicEnabled: false,
   musicVolume: 0.5,
+  combatVisualizerRadioControlsEnabled: true,
   missingExplosiveBlastZoneHouseRule: false,
   automaticInventoryTrackingEnabled: false,
   ammoWeightEnabled: false,
@@ -88,6 +91,9 @@ export function normalizeCampaignOptions(value: unknown): CampaignOptions {
     musicVolume: hasValidMusicVolume
       ? options.musicVolume as number
       : DEFAULT_CAMPAIGN_OPTIONS.musicVolume,
+    combatVisualizerRadioControlsEnabled: typeof options.combatVisualizerRadioControlsEnabled === 'boolean'
+      ? options.combatVisualizerRadioControlsEnabled
+      : DEFAULT_CAMPAIGN_OPTIONS.combatVisualizerRadioControlsEnabled,
     missingExplosiveBlastZoneHouseRule: typeof options.missingExplosiveBlastZoneHouseRule === 'boolean'
       ? options.missingExplosiveBlastZoneHouseRule
       : DEFAULT_CAMPAIGN_OPTIONS.missingExplosiveBlastZoneHouseRule,
