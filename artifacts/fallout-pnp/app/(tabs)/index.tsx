@@ -18,6 +18,7 @@ import CharacterAvatar from '@/components/CharacterAvatar';
 import { PortraitCardBackground } from '@/components/PortraitCardBackground';
 import HPBar from '@/components/HPBar';
 import CombatVisualizerModal from '@/components/CombatVisualizerModal';
+import DiceRollerLauncher from '@/components/DiceRollerLauncher';
 import LiveCombatMirror from '@/components/LiveCombatMirror';
 import { useOptionalMultiplayer } from '@/context/MultiplayerContext';
 import type { PlayerCombatActionIntent } from '@/data/multiplayer';
@@ -5561,6 +5562,7 @@ export default function CombatScreen() {
             <Text numberOfLines={1} style={{ flex: 1, minWidth: 0, fontSize: mobileHeaderLayout ? 11 : mobileWebLandscape ? 10 : 11, fontWeight: '900', color: colors.primary, letterSpacing: 1.4 }}>
               {mobileHeaderLayout ? 'COMBAT' : 'COMBAT CALCULATOR'}
             </Text>
+            <DiceRollerLauncher testID="combat-dice-roller-open" />
             <TacticalHeaderIconButton
               icon="clock"
               a11y={combatActive ? `Round ${currentRound} tracker` : 'Initiative and round tracker'}

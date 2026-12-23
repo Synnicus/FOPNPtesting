@@ -26,6 +26,7 @@ import { formatCampaignDuration } from '@/data/campaignTime';
 import CampaignLibraryModal from '@/components/CampaignLibraryModal';
 import CampaignOptionsModal from '@/components/CampaignOptionsModal';
 import CampaignToolsPanel from '@/components/CampaignToolsPanel';
+import DiceRollerLauncher from '@/components/DiceRollerLauncher';
 import CustomRulesPanel from '@/components/CustomRulesPanel';
 import { AppTourTarget } from '@/components/AppTourTarget';
 import { useAppTour } from '@/context/AppTourContext';
@@ -1249,8 +1250,9 @@ export default function CampaignScreen() {
           <View style={{ flexDirection: 'row', alignItems: 'center', gap: 9 }}>
             <Text style={{ fontSize: mobileWebLandscape ? 18 : 22, fontFamily: 'Inter_700Bold', color: colors.primary, letterSpacing: 2, textAlign: 'center' }}>CAMPAIGN</Text>
             <MultiplayerStatusPill compact />
+            <DiceRollerLauncher testID="campaign-dice-roller-open" />
           </View>
-          <View style={{ flexDirection: 'row', alignItems: 'center', gap: 7 }}>
+          <View style={{ flexDirection: 'row', alignItems: 'center', justifyContent: 'flex-end', flexWrap: 'wrap', gap: 7 }}>
             <TouchableOpacity
               accessibilityRole="button"
               accessibilityLabel="Main Menu"

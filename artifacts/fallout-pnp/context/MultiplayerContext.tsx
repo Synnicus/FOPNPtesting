@@ -50,6 +50,13 @@ import {
   type SessionSnapshot,
 } from '@/data/multiplayer';
 import {
+  formatDiceRollLogEntry,
+  isPublicDiceRollRequest,
+  parseDiceFormula,
+  rollDiceFormula,
+  type PublicDiceRollRequest,
+} from '@/data/diceRoller';
+import {
   createRoomCode,
   derivePassphraseRoom,
   detectDiscordActivityContext,
@@ -353,6 +360,8 @@ interface MultiplayerContextValue {
   submitTokenMove: (characterId: string, cell: { q: number; r: number }) => Promise<void>;
   /** Player-to-host, host-validated AP-consuming combat declaration. */
   submitCombatAction: (action: Omit<PlayerCombatActionIntent, 'id'>) => Promise<void>;
+  /** Players request a public roll; the GM rolls it and publishes it through the shared combat log. */
+  submitPublicDiceRoll: (formula: string) => Promise<string>;
   uploadAppearanceImage: (characterId: string, data: string) => Promise<string>;
   uploadAppearanceAsset: (characterId: string, data: string) => Promise<string>;
   submitAppearanceUpdate: (update: Omit<PlayerAppearanceUpdateIntent, 'id'>) => Promise<void>;
@@ -471,6 +480,7 @@ export function MultiplayerProvider({ children }: { children: React.ReactNode })
   const snapshotStateRef = useRef<import('@/context/chunkedState').ChunkedState<SessionSnapshot | null> | null>(null);
   const sheetActionRef = useRef<import('trystero').MessageAction<{ character: AssignedCharacterSheet | null }> | null>(null);
   const requestActionRef = useRef<import('trystero').MessageAction<PlayerDMMessageIntent> | null>(null);
+  const publicDiceRollActionRef = useRef<import('trystero').MessageAction<PublicDiceRollRequest> | null>(null);
   const playerMoveActionRef = useRef<import('trystero').MessageAction<PlayerTokenMoveIntent> | null>(null);
   const playerCombatActionRef = useRef<import('trystero').MessageAction<PlayerCombatActionIntent> | null>(null);
   const playerAssignmentActionRef = useRef<import('trystero').MessageAction<PlayerCharacterAssignmentIntent> | null>(null);
@@ -480,6 +490,11 @@ export function MultiplayerProvider({ children }: { children: React.ReactNode })
   const playerCharacterEditActionRef = useRef<import('trystero').MessageAction<PlayerCharacterEditIntent> | null>(null);
   const pendingCombatActionResultsRef = useRef(new Map<string, {
     resolve: () => void;
+    reject: (error: Error) => void;
+    timeout: ReturnType<typeof setTimeout>;
+  }>());
+  const pendingPublicDiceRollsRef = useRef(new Map<string, {
+    resolve: (message: string) => void;
     reject: (error: Error) => void;
     timeout: ReturnType<typeof setTimeout>;
   }>());
@@ -508,6 +523,8 @@ export function MultiplayerProvider({ children }: { children: React.ReactNode })
   const isHostRef = useRef(false);
   const unsubsRef = useRef<(() => void)[]>([]);
   const requestRateRef = useRef(new Map<string, number[]>());
+  const publicDiceRollRateRef = useRef(new Map<string, number[]>());
+  const seenPublicDiceRollIdsRef = useRef(new Set<string>());
   const seenDMMessageIdsRef = useRef(new Set<string>());
   const intentRateRef = useRef(new Map<string, number[]>());
   const appearanceRateRef = useRef(new Map<string, number[]>());
@@ -792,6 +809,7 @@ export function MultiplayerProvider({ children }: { children: React.ReactNode })
     setReplicaTransferError(null);
     sheetActionRef.current = null;
     requestActionRef.current = null;
+    publicDiceRollActionRef.current = null;
     playerMoveActionRef.current = null;
     playerCombatActionRef.current = null;
     playerAssignmentActionRef.current = null;
@@ -801,6 +819,11 @@ export function MultiplayerProvider({ children }: { children: React.ReactNode })
       clearTimeout(pending.timeout);
       pending.reject(new Error('The multiplayer session closed before the GM confirmed the action.'));
       pendingCombatActionResultsRef.current.delete(id);
+    }
+    for (const [id, pending] of pendingPublicDiceRollsRef.current) {
+      clearTimeout(pending.timeout);
+      pending.reject(new Error('The multiplayer session closed before the GM recorded that roll.'));
+      pendingPublicDiceRollsRef.current.delete(id);
     }
     playerAppearanceActionRef.current = null;
     playerCharacterEditActionRef.current = null;
@@ -815,6 +838,8 @@ export function MultiplayerProvider({ children }: { children: React.ReactNode })
     boardSyncRef.current = null;
     setSyncedView(null);
     requestRateRef.current.clear();
+    publicDiceRollRateRef.current.clear();
+    seenPublicDiceRollIdsRef.current.clear();
     seenDMMessageIdsRef.current.clear();
     intentRateRef.current.clear();
     appearanceRateRef.current.clear();
@@ -1011,6 +1036,7 @@ export function MultiplayerProvider({ children }: { children: React.ReactNode })
       const sheetAction = makeBoundedAction<{ character: AssignedCharacterSheet | null }>('assigned-sheet', { roles: 'admin' });
       const sheetChunkAction = makeBoundedAction<WireChunk>('assigned-sheet-chunk', { roles: 'admin' });
       const requestAction = makeBoundedAction<PlayerDMMessageIntent>('player-dm-message');
+      const publicDiceRollAction = makeBoundedAction<PublicDiceRollRequest>('public-dice-roll');
       const responseAction = makeBoundedAction<PlayerDMResponseIntent>('player-dm-response', { roles: 'admin' });
       const playerMoveAction = makeBoundedAction<PlayerTokenMoveIntent>('player-token-move');
       const playerCombatAction = makeBoundedAction<PlayerCombatActionIntent>('player-combat-action');
@@ -1044,6 +1070,7 @@ export function MultiplayerProvider({ children }: { children: React.ReactNode })
       sheetActionRef.current = sheetAction;
       sheetChunkActionRef.current = sheetChunkAction;
       requestActionRef.current = requestAction;
+      publicDiceRollActionRef.current = publicDiceRollAction;
       responseActionRef.current = responseAction;
       playerMoveActionRef.current = playerMoveAction;
       playerCombatActionRef.current = playerCombatAction;
@@ -1373,6 +1400,37 @@ export function MultiplayerProvider({ children }: { children: React.ReactNode })
       const reportIntent = (peerId: string, result: PlayerIntentResult) => {
         intentResultAction.send(result, { target: peerId }).catch(() => {});
       };
+      unsubsRef.current.push(publicDiceRollAction.onMessage((request, ctx) => {
+        if (!isHostRef.current || ctx.roles.includes('admin') || !isPublicDiceRollRequest(request)) return;
+        const peer = room.getPeers()[ctx.peerId];
+        if (!peer) return;
+        const requestKey = `${ctx.peerId}|${request.id}`;
+        if (seenPublicDiceRollIdsRef.current.has(requestKey)) return;
+        seenPublicDiceRollIdsRef.current.add(requestKey);
+        if (seenPublicDiceRollIdsRef.current.size > 1200) {
+          const oldest = seenPublicDiceRollIdsRef.current.values().next().value;
+          if (oldest) seenPublicDiceRollIdsRef.current.delete(oldest);
+        }
+        const now = Date.now();
+        const recent = (publicDiceRollRateRef.current.get(ctx.peerId) ?? []).filter(timestamp => now - timestamp < 10_000);
+        if (recent.length >= 8) {
+          return reportIntent(ctx.peerId, {
+            id: request.id, ok: false, message: 'Wait a few seconds before rolling again.',
+          });
+        }
+        recent.push(now);
+        publicDiceRollRateRef.current.set(ctx.peerId, recent);
+        const parsed = parseDiceFormula(request.formula);
+        if (!parsed) {
+          return reportIntent(ctx.peerId, { id: request.id, ok: false, message: 'The GM rejected that dice formula.' });
+        }
+        const outcome = rollDiceFormula(parsed.notation);
+        const rollerName = profileRef.current?.getAll()?.[peer.userId ?? '']?.displayName
+          ?? `Player ${peer.userId?.slice(0, 5) ?? ''}`;
+        const logMessage = formatDiceRollLogEntry(rollerName, outcome);
+        latestAppRef.current.addCombatLogEntry(logMessage, 'action');
+        reportIntent(ctx.peerId, { id: request.id, ok: true, message: logMessage.slice(0, 240) });
+      }));
       combatFxActionRef.current = combatFxAction;
       const rememberCombatFx = (event: CombatFxEvent) => {
         if (seenCombatFxIdsRef.current.has(event.id)) return false;
@@ -1888,6 +1946,13 @@ export function MultiplayerProvider({ children }: { children: React.ReactNode })
       unsubsRef.current.push(intentResultAction.onMessage((result, ctx) => {
         if (!isHostSender(ctx.roles) || !validatePlayerIntentResult(result)) return;
         setIntentResult(result);
+        const pendingDiceRoll = pendingPublicDiceRollsRef.current.get(result.id);
+        if (pendingDiceRoll) {
+          clearTimeout(pendingDiceRoll.timeout);
+          pendingPublicDiceRollsRef.current.delete(result.id);
+          if (result.ok) pendingDiceRoll.resolve(result.message);
+          else pendingDiceRoll.reject(new Error(result.message || 'The GM rejected this roll.'));
+        }
         const pending = pendingCombatActionResultsRef.current.get(result.id);
         if (!pending) return;
         clearTimeout(pending.timeout);
@@ -2443,6 +2508,36 @@ export function MultiplayerProvider({ children }: { children: React.ReactNode })
     });
   }, [role]);
 
+  const submitPublicDiceRoll = useCallback(async (formula: string) => {
+    if (role !== 'player') throw new Error('Only connected players need to request a GM dice roll.');
+    const parsed = parseDiceFormula(formula);
+    if (!parsed) throw new Error('Enter a valid formula, such as 2d6+3 (maximum 20 dice).');
+    const action = publicDiceRollActionRef.current;
+    const room = roomRef.current;
+    if (!action || !room) throw new Error('Join a multiplayer session before rolling publicly.');
+    const host = Object.entries(room.getPeers()).find(([, peer]) => peer.roles.includes('admin'));
+    if (!host) throw new Error('The GM host is not connected yet.');
+    const request: PublicDiceRollRequest = {
+      id: `${Date.now()}-${Math.random().toString(36).slice(2, 9)}`,
+      formula: parsed.notation,
+    };
+    if (!isPublicDiceRollRequest(request)) throw new Error('That public dice roll is not valid.');
+    return new Promise<string>((resolve, reject) => {
+      const timeout = setTimeout(() => {
+        pendingPublicDiceRollsRef.current.delete(request.id);
+        reject(new Error('The GM did not confirm the roll. Check the session connection.'));
+      }, 12_000);
+      pendingPublicDiceRollsRef.current.set(request.id, { resolve, reject, timeout });
+      action.send(request, { target: host[0] }).catch(cause => {
+        const pending = pendingPublicDiceRollsRef.current.get(request.id);
+        if (!pending) return;
+        clearTimeout(pending.timeout);
+        pendingPublicDiceRollsRef.current.delete(request.id);
+        reject(cause instanceof Error ? cause : new Error('Could not send this roll to the GM.'));
+      });
+    });
+  }, [role]);
+
   const uploadAppearanceAsset = useCallback(async (characterId: string, data: string) => {
     if (role !== 'player') throw new Error('Only a player client can upload character artwork.');
     const sync = boardSyncRef.current;
@@ -2898,7 +2993,7 @@ export function MultiplayerProvider({ children }: { children: React.ReactNode })
     setRestrictPlayers, setAutoAcceptPlayerSheetEdits, resolveCharacterEdit, submitPlayerCharacterEdit,
     playerForCharacter, voiceUnavailable, lobbyOpen, openLobby, closeLobby,
      hostSession, joinDiscordActivity, openDiscordInvite, joinSession, leaveSession, setDisplayName, setDiscordIdentity, assignCharacter, requestCharacterAssignment, pushCampaignCopy, sendDMMessage,
-     submitTokenMove, submitCombatAction, uploadAppearanceImage, uploadAppearanceAsset, submitAppearanceUpdate, searchFo3Catalog, intentResult,
+     submitTokenMove, submitCombatAction, submitPublicDiceRoll, uploadAppearanceImage, uploadAppearanceAsset, submitAppearanceUpdate, searchFo3Catalog, intentResult,
     requestCombatVisualizer, consumeCombatVisualizerRequest,
     combatVisualizerRequested, combatFxEvents, emitCombatFxEvent, respondToDMMessage,
   };
