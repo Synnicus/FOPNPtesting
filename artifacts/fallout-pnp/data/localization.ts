@@ -47,6 +47,7 @@ import patternsZhHant from './locales/patterns-zh-Hant.json';
 import ammoDeleteUi from './locales/ammo-delete.json';
 import customChemDeleteUi from './locales/custom-chem-delete.json';
 import obstacleLibraryEditorUi from './locales/obstacle-library-editor.json';
+import featureUi from './locales/feature-ui.json';
 
 export const APP_LANGUAGES = [
   { locale: 'en', label: 'English' },
@@ -740,6 +741,9 @@ const vehiclePlacementUiTranslations = vehiclePlacementUi as Partial<Record<AppL
 const obstacleLibraryEditorTranslationData = obstacleLibraryEditorUi as {
   keys: string[];
 } & Partial<Record<AppLocale, string[]>>;
+const featureUiTranslationData = featureUi as {
+  keys: string[];
+} & Partial<Record<AppLocale, string[]>>;
 const mapEditorTranslationData = mapEditorUi as { keys: string[] } & Record<string, string[]>;
 const mapEditorUiTranslations = Object.fromEntries(
   APP_LANGUAGES.filter(({ locale }) => locale !== 'en').map(({ locale }) => [
@@ -762,6 +766,19 @@ const campaignToolChestUiTranslations = Object.fromEntries(
       }
       return [locale, Object.fromEntries(
         campaignToolChestTranslationData.keys.map((key, index) => [key, translatedValues[index]]),
+      )];
+    }),
+) as Partial<Record<AppLocale, Record<string, string>>>;
+const featureUiTranslations = Object.fromEntries(
+  APP_LANGUAGES
+    .filter(({ locale }) => locale !== 'en')
+    .map(({ locale }) => {
+      const translatedValues = featureUiTranslationData[locale];
+      if (!translatedValues || translatedValues.length !== featureUiTranslationData.keys.length) {
+        throw new Error(`Incomplete feature UI translations for ${locale}`);
+      }
+      return [locale, Object.fromEntries(
+        featureUiTranslationData.keys.map((key, index) => [key, translatedValues[index]]),
       )];
     }),
 ) as Partial<Record<AppLocale, Record<string, string>>>;
@@ -821,6 +838,7 @@ const uiSupplementalTranslations = Object.fromEntries(
       ...((combatVisualizerHudUi as Partial<Record<AppLocale, Record<string, string>>>)[locale] ?? {}),
       ...(ammoDeleteUiTranslations[locale] ?? {}),
       ...(customChemDeleteUiTranslations[locale] ?? {}),
+      ...(featureUiTranslations[locale] ?? {}),
     }]),
 ) as Partial<Record<AppLocale, Record<string, string>>>;
 const patternCache = new Map<AppLocale, Array<{ regex: RegExp; placeholderOrder: number[]; translated: string }>>();

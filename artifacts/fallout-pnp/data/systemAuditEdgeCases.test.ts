@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import { readFileSync } from 'node:fs';
+import { URL } from 'node:url';
 import * as THREE from 'three';
 import type { CampaignBarterSession, CampaignCurrency, CampaignMerchantShop, Character } from '../context/types.ts';
 import {
@@ -1580,4 +1581,55 @@ test('Merchant barter transfers stock and Caps reserves in one validated deal', 
   assert.equal(result.characters[0].inventoryWeaponCounts?.rifle, 1);
   assert.equal(result.shops[0].capsReserve, 25);
   assert.equal(result.shops[0].stock[0].quantity, 1);
+});
+
+test('every supported locale has a complete non-empty base catalog and translated feature catalog', () => {
+  const locales = ['fr', 'it', 'de', 'es-ES', 'es-MX', 'ja', 'pl', 'pt-BR', 'ru', 'zh-Hans', 'zh-Hant'];
+  const localeDirectory = new URL('./locales/', import.meta.url);
+  const base = JSON.parse(readFileSync(new URL('fr.json', localeDirectory), 'utf8')) as Record<string, string>;
+  const baseKeys = Object.keys(base).sort();
+  const featureData = JSON.parse(
+    readFileSync(new URL('feature-ui.json', localeDirectory), 'utf8'),
+  ) as { keys: string[] } & Record<string, string[]>;
+  const expectedCapsTerms: Record<string, string> = {
+    fr: 'Capsules',
+    it: 'Tappi',
+    de: 'Kronkorken',
+    'es-ES': 'Chapas',
+    'es-MX': 'Chapas',
+    ja: 'キャップ',
+    pl: 'Kapsle',
+    'pt-BR': 'Tampinhas',
+    ru: 'Крышки',
+    'zh-Hans': '瓶盖',
+    'zh-Hant': '瓶蓋',
+  };
+
+  assert.equal(new Set(featureData.keys).size, featureData.keys.length, 'feature translation keys are unique');
+  for (const locale of locales) {
+    const translations = JSON.parse(
+      readFileSync(new URL(`${locale}.json`, localeDirectory), 'utf8'),
+    ) as Record<string, string>;
+    assert.deepEqual(Object.keys(translations).sort(), baseKeys, `${locale} defines every base translation key`);
+    for (const key of baseKeys) {
+      assert.equal(typeof translations[key], 'string', `${locale} defines a string for “${key}”`);
+      assert.ok(translations[key].trim(), `${locale} does not leave “${key}” empty`);
+    }
+
+    const featureValues = featureData[locale];
+    assert.ok(featureValues, `${locale} has the feature UI catalog`);
+    assert.equal(featureValues.length, featureData.keys.length, `${locale} translates every feature UI key`);
+    featureData.keys.forEach((source, index) => {
+      const translated = featureValues[index];
+      assert.ok(translated?.trim(), `${locale} translates “${source}”`);
+      assert.notEqual(translated, source, `${locale} does not fall back to English for “${source}”`);
+      assert.deepEqual(
+        [...source.matchAll(/\{\d+\}/g)].map(match => match[0]).sort(),
+        [...translated.matchAll(/\{\d+\}/g)].map(match => match[0]).sort(),
+        `${locale} preserves placeholders for “${source}”`,
+      );
+    });
+
+    assert.equal(featureValues[featureData.keys.indexOf('Caps')], expectedCapsTerms[locale]);
+  }
 });
