@@ -8,6 +8,8 @@ import { calculateCombatHudSizing } from '../components/tactical/combatHudSizing
 const testDirectory = dirname(fileURLToPath(import.meta.url));
 const dock = readFileSync(resolve(testDirectory, '../components/tactical/CombatHudDock.tsx'), 'utf8');
 const modal = readFileSync(resolve(testDirectory, '../components/CombatVisualizerModal.tsx'), 'utf8');
+const settingsPanel = readFileSync(resolve(testDirectory, '../components/tactical/SettingsPanel.tsx'), 'utf8');
+const campaignOptions = readFileSync(resolve(testDirectory, '../components/CampaignOptionsModal.tsx'), 'utf8');
 const boardCanvas = readFileSync(resolve(testDirectory, '../components/tactical/BoardCanvas.tsx'), 'utf8');
 const multiplayerVisualizer = readFileSync(resolve(testDirectory, '../components/MultiplayerCombatVisualizer.tsx'), 'utf8');
 const screen = readFileSync(resolve(testDirectory, '../app/(tabs)/index.tsx'), 'utf8');
@@ -111,8 +113,10 @@ test('selected mobile HUD splits the compact combat-log readout from the portrai
   assert.match(dock, /horizontalLayout\s*\?\s*portraitCompact[\s\S]*?Math\.min\(124, Math\.max\(62, Math\.round\(horizontalLayoutWidth \* 0\.16\)\)\)/);
   assert.match(modal, /const portraitCompactHud = mobileHeaderLayout && !mobileLandscape[\s\S]*?const horizontalHudLayout = horizontalLayout \|\| \(floatingHud && !!selectedId\) \|\| portraitCompactHud/);
   assert.match(modal, /portraitCompact=\{portraitCompactHud\}/);
-  assert.match(dock, /testID="combat-hud-movement-style"[\s\S]*?portraitCompact \? option\.compactLabel : option\.label/);
-  assert.match(dock, /portraitCompact \? movementStyleControl : null/);
+  assert.doesNotMatch(dock, /movementStyle|combat-hud-movement-style|GRID SNAP|FREE MOVEMENT/);
+  assert.ok(settingsPanel.indexOf('<MovementModeToggle') < settingsPanel.indexOf('<Section title="TERRAIN IMAGE">'));
+  assert.match(settingsPanel, /testID="combat-map-movement-mode"/);
+  assert.match(campaignOptions, /testID="campaign-gameplay-movement-mode"[\s\S]*?app\.updateTacticalBoard[\s\S]*?withTacticalBoardMovementMode/);
   assert.match(modal, /compact=\{narrow\}/);
   assert.match(modal, /desktop=\{desktopHud\}/);
   assert.match(modal, /landscape=\{floatingHud \|\| desktopHud\}/);

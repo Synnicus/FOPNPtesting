@@ -5,12 +5,14 @@ import { useColors } from '@/hooks/useColors';
 import { ColorControl } from './ModelColorPicker';
 import {
   DEFAULT_TACTICAL_LIGHTING_CONDITION, DEFAULT_TACTICAL_MOON_PHASE,
-  DEFAULT_TACTICAL_NORTH_DIRECTION, TACTICAL_LIGHTING_CONDITIONS, TACTICAL_MOON_PHASES,
-  TACTICAL_NORTH_DIRECTIONS, tacticalLightingPenalty, tacticalTimeOfDayForConditions,
+  DEFAULT_TACTICAL_NORTH_DIRECTION, TACTICAL_MOON_PHASES, TACTICAL_NORTH_DIRECTIONS,
+  TACTICAL_WEATHER_GROUPS, TACTICAL_WEATHER_PRESETS, tacticalLightingPenalty,
+  tacticalTimeOfDayForConditions, tacticalTimeOfDayForWeatherPreset, tacticalWeatherPresetSelection,
+  type TacticalWeatherPresetId,
 } from '@/data/combatLighting';
 import {
   DEFAULT_TACTICAL_GRID_LINE_WIDTH, MAX_BOARD_TOTAL_ASSETS, MAX_TACTICAL_GRID_LINE_WIDTH,
-  MIN_TACTICAL_GRID_LINE_WIDTH, type TacticalBoard,
+  MIN_TACTICAL_GRID_LINE_WIDTH, type TacticalBoard, withTacticalBoardMovementMode,
 } from '@/data/tacticalBoard';
 import { DEFAULT_PILOT_TERRAIN_ID } from '@/data/vehicles';
 import type { FogBrushMode } from '@/data/fogOfWar';
@@ -18,6 +20,7 @@ import { Btn, Label, Note, NumInput, Row, Section, Stepper } from './ui';
 import { tr } from './i18n';
 import { boardImageAssetTotal, pickBoardImage } from './boardAssets';
 import PilotTerrainPicker from './PilotTerrainPicker';
+import MovementModeToggle from './MovementModeToggle';
 
 export default function SettingsPanel(props: {
   board: TacticalBoard; update: (fn: (b: TacticalBoard) => TacticalBoard) => void;
@@ -48,15 +51,31 @@ export default function SettingsPanel(props: {
     }
   };
   const lightingCondition = board.lightingCondition ?? DEFAULT_TACTICAL_LIGHTING_CONDITION;
+  const selectedWeatherPresetId = tacticalWeatherPresetSelection(board.weatherPresetId, lightingCondition);
   const moonPhase = board.moonPhase ?? DEFAULT_TACTICAL_MOON_PHASE;
   const northDirection = board.northDirection ?? DEFAULT_TACTICAL_NORTH_DIRECTION;
-  const automaticTimeOfDay = tacticalTimeOfDayForConditions(lightingCondition, moonPhase);
+  const automaticTimeOfDay = board.weatherPresetId
+    ? tacticalTimeOfDayForWeatherPreset(board.weatherPresetId, moonPhase)
+    : tacticalTimeOfDayForConditions(lightingCondition, moonPhase);
+  const legacyMixedWeather = !board.weatherPresetId && [
+    'light_rain_dust',
+    'medium_rain_dust',
+    'heavy_rain_dust',
+    'downpour_dust_storm_flare',
+    'blizzard_hurricane_tornado',
+  ].includes(lightingCondition);
   const skyboxEnabled = board.skyboxEnabled !== false;
   const weatherLightingEnabled = board.weatherLightingEnabled !== false;
   const fogEnabled = board.fogOfWarEnabled === true;
   const scenePenalty = tacticalLightingPenalty(lightingCondition, moonPhase);
   return (
     <View style={{ gap: 8 }}>
+      <MovementModeToggle
+        value={board.movementMode ?? 'grid-snap'}
+        disabled={props.isGM === false}
+        testID="combat-map-movement-mode"
+        onChange={mode => props.update(current => withTacticalBoardMovementMode(current, mode))}
+      />
       <Section title="TERRAIN IMAGE">
         <Row>
           <Btn icon="image" label="UPLOAD TERRAIN" onPress={() => void upBg()} />
@@ -194,48 +213,57 @@ export default function SettingsPanel(props: {
             />
           ))}
         </Row>
-        <View style={{ gap: 6 }}>
+        <View style={{ gap: 8 }}>
           <Label>{tr('WEATHER / LIGHTING')}</Label>
-          <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: 6 }}>
-            {TACTICAL_LIGHTING_CONDITIONS.map(condition => {
-              const active = lightingCondition === condition.id;
-              return (
-                <Touch
-                  key={condition.id}
-                  testID={`combat-map-lighting-${condition.id}`}
-                  accessibilityRole="button"
-                  accessibilityLabel={tr('{0}, to-hit penalty {1} percent', tr(condition.label), condition.penalty)}
-                  accessibilityState={{ selected: active }}
-                  onPress={() => set({
-                    lightingCondition: condition.id,
-                    timeOfDay: tacticalTimeOfDayForConditions(condition.id, moonPhase),
-                  })}
-                  style={{
-                    width: '48%',
-                    flexGrow: 1,
-                    minHeight: 40,
-                    flexDirection: 'row',
-                    alignItems: 'center',
-                    justifyContent: 'space-between',
-                    gap: 6,
-                    paddingHorizontal: 8,
-                    paddingVertical: 6,
-                    borderWidth: 1,
-                    borderColor: active ? c.primary : c.border,
-                    borderRadius: 8,
-                    backgroundColor: active ? c.primary + '18' : c.background,
-                  }}
-                >
-                  <Text numberOfLines={2} style={{ flex: 1, color: active ? c.primary : c.text, fontSize: 9, fontWeight: '700' }}>
-                    {tr(condition.label)}
-                  </Text>
-                  <Text style={{ color: condition.penalty === 0 ? c.primary : c.destructive, fontSize: 10, fontWeight: '800' }}>
-                    {condition.penalty === 0 ? '0%' : `−${condition.penalty}%`}
-                  </Text>
-                </Touch>
-              );
-            })}
-          </View>
+          {TACTICAL_WEATHER_GROUPS.map(group => (
+            <View key={group.id} style={{ gap: 5 }}>
+              <Label>{tr(group.label)}</Label>
+              <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: 6 }}>
+                {TACTICAL_WEATHER_PRESETS.filter(preset => preset.group === group.id).map(preset => {
+                  const active = selectedWeatherPresetId === preset.id;
+                  return (
+                    <Touch
+                      key={preset.id}
+                      testID={`combat-map-weather-${preset.id}`}
+                      accessibilityRole="button"
+                      accessibilityLabel={tr('{0}, to-hit penalty {1} percent', tr(preset.label), preset.penalty)}
+                      accessibilityState={{ selected: active }}
+                      onPress={() => set({
+                        weatherPresetId: preset.id as TacticalWeatherPresetId,
+                        lightingCondition: preset.lightingCondition,
+                        timeOfDay: tacticalTimeOfDayForWeatherPreset(preset.id, moonPhase),
+                      })}
+                      style={{
+                        width: '48%',
+                        flexGrow: 1,
+                        minHeight: 40,
+                        flexDirection: 'row',
+                        alignItems: 'center',
+                        justifyContent: 'space-between',
+                        gap: 6,
+                        paddingHorizontal: 8,
+                        paddingVertical: 6,
+                        borderWidth: 1,
+                        borderColor: active ? c.primary : c.border,
+                        borderRadius: 8,
+                        backgroundColor: active ? c.primary + '18' : c.background,
+                      }}
+                    >
+                      <Text numberOfLines={2} style={{ flex: 1, color: active ? c.primary : c.text, fontSize: 9, fontWeight: '700' }}>
+                        {tr(preset.label)}
+                      </Text>
+                      <Text style={{ color: preset.penalty === 0 ? c.primary : c.destructive, fontSize: 10, fontWeight: '800' }}>
+                        {preset.penalty === 0 ? '0%' : `−${preset.penalty}%`}
+                      </Text>
+                    </Touch>
+                  );
+                })}
+              </View>
+            </View>
+          ))}
+          {legacyMixedWeather && (
+            <Note>{tr('Older saved maps with combined weather keep their original mixed particles until you choose a new preset.')}</Note>
+          )}
           <Label>{tr('MOON PHASE (ADDITIONAL AT NIGHT)')}</Label>
           <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: 6 }}>
             {TACTICAL_MOON_PHASES.map(phase => {
@@ -249,7 +277,9 @@ export default function SettingsPanel(props: {
                   accessibilityState={{ selected: active }}
                   onPress={() => set({
                     moonPhase: phase.id,
-                    timeOfDay: tacticalTimeOfDayForConditions(lightingCondition, phase.id),
+                    timeOfDay: board.weatherPresetId
+                      ? tacticalTimeOfDayForWeatherPreset(board.weatherPresetId, phase.id)
+                      : tacticalTimeOfDayForConditions(lightingCondition, phase.id),
                   })}
                   style={{
                     width: '48%',

@@ -1,5 +1,13 @@
 // ─── Primitive Types ────────────────────────────────────────────────────────────
 export type DamageType = 'normal' | 'laser' | 'fire' | 'plasma' | 'explosion';
+/**
+ * Campaign-wide timing and initiative options that must survive portable
+ * campaign exports. The fields remain optional when reading older bundles.
+ */
+export interface PortableCampaignStateFields {
+  campaignElapsedMinutes?: number;
+  vehicleMovesOnDriverTurn?: boolean;
+}
 export const AIMED_TARGET_ARCHETYPES = [
   'humanoid',
   'dog',

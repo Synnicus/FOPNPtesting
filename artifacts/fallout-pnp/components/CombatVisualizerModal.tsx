@@ -1519,30 +1519,6 @@ function LocalCombatVisualizerModal(p: CombatVisualizerModalProps) {
       cancelMovement();
     }
   };
-  const setMovementStyle = (style: 'grid-snap' | 'free') => {
-    if (!gm || style === (board.movementMode ?? 'grid-snap')) return;
-    try {
-      app.updateTacticalBoard(current => ({
-        ...current,
-        movementMode: style,
-        tokens: style === 'grid-snap'
-          ? current.tokens.map(token => {
-            const r = Math.max(0, Math.min(current.rows - 1, Math.round(token.r)));
-            if (current.grid === 'square') {
-              return { ...token, q: Math.max(0, Math.min(current.columns - 1, Math.round(token.q))), r };
-            }
-            const rowOffset = Math.floor(r / 2);
-            const column = Math.max(0, Math.min(current.columns - 1, Math.round(token.q) + rowOffset));
-            return { ...token, q: column - rowOffset, r };
-          })
-          : current.tokens,
-      }));
-      cancelMovement();
-      setNotice('');
-    } catch (error) {
-      setNotice(error instanceof Error ? error.message : 'Movement mode could not be changed.');
-    }
-  };
   const handleTokenDrop = (characterId: string, cell: BoardCell, position: BoardCell = cell) => {
     setSelectedId(characterId);
     if (pendingPlacement?.characterId === characterId) {
@@ -3448,9 +3424,6 @@ function LocalCombatVisualizerModal(p: CombatVisualizerModalProps) {
               canMove={canMove}
               movementPreviewAP={movementPreview ? hudCurrentAP - movementPreview.cost : null}
               movementPreviewInvalid={!!movementPreview?.error}
-              movementStyle={board.movementMode ?? 'grid-snap'}
-              canChangeMovementStyle={gm}
-              onMovementStyleChange={setMovementStyle}
               onToggleMove={() => movementMode ? cancelMovement() : beginMovement()}
               onAttack={() => {
                 const characterId = hudCharacter?.id;

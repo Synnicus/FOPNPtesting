@@ -52,6 +52,9 @@ import screenUi from './locales/screen-ui.json';
 import spreadsheetUi from './locales/spreadsheet-ui.json';
 import vehicleTurnOptionUi from './locales/vehicle-turn-option.json';
 import lightingAtmosphereUi from './locales/lighting-atmosphere-ui.json';
+import characterArtUi from './locales/character-art-ui.json';
+import movementModeUi from './locales/movement-mode-ui.json';
+import weatherPresetsUi from './locales/weather-presets-ui.json';
 
 export const APP_LANGUAGES = [
   { locale: 'en', label: 'English' },
@@ -760,6 +763,9 @@ const vehicleTurnOptionTranslationData = vehicleTurnOptionUi as {
 const lightingAtmosphereTranslationData = lightingAtmosphereUi as {
   keys: string[];
 } & Partial<Record<AppLocale, string[]>>;
+const characterArtTranslationData = characterArtUi as {
+  keys: string[];
+} & Partial<Record<AppLocale, string[]>>;
 const mapEditorTranslationData = mapEditorUi as { keys: string[] } & Record<string, string[]>;
 const mapEditorUiTranslations = Object.fromEntries(
   APP_LANGUAGES.filter(({ locale }) => locale !== 'en').map(({ locale }) => [
@@ -818,6 +824,9 @@ const screenUiTranslations = mapLocaleArraysToRecords(screenUiTranslationData, '
 const spreadsheetUiTranslations = mapLocaleArraysToRecords(spreadsheetUiTranslationData, 'spreadsheet UI');
 const vehicleTurnOptionTranslations = mapLocaleArraysToRecords(vehicleTurnOptionTranslationData, 'vehicle turn option');
 const lightingAtmosphereTranslations = mapLocaleArraysToRecords(lightingAtmosphereTranslationData, 'lighting and atmosphere UI');
+const characterArtTranslations = mapLocaleArraysToRecords(characterArtTranslationData, 'character art UI');
+const movementModeUiTranslations = mapLocaleArraysToRecords(movementModeUi, 'movement mode UI');
+const weatherPresetsUiTranslations = mapLocaleArraysToRecords(weatherPresetsUi, 'weather presets UI');
 const appTourUiTranslations = Object.fromEntries(
   APP_LANGUAGES
     .filter(({ locale }) => locale !== 'en')
@@ -839,6 +848,9 @@ const uiSupplementalTranslations = Object.fromEntries(
       ...(spreadsheetUiTranslations[locale] ?? {}),
       ...(vehicleTurnOptionTranslations[locale] ?? {}),
       ...(lightingAtmosphereTranslations[locale] ?? {}),
+      ...(characterArtTranslations[locale] ?? {}),
+      ...(movementModeUiTranslations[locale] ?? {}),
+      ...(weatherPresetsUiTranslations[locale] ?? {}),
       ...(uiSupplementalBase[locale] ?? {}),
       ...(factionReputationUiTranslations[locale] ?? {}),
       ...(factionReputationHelpUiTranslations[locale] ?? {}),

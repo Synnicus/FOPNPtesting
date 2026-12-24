@@ -1,0 +1,62 @@
+{
+  "keys": [
+    "MOVEMENT MODE",
+    "GRID SNAP",
+    "FREE MOVEMENT"
+  ],
+  "fr": [
+    "MODE DE DÉPLACEMENT",
+    "GRILLE",
+    "MOUVEMENT LIBRE"
+  ],
+  "it": [
+    "MODALITÀ DI MOVIMENTO",
+    "GRIGLIA",
+    "MOVIMENTO LIBERO"
+  ],
+  "de": [
+    "BEWEGUNGSMODUS",
+    "RASTER",
+    "FREIE BEWEGUNG"
+  ],
+  "es-ES": [
+    "MODO DE MOVIMIENTO",
+    "AJUSTAR A LA CUADRÍCULA",
+    "MOVIMIENTO LIBRE"
+  ],
+  "es-MX": [
+    "MODO DE MOVIMIENTO",
+    "AJUSTAR A LA CUADRÍCULA",
+    "MOVIMIENTO LIBRE"
+  ],
+  "ja": [
+    "移動モード",
+    "グリッドにスナップ",
+    "自由移動"
+  ],
+  "pl": [
+    "TRYB RUCHU",
+    "PRZYCIĄGAJ DO SIATKI",
+    "SWOBODNY RUCH"
+  ],
+  "pt-BR": [
+    "MODO DE MOVIMENTO",
+    "AJUSTAR À GRADE",
+    "MOVIMENTO LIVRE"
+  ],
+  "ru": [
+    "РЕЖИМ ДВИЖЕНИЯ",
+    "ПРИВЯЗКА К СЕТКЕ",
+    "СВОБОДНОЕ ДВИЖЕНИЕ"
+  ],
+  "zh-Hans": [
+    "移动模式",
+    "网格吸附",
+    "自由移动"
+  ],
+  "zh-Hant": [
+    "移動模式",
+    "網格吸附",
+    "自由移動"
+  ]
+}

@@ -215,13 +215,15 @@ test('map settings group terrain, grid, shared lighting, driving terrain, and vi
 
   const lightingSection = mapSettingsPanel.slice(lightingIndex, visualIndex);
   assert.match(lightingSection, /combat-map-weather-solar-toggle/);
-  assert.match(lightingSection, /TACTICAL_LIGHTING_CONDITIONS\.map/);
+  assert.match(lightingSection, /TACTICAL_WEATHER_GROUPS\.map/);
+  assert.match(lightingSection, /TACTICAL_WEATHER_PRESETS\.filter\(preset => preset\.group === group\.id\)/);
   assert.match(lightingSection, /TACTICAL_MOON_PHASES\.map/);
   assert.match(lightingSection, /PilotTerrainPicker/);
-  assert.match(lightingSection, /tacticalTimeOfDayForConditions\(condition\.id, moonPhase\)/);
+  assert.match(lightingSection, /tacticalTimeOfDayForWeatherPreset\(preset\.id, moonPhase\)/);
   assert.match(lightingSection, /tacticalTimeOfDayForConditions\(lightingCondition, phase\.id\)/);
   assert.match(lightingSection, /timeOfDay: automaticTimeOfDay/);
-  assert.match(board3D, /timeOfDay: tacticalTimeOfDayForConditions\(/);
+  assert.match(board3D, /timeOfDay: board\.weatherPresetId\s*\?/);
+  assert.match(board3D, /weatherPresetId: board\.weatherPresetId/);
   assert.doesNotMatch(mapSettingsPanel, /TACTICAL_TIMES_OF_DAY\.map|TACTICAL_ATMOSPHERE_PRESETS\.map/);
 
   const visualSection = mapSettingsPanel.slice(visualIndex);

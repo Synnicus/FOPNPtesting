@@ -5,9 +5,10 @@ import {
 } from './vehicles.ts';
 import {
   DEFAULT_TACTICAL_LIGHTING_CONDITION, DEFAULT_TACTICAL_MOON_PHASE,
-  DEFAULT_TACTICAL_NORTH_DIRECTION, DEFAULT_TACTICAL_TIME_OF_DAY,
+  DEFAULT_TACTICAL_NORTH_DIRECTION, DEFAULT_TACTICAL_TIME_OF_DAY, DEFAULT_TACTICAL_WEATHER_PRESET_ID,
   isTacticalLightingCondition, isTacticalMoonPhase, isTacticalNorthDirection, isTacticalTimeOfDay,
-  type TacticalLightingCondition, type TacticalMoonPhase, type TacticalTimeOfDay,
+  isTacticalWeatherPresetId,
+  type TacticalLightingCondition, type TacticalMoonPhase, type TacticalTimeOfDay, type TacticalWeatherPresetId,
 } from './combatLighting.ts';
 import { computeInjuryEffects } from './injuries.ts';
 import {
@@ -455,6 +456,8 @@ export interface TacticalBoard {
   /** One map-wide terrain choice used by every vehicle's Pilot check. */
   pilotTerrainId?: PilotTerrainId;
   lightingCondition?: TacticalLightingCondition;
+  /** Separate visual weather preset; old maps omit this and retain their legacy mixed-weather rendering. */
+  weatherPresetId?: TacticalWeatherPresetId;
   moonPhase?: TacticalMoonPhase;
   /** Local 3D environment toggles; false avoids sky/horizon or weather/solar costs. */
   skyboxEnabled?: boolean;
@@ -470,6 +473,27 @@ export interface TacticalBoard {
   cinematicCameraEnabled?: boolean;
   /** Allows the combat visualizer to hide roof surfaces while keeping their walls. */
   roofsHidden?: boolean;
+}
+export function withTacticalBoardMovementMode(
+  board: TacticalBoard,
+  movementMode: BoardMovementMode,
+): TacticalBoard {
+  if ((board.movementMode ?? 'grid-snap') === movementMode) return board;
+  return {
+    ...board,
+    movementMode,
+    tokens: movementMode === 'grid-snap'
+      ? board.tokens.map(token => {
+        const r = Math.max(0, Math.min(board.rows - 1, Math.round(token.r)));
+        if (board.grid === 'square') {
+          return { ...token, q: Math.max(0, Math.min(board.columns - 1, Math.round(token.q))), r };
+        }
+        const rowOffset = Math.floor(r / 2);
+        const column = Math.max(0, Math.min(board.columns - 1, Math.round(token.q) + rowOffset));
+        return { ...token, q: column - rowOffset, r };
+      })
+      : board.tokens,
+  };
 }
 export interface TacticalMap {
   id: string;
@@ -589,6 +613,7 @@ export const createTacticalBoard = (): TacticalBoard => ({
   backgroundScale: 1, tokens: [], obstacles: [], movementTerrain: 1,
   pilotTerrainId: DEFAULT_PILOT_TERRAIN_ID,
   lightingCondition: DEFAULT_TACTICAL_LIGHTING_CONDITION,
+  weatherPresetId: DEFAULT_TACTICAL_WEATHER_PRESET_ID,
   moonPhase: DEFAULT_TACTICAL_MOON_PHASE,
   skyboxEnabled: true,
   weatherLightingEnabled: true,
@@ -697,6 +722,7 @@ export function isTacticalBoard(value: unknown): value is TacticalBoard {
     || (b.cinematicCameraEnabled !== undefined && typeof b.cinematicCameraEnabled !== 'boolean')
     || (b.roofsHidden !== undefined && typeof b.roofsHidden !== 'boolean')
     || (b.lightingCondition !== undefined && !isTacticalLightingCondition(b.lightingCondition))
+    || (b.weatherPresetId !== undefined && !isTacticalWeatherPresetId(b.weatherPresetId))
     || (b.moonPhase !== undefined && !isTacticalMoonPhase(b.moonPhase))
     || (b.skyboxEnabled !== undefined && typeof b.skyboxEnabled !== 'boolean')
     || (b.weatherLightingEnabled !== undefined && typeof b.weatherLightingEnabled !== 'boolean')

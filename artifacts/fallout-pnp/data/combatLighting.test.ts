@@ -10,6 +10,7 @@ test('new tactical boards default to clear sunny conditions with no moon penalty
   const board = createTacticalBoard();
   assert.equal(board.lightingCondition, DEFAULT_TACTICAL_LIGHTING_CONDITION);
   assert.equal(board.moonPhase, DEFAULT_TACTICAL_MOON_PHASE);
+  assert.equal(board.weatherPresetId, 'clear_sunny');
   assert.equal(tacticalLightingPenalty(board.lightingCondition, board.moonPhase), 0);
 });
 
@@ -39,6 +40,7 @@ test('legacy boards and validated weather values remain portable', () => {
   const legacyBoard = { ...board };
   delete legacyBoard.lightingCondition;
   delete legacyBoard.moonPhase;
+  delete legacyBoard.weatherPresetId;
   assert.equal(isTacticalBoard(legacyBoard), true);
 
   assert.equal(isTacticalBoard({ ...board, lightingCondition: 'heavy_rain_dust', moonPhase: 'full' }), true);

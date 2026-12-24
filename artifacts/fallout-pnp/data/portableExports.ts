@@ -29,6 +29,7 @@ import type {
   CampaignCurrency,
   CampaignMerchantShop,
   CampaignLootBatch,
+  PortableCampaignStateFields,
 } from '../context/types.ts';
 import { isKarmaLogEntry, MAX_KARMA, MIN_KARMA } from './karma.ts';
 import { isValidCharacterCaps } from './campaignCaps.ts';
@@ -104,12 +105,16 @@ const SUPPORTED_PORTRAIT_MIME_TYPES = new Set([
   'image/gif',
 ]);
 
-export interface CampaignStateSnapshot {
+export interface CampaignStateSnapshot extends PortableCampaignStateFields {
   tacticalBoard?: TacticalBoard;
   tacticalMaps?: TacticalMap[];
   activeTacticalMapId?: string;
   obstacleLibrary?: ObstacleLibrary;
   campaignName?: string;
+  /** Elapsed campaign time, in integer minutes from the campaign start. */
+  campaignElapsedMinutes?: number;
+  /** Resolve piloted vehicle movement during the assigned driver's initiative turn. */
+  vehicleMovesOnDriverTurn?: boolean;
   radioStations?: RadioStation[];
   activeRadioStationId?: string | null;
   characters: Character[];
@@ -953,6 +958,11 @@ function isCampaignState(value: unknown): value is CampaignStateSnapshot {
         && value.encounterPresets.every(isEncounterPreset)
         && hasUniqueIds(value.encounterPresets)))
     && (value.visualTheme === undefined || value.visualTheme === 'western' || value.visualTheme === 'eastern')
+     && (value.campaignElapsedMinutes === undefined
+       || (isFiniteNumber(value.campaignElapsedMinutes)
+         && Number.isInteger(value.campaignElapsedMinutes)
+         && value.campaignElapsedMinutes >= 0))
+     && (value.vehicleMovesOnDriverTurn === undefined || typeof value.vehicleMovesOnDriverTurn === 'boolean')
     && (value.systemSoundsEnabled === undefined || typeof value.systemSoundsEnabled === 'boolean')
     && (value.combatSoundsEnabled === undefined || typeof value.combatSoundsEnabled === 'boolean')
     && (value.combatVoiceVolume === undefined
@@ -1372,6 +1382,11 @@ function isCompletePortableCampaignState(value: unknown): value is CampaignState
     || (value.tacticalBoard !== undefined && !isTacticalBoard(value.tacticalBoard))
     || (value.obstacleLibrary !== undefined && !isObstacleLibrary(value.obstacleLibrary))
     || (value.tacticalMaps !== undefined && !isTacticalMapCollection(value.tacticalMaps))
+    || (value.campaignElapsedMinutes !== undefined
+      && (!isFiniteNumber(value.campaignElapsedMinutes)
+        || !Number.isInteger(value.campaignElapsedMinutes)
+        || value.campaignElapsedMinutes < 0))
+    || (value.vehicleMovesOnDriverTurn !== undefined && typeof value.vehicleMovesOnDriverTurn !== 'boolean')
     || !obstacleLibraryReferencesValidInCampaign(value.tacticalBoard, value.tacticalMaps, value.obstacleLibrary)
     || (value.activeTacticalMapId !== undefined
       && (typeof value.activeTacticalMapId !== 'string'

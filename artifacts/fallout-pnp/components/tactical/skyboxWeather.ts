@@ -1,10 +1,14 @@
 import * as THREE from 'three';
 import {
+  resolveTacticalWeatherPreset,
   tacticalCelestialAzimuth,
   type TacticalLightingCondition,
   type TacticalMoonPhase,
   type TacticalTimeOfDay,
-} from '@/data/combatLighting';
+  type TacticalWeatherParticleType,
+  type TacticalWeatherPreset,
+  type TacticalWeatherPresetId,
+} from '../../data/combatLighting.ts';
 
 export interface SkyboxWeatherOptions {
   width: number;
@@ -13,6 +17,7 @@ export interface SkyboxWeatherOptions {
   centerZ: number;
   timeOfDay: TacticalTimeOfDay;
   lightingCondition: TacticalLightingCondition;
+  weatherPresetId?: TacticalWeatherPresetId;
   moonPhase: TacticalMoonPhase;
   northDirection: number;
   skyboxEnabled: boolean;
@@ -38,11 +43,14 @@ export interface AtmosphereLighting {
 
 interface ParticleField {
   object: THREE.Points | THREE.LineSegments;
+  kind: TacticalWeatherParticleType;
   origins: Float32Array;
   velocities: Float32Array;
   bounds: number;
   ceiling: number;
   lineLength: number;
+  windAngleDegrees: number;
+  windTiltDegrees: number;
 }
 
 export interface WeatherParticleState {
@@ -127,23 +135,46 @@ function deterministicUnit(seed: number): number {
   return value - Math.floor(value);
 }
 
-function skyPalette(timeOfDay: TacticalTimeOfDay, condition: TacticalLightingCondition): SkyPalette {
+function skyPalette(
+  timeOfDay: TacticalTimeOfDay,
+  condition: TacticalLightingCondition,
+  weatherPreset: TacticalWeatherPreset,
+): SkyPalette {
   const base = { ...SKY_PALETTES[timeOfDay] };
-  if (condition === 'light_clouds' || condition === 'medium_clouds' || condition === 'heavy_clouds') {
-    const cloudMix = condition === 'heavy_clouds' ? 0.62 : condition === 'medium_clouds' ? 0.34 : 0.16;
+  const sceneCondition = weatherPreset.sceneLightingCondition || condition;
+  if (sceneCondition === 'light_clouds' || sceneCondition === 'medium_clouds' || sceneCondition === 'heavy_clouds') {
+    const cloudMix = sceneCondition === 'heavy_clouds' ? 0.62 : sceneCondition === 'medium_clouds' ? 0.34 : 0.16;
     base.zenith = lerpColor(base.zenith, '#687277', cloudMix).getStyle();
     base.horizon = lerpColor(base.horizon, '#81827a', cloudMix * 0.86).getStyle();
     base.fog = lerpColor(base.fog, '#85847b', cloudMix * 0.9).getStyle();
-  } else if (condition === 'total_cave_darkness') {
+  } else if (sceneCondition === 'total_cave_darkness') {
     base.zenith = '#030508';
     base.horizon = '#090c10';
     base.fog = '#080b0e';
     base.ambientIntensity = 0.1;
-  } else if (condition === 'bad_indoor_light' || condition === 'medium_lit_building') {
+  } else if (sceneCondition === 'bad_indoor_light' || sceneCondition === 'medium_lit_building') {
     base.zenith = lerpColor(base.zenith, '#34332e', 0.7).getStyle();
     base.horizon = lerpColor(base.horizon, '#575044', 0.55).getStyle();
     base.fog = '#49463d';
     base.fogDensity = Math.max(base.fogDensity, 0.006);
+  }
+  if (weatherPreset.skyTint) {
+    const amount = weatherPreset.skyTintStrength ?? 0.35;
+    base.zenith = lerpColor(base.zenith, weatherPreset.skyTint, amount).getStyle();
+    base.horizon = lerpColor(base.horizon, weatherPreset.skyTint, Math.min(1, amount + 0.12)).getStyle();
+  }
+  if (weatherPreset.fogTint) base.fog = weatherPreset.fogTint;
+  if (weatherPreset.fogDensity !== undefined) {
+    base.fogDensity = Math.max(base.fogDensity, weatherPreset.fogDensity);
+  }
+  if (weatherPreset.radioactive) {
+    const green = weatherPreset.skyTint ?? '#4caf35';
+    base.ambientColor = lerpColor(base.ambientColor, green, 0.56).getStyle();
+    base.keyColor = lerpColor(base.keyColor, '#8edb48', 0.72).getStyle();
+    base.fillColor = lerpColor(base.fillColor, '#70b947', 0.66).getStyle();
+    base.ambientIntensity = Math.max(base.ambientIntensity, 0.34);
+    base.keyIntensity = Math.max(base.keyIntensity, 0.82);
+    base.fillIntensity = Math.max(base.fillIntensity, 0.22);
   }
   return base;
 }
@@ -295,29 +326,26 @@ function makeRidgeRing(centerX: number, centerZ: number, radius: number, palette
   return group;
 }
 
-function weatherLevel(condition: TacticalLightingCondition): number {
-  switch (condition) {
-    case 'light_rain_dust': return 0.35;
-    case 'medium_rain_dust': return 0.55;
-    case 'heavy_rain_dust': return 0.78;
-    case 'downpour_dust_storm_flare': return 1;
-    case 'blizzard_hurricane_tornado': return 0.9;
-    default: return 0;
-  }
-}
-
 function particleField(
   count: number,
   bounds: number,
   ceiling: number,
-  kind: 'rain' | 'dust' | 'snow' | 'radstorm',
+  kind: Exclude<TacticalWeatherParticleType, 'none' | 'legacy-mixed'>,
   color: string,
   seed: number,
+  motion: Pick<TacticalWeatherPreset, 'windAngleDegrees' | 'windTiltDegrees' | 'windSpeed' | 'fallSpeed'>,
 ): ParticleField {
   const isRain = kind === 'rain';
   const origins = new Float32Array(count * 3);
   const velocities = new Float32Array(count * 3);
-  const renderedPositions = new Float32Array(count * (isRain ? 6 : 3));
+  const renderedPositions = new Float32Array(count * (isRain ? 12 : 3));
+  const renderedColors = isRain ? new Float32Array(count * 12) : null;
+  const slateRain = new THREE.Color('#42545b');
+  const phosphorRain = new THREE.Color('#c2d8d4');
+  const rainLength = 0.76;
+  const windAngle = THREE.MathUtils.degToRad(motion.windAngleDegrees);
+  const windX = Math.cos(windAngle);
+  const windZ = Math.sin(windAngle);
   for (let index = 0; index < count; index++) {
     const x = (deterministicUnit(index + seed) * 2 - 1) * bounds;
     const y = deterministicUnit(index + seed + 101) * ceiling;
@@ -326,31 +354,60 @@ function particleField(
     origins[index * 3 + 1] = y;
     origins[index * 3 + 2] = z;
     if (kind === 'rain') {
-      velocities[index * 3] = -3.2;
-      velocities[index * 3 + 1] = -11 - deterministicUnit(index + seed + 311) * 5;
-      velocities[index * 3 + 2] = 1.2;
+      const fallSpeed = motion.fallSpeed || 13;
+      const horizontalSpeed = Math.tan(THREE.MathUtils.degToRad(motion.windTiltDegrees)) * fallSpeed;
+      velocities[index * 3] = windX * horizontalSpeed;
+      velocities[index * 3 + 1] = -fallSpeed;
+      velocities[index * 3 + 2] = windZ * horizontalSpeed;
     } else if (kind === 'dust') {
-      velocities[index * 3] = 1.1 + deterministicUnit(index + seed + 317) * 2.4;
+      const gust = motion.windSpeed * (0.78 + deterministicUnit(index + seed + 317) * 0.44);
+      velocities[index * 3] = windX * gust + (deterministicUnit(index + seed + 503) - 0.5) * 0.42;
       velocities[index * 3 + 1] = (deterministicUnit(index + seed + 401) - 0.5) * 0.9;
-      velocities[index * 3 + 2] = 0.5;
+      velocities[index * 3 + 2] = windZ * gust + (deterministicUnit(index + seed + 701) - 0.5) * 0.42;
+    } else if (kind === 'snow') {
+      const fallSpeed = motion.fallSpeed * (0.72 + deterministicUnit(index + seed + 401) * 0.56);
+      const tiltedSpeed = Math.tan(THREE.MathUtils.degToRad(motion.windTiltDegrees)) * fallSpeed;
+      const horizontalSpeed = motion.windSpeed + tiltedSpeed;
+      velocities[index * 3] = windX * horizontalSpeed + (deterministicUnit(index + seed + 317) - 0.5) * 0.55;
+      velocities[index * 3 + 1] = -fallSpeed;
+      velocities[index * 3 + 2] = windZ * horizontalSpeed + (deterministicUnit(index + seed + 503) - 0.5) * 0.55;
     } else {
-      velocities[index * 3] = (deterministicUnit(index + seed + 317) - 0.5) * (kind === 'snow' ? 1.6 : 2.4);
-      velocities[index * 3 + 1] = -(0.7 + deterministicUnit(index + seed + 401) * (kind === 'snow' ? 1.2 : 2.5));
-      velocities[index * 3 + 2] = (deterministicUnit(index + seed + 503) - 0.5) * 1.4;
+      const gust = motion.windSpeed * (0.78 + deterministicUnit(index + seed + 317) * 0.44);
+      velocities[index * 3] = windX * gust + (deterministicUnit(index + seed + 503) - 0.5) * 0.35;
+      velocities[index * 3 + 1] = -(0.25 + deterministicUnit(index + seed + 401) * 0.9);
+      velocities[index * 3 + 2] = windZ * gust + (deterministicUnit(index + seed + 701) - 0.5) * 0.35;
     }
-    renderedPositions[index * (isRain ? 6 : 3)] = x;
-    renderedPositions[index * (isRain ? 6 : 3) + 1] = y;
-    renderedPositions[index * (isRain ? 6 : 3) + 2] = z;
     if (isRain) {
-      renderedPositions[index * 6 + 3] = x + 0.12;
-      renderedPositions[index * 6 + 4] = y + 0.7;
-      renderedPositions[index * 6 + 5] = z - 0.05;
+      const positionOffset = index * 12;
+      renderedPositions.set([
+        x - 0.025, y, z,
+        x - 0.025, y + rainLength, z,
+        x + 0.025, y, z,
+        x + 0.025, y + rainLength * 0.78, z,
+      ], positionOffset);
+      const colorOffset = index * 12;
+      slateRain.toArray(renderedColors!, colorOffset);
+      slateRain.toArray(renderedColors!, colorOffset + 3);
+      phosphorRain.toArray(renderedColors!, colorOffset + 6);
+      phosphorRain.toArray(renderedColors!, colorOffset + 9);
+    } else {
+      renderedPositions[index * 3] = x;
+      renderedPositions[index * 3 + 1] = y;
+      renderedPositions[index * 3 + 2] = z;
     }
   }
   const geometry = new THREE.BufferGeometry();
   geometry.setAttribute('position', new THREE.BufferAttribute(renderedPositions, 3));
+  if (renderedColors) geometry.setAttribute('color', new THREE.BufferAttribute(renderedColors, 3));
   const material = isRain
-    ? new THREE.LineBasicMaterial({ color, transparent: true, opacity: 0.48, depthWrite: false })
+    ? new THREE.LineBasicMaterial({
+      color: '#ffffff',
+      vertexColors: true,
+      transparent: true,
+      opacity: 0.62,
+      depthWrite: false,
+      toneMapped: false,
+    })
     : new THREE.PointsMaterial({
       color,
       size: kind === 'dust' ? 1.45 : 1.8,
@@ -363,39 +420,56 @@ function particleField(
     ? new THREE.LineSegments(geometry, material as THREE.LineBasicMaterial)
     : new THREE.Points(geometry, material as THREE.PointsMaterial);
   object.frustumCulled = false;
-  return { object, origins, velocities, bounds, ceiling, lineLength: isRain ? 0.7 : 0 };
+  return {
+    object,
+    kind,
+    origins,
+    velocities,
+    bounds,
+    ceiling,
+    lineLength: isRain ? rainLength : 0,
+    windAngleDegrees: motion.windAngleDegrees,
+    windTiltDegrees: motion.windTiltDegrees,
+  };
 }
 
 function makeWeatherParticles(
   options: SkyboxWeatherOptions,
-  palette: SkyPalette,
-  radius: number,
+  preset: TacticalWeatherPreset,
 ): { group: THREE.Group; state: WeatherParticleState | null } {
   const group = new THREE.Group();
   group.name = 'procedural-weather';
-  const level = weatherLevel(options.lightingCondition);
-  if (level <= 0) return { group, state: null };
-  const bounds = Math.max(24, radius * 0.72);
+  if (preset.particleType === 'none' || preset.intensity <= 0) return { group, state: null };
+  const bounds = Math.max(14, Math.hypot(options.width, options.depth) * 0.55);
   const ceiling = 34;
   const fields: ParticleField[] = [];
   const center = new THREE.Vector3(options.centerX, 0, options.centerZ);
-  const radioactiveStorm = options.lightingCondition === 'blizzard_hurricane_tornado'
-    && options.timeOfDay === 'night' && options.moonPhase === 'new';
-  if (options.lightingCondition === 'blizzard_hurricane_tornado') {
-    fields.push(particleField(
-      Math.round(180 + 120 * level), bounds, ceiling,
-      radioactiveStorm ? 'radstorm' : 'snow',
-      radioactiveStorm ? '#9cdb74' : '#dce6dc',
-      41,
-    ));
-    if (radioactiveStorm) {
-      fields.push(particleField(100, bounds, ceiling, 'dust', options.themeAccent, 813));
-    }
-  } else {
-    const rainCount = Math.round(90 + 220 * level);
-    const dustCount = Math.round(70 + 140 * level);
-    fields.push(particleField(rainCount, bounds, ceiling, 'rain', palette.star, 71));
-    fields.push(particleField(dustCount, bounds, ceiling, 'dust', options.themeAccent, 127));
+  const legacy = preset.id.startsWith('legacy-');
+  const make = (
+    kind: 'rain' | 'dust' | 'snow' | 'radstorm',
+    count: number,
+    seed: number,
+    color: string,
+  ) => fields.push(particleField(count, bounds, ceiling, kind, color, seed, preset));
+
+  switch (preset.particleType) {
+    case 'rain':
+      make('rain', Math.round(70 + 270 * preset.intensity), 71, preset.particleColor);
+      break;
+    case 'dust':
+      make('dust', Math.round(50 + 240 * preset.intensity), 127, preset.particleColor);
+      break;
+    case 'snow':
+      make('snow', Math.round(100 + 200 * preset.intensity), 41, preset.particleColor);
+      break;
+    case 'radstorm':
+      make('radstorm', Math.round((legacy ? 180 : 140) + (legacy ? 120 : 240) * preset.intensity), 211, preset.particleColor);
+      make('dust', legacy ? 100 : Math.round(70 + 110 * preset.intensity), 813, preset.particleColor);
+      break;
+    case 'legacy-mixed':
+      make('rain', Math.round(90 + 220 * preset.intensity), 71, '#c2d8d4');
+      make('dust', Math.round(70 + 140 * preset.intensity), 127, options.themeAccent);
+      break;
   }
   for (const field of fields) {
     field.object.position.copy(center);
@@ -407,8 +481,14 @@ function makeWeatherParticles(
 export function buildSkyboxWeather(options: SkyboxWeatherOptions): SkyboxWeatherScene {
   const group = new THREE.Group();
   group.name = 'combat-atmosphere';
-  const palette = skyPalette(options.timeOfDay, options.lightingCondition);
-  const level = weatherLevel(options.lightingCondition);
+  const weatherPreset = resolveTacticalWeatherPreset(
+    options.weatherPresetId,
+    options.lightingCondition,
+    options.timeOfDay,
+    options.moonPhase,
+  );
+  const palette = skyPalette(options.timeOfDay, options.lightingCondition, weatherPreset);
+  const level = weatherPreset.intensity;
   const maxDimension = Math.max(options.width, options.depth);
   const horizonRadius = clamp(maxDimension * 1.8, 180, 260);
   const skyRadius = clamp(maxDimension * 4, 500, 920);
@@ -426,15 +506,15 @@ export function buildSkyboxWeather(options: SkyboxWeatherOptions): SkyboxWeather
     skirt = new THREE.Mesh(groundGeometry, groundMaterial);
     skirt.name = 'outer-wasteland-skirt';
     skirt.rotation.x = -Math.PI / 2;
-    skirt.position.set(options.centerX, -0.025, options.centerZ);
+    skirt.position.set(options.centerX, -0.04, options.centerZ);
     skirt.receiveShadow = options.weatherLightingEnabled;
     group.add(skirt);
 
     const edgePoints = [
-      new THREE.Vector3(-0.5, 0.003, -0.5),
-      new THREE.Vector3(options.width - 0.5, 0.003, -0.5),
-      new THREE.Vector3(options.width - 0.5, 0.003, options.depth - 0.5),
-      new THREE.Vector3(-0.5, 0.003, options.depth - 0.5),
+      new THREE.Vector3(-0.5, 0.015, -0.5),
+      new THREE.Vector3(options.width - 0.5, 0.015, -0.5),
+      new THREE.Vector3(options.width - 0.5, 0.015, options.depth - 0.5),
+      new THREE.Vector3(-0.5, 0.015, options.depth - 0.5),
     ];
     const boundary = new THREE.LineLoop(
       new THREE.BufferGeometry().setFromPoints(edgePoints),
@@ -460,7 +540,7 @@ export function buildSkyboxWeather(options: SkyboxWeatherOptions): SkyboxWeather
   }
 
   const weather = options.weatherLightingEnabled
-    ? makeWeatherParticles(options, palette, horizonRadius)
+    ? makeWeatherParticles(options, weatherPreset)
     : { group: new THREE.Group(), state: null };
   group.add(weather.group);
 
@@ -476,9 +556,12 @@ export function buildSkyboxWeather(options: SkyboxWeatherOptions): SkyboxWeather
   const keyIntensity = options.timeOfDay === 'night'
     ? moonIntensity[options.moonPhase]
     : palette.keyIntensity;
-  const keyColor = options.timeOfDay === 'night' ? palette.moon : palette.keyColor;
+  const keyColor = weatherPreset.radioactive
+    ? palette.keyColor
+    : options.timeOfDay === 'night' ? palette.moon : palette.keyColor;
   const fogDensity = options.weatherLightingEnabled
-    ? palette.fogDensity + level * 0.0038
+    ? Math.max(palette.fogDensity, weatherPreset.fogDensity ?? 0)
+      + (weatherPreset.id.startsWith('legacy-') ? level * 0.0038 : 0)
     : 0;
   const lighting: AtmosphereLighting = {
     skyBackground: new THREE.Color(options.skyboxEnabled ? palette.horizon : options.themeBackground),
@@ -527,10 +610,17 @@ export function applyBuiltInTerrainToSkirt(
   skirt.material.needsUpdate = true;
 }
 
-export function updateWeatherParticles(state: WeatherParticleState | null, deltaSeconds: number): void {
+export function updateWeatherParticles(
+  state: WeatherParticleState | null,
+  deltaSeconds: number,
+  centerX?: number,
+  centerZ?: number,
+): void {
   if (!state || deltaSeconds <= 0) return;
   const delta = Math.min(0.06, deltaSeconds);
   for (const field of state.fields) {
+    if (centerX !== undefined) field.object.position.x = centerX;
+    if (centerZ !== undefined) field.object.position.z = centerZ;
     const attribute = field.object.geometry.getAttribute('position') as THREE.BufferAttribute;
     const positions = attribute.array as Float32Array;
     const isRain = field.object instanceof THREE.LineSegments;
@@ -549,14 +639,21 @@ export function updateWeatherParticles(state: WeatherParticleState | null, delta
       if (field.origins[offset] < -field.bounds) field.origins[offset] = field.bounds;
       if (field.origins[offset + 2] > field.bounds) field.origins[offset + 2] = -field.bounds;
       if (field.origins[offset + 2] < -field.bounds) field.origins[offset + 2] = field.bounds;
-      const outputOffset = index * (isRain ? 6 : 3);
+      const outputOffset = index * (isRain ? 12 : 3);
       positions[outputOffset] = field.origins[offset];
       positions[outputOffset + 1] = field.origins[offset + 1];
       positions[outputOffset + 2] = field.origins[offset + 2];
       if (isRain) {
-        positions[outputOffset + 3] = field.origins[offset] + 0.12;
+        positions[outputOffset] -= 0.025;
+        positions[outputOffset + 3] = field.origins[offset] - 0.025;
         positions[outputOffset + 4] = field.origins[offset + 1] + field.lineLength;
-        positions[outputOffset + 5] = field.origins[offset + 2] - 0.05;
+        positions[outputOffset + 5] = field.origins[offset + 2];
+        positions[outputOffset + 6] = field.origins[offset] + 0.025;
+        positions[outputOffset + 7] = field.origins[offset + 1];
+        positions[outputOffset + 8] = field.origins[offset + 2];
+        positions[outputOffset + 9] = field.origins[offset] + 0.025;
+        positions[outputOffset + 10] = field.origins[offset + 1] + field.lineLength * 0.78;
+        positions[outputOffset + 11] = field.origins[offset + 2];
       }
     }
     attribute.needsUpdate = true;

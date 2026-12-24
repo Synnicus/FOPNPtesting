@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
-import { readFileSync } from 'node:fs';
+import { readFileSync, readdirSync } from 'node:fs';
 import { URL } from 'node:url';
 import * as ts from 'typescript';
 import * as THREE from 'three';
@@ -69,6 +69,7 @@ import {
   previewFreeWalking,
   resolveImmediateDriverVehicleMovement,
   tokenObstacleSupportElevation,
+  withTacticalBoardMovementMode,
   type BoardObstacle,
   obstacleLibraryReferencesValidInCampaign,
   type ObstacleLibrary,
@@ -82,12 +83,22 @@ import {
 import { shouldUseFo3CharacterModel } from './fo3/appearance.ts';
 import {
   TACTICAL_ATMOSPHERE_PRESETS,
+  TACTICAL_LIGHTING_CONDITIONS,
+  TACTICAL_WEATHER_GROUPS,
+  TACTICAL_WEATHER_PRESETS,
+  isTacticalWeatherPresetId,
+  resolveTacticalWeatherPreset,
   tacticalCelestialAzimuth,
+  tacticalLightingPenalty,
   tacticalTimeOfDayForConditions,
+  tacticalTimeOfDayForWeatherPreset,
+  type TacticalWeatherPresetId,
 } from './combatLighting.ts';
+import { buildSkyboxWeather } from '../components/tactical/skyboxWeather.ts';
 import {
   applyValidatedDelta, buildSyncBoardView, diffBoardView, isSyncBoardView,
 } from './multiplayerSync.ts';
+import { createCampaignBundle, parseCampaignFile } from './portableExports.ts';
 import { computeBoardFogState, fogCellKey, perceptionVisionBonus } from './fogOfWar.ts';
 import { advanceAppTourStep, APP_TOUR_TOPICS } from './appTour.ts';
 import { createVehicleInitiativeEntry, syncVehicleInitiativeEntries } from './initiativeSync.ts';
@@ -1168,11 +1179,154 @@ test('3D solar time follows the selected map lighting condition and moon phase',
   assert.equal(tacticalTimeOfDayForConditions('total_cave_darkness', 'none'), 'night');
 });
 
+test('split weather presets retain the exact inherited combat to-hit penalties', () => {
+  const expectedPenalties: Record<string, number> = {
+    clear_sunny: 0,
+    light_clouds: 5,
+    medium_clouds: 10,
+    heavy_clouds: 15,
+    medium_lit_building: 20,
+    bad_indoor_light: 50,
+    cave_with_flare: 80,
+    total_cave_darkness: 200,
+    light_rain: 30,
+    medium_rain: 40,
+    heavy_rain: 60,
+    downpour: 80,
+    hurricane_tornado: 150,
+    light_dust: 30,
+    medium_dust: 40,
+    heavy_dust: 60,
+    dust_storm: 80,
+    rad_storm: 80,
+    snowing: 30,
+    blizzard: 150,
+  };
+  assert.deepEqual(
+    Object.keys(expectedPenalties).sort(),
+    TACTICAL_WEATHER_PRESETS.map(preset => preset.id).sort(),
+  );
+  for (const preset of TACTICAL_WEATHER_PRESETS) {
+    assert.equal(isTacticalWeatherPresetId(preset.id), true);
+    assert.equal(preset.penalty, expectedPenalties[preset.id], `${preset.label} keeps its assigned manual penalty`);
+    assert.equal(
+      tacticalLightingPenalty(preset.lightingCondition, 'none'),
+      expectedPenalties[preset.id],
+      `${preset.label} maps to the same existing combat condition`,
+    );
+  }
+  assert.deepEqual(TACTICAL_WEATHER_GROUPS.map(group => group.id), ['lighting', 'rain', 'dust', 'snow']);
+});
+
+test('older combined weather condition IDs still deserialize and preserve mixed weather', () => {
+  const legacyIds = TACTICAL_LIGHTING_CONDITIONS.map(condition => condition.id);
+  for (const lightingCondition of legacyIds) {
+    const oldBoard = { ...createTacticalBoard(), lightingCondition };
+    delete oldBoard.weatherPresetId;
+    assert.equal(isTacticalBoard(oldBoard), true, `${lightingCondition} remains valid without a new preset field`);
+  }
+  for (const lightingCondition of [
+    'light_rain_dust',
+    'medium_rain_dust',
+    'heavy_rain_dust',
+    'downpour_dust_storm_flare',
+  ] as const) {
+    const resolved = resolveTacticalWeatherPreset(
+      undefined,
+      lightingCondition,
+      tacticalTimeOfDayForConditions(lightingCondition, 'none'),
+      'none',
+    );
+    assert.equal(resolved.particleType, 'legacy-mixed', `${lightingCondition} keeps the prior rain and dust effects`);
+  }
+  const oldBlizzard = resolveTacticalWeatherPreset(
+    undefined,
+    'blizzard_hurricane_tornado',
+    'night',
+    'new',
+  );
+  assert.equal(oldBlizzard.particleType, 'radstorm', 'the legacy night/new-moon radstorm remains recognizable');
+  assert.equal(isTacticalBoard({ ...createTacticalBoard(), weatherPresetId: 'monsoon' }), false);
+});
+
+test('weather presets emit distinct particles and apply their configured wind angles', () => {
+  const baseOptions = {
+    width: 18,
+    depth: 14,
+    centerX: 8.5,
+    centerZ: 6.5,
+    moonPhase: 'none' as const,
+    northDirection: 0,
+    skyboxEnabled: false,
+    weatherLightingEnabled: true,
+    themeBackground: '#170E02',
+    themeCard: '#24180a',
+    themeAccent: '#98bd55',
+  };
+  const expectedKinds: Record<string, string[]> = {
+    clear_sunny: [],
+    light_clouds: [],
+    medium_clouds: [],
+    heavy_clouds: [],
+    medium_lit_building: [],
+    bad_indoor_light: [],
+    cave_with_flare: [],
+    total_cave_darkness: [],
+    light_rain: ['rain'],
+    medium_rain: ['rain'],
+    heavy_rain: ['rain'],
+    downpour: ['rain'],
+    hurricane_tornado: ['rain'],
+    light_dust: ['dust'],
+    medium_dust: ['dust'],
+    heavy_dust: ['dust'],
+    dust_storm: ['dust'],
+    rad_storm: ['radstorm', 'dust'],
+    snowing: ['snow'],
+    blizzard: ['snow'],
+  };
+
+  for (const preset of TACTICAL_WEATHER_PRESETS) {
+    const scene = buildSkyboxWeather({
+      ...baseOptions,
+      timeOfDay: tacticalTimeOfDayForWeatherPreset(preset.id, 'none'),
+      lightingCondition: preset.lightingCondition,
+      weatherPresetId: preset.id as TacticalWeatherPresetId,
+    });
+    const fields = scene.particles?.fields ?? [];
+    assert.deepEqual(
+      fields.map(field => field.kind).sort(),
+      [...expectedKinds[preset.id]].sort(),
+      `${preset.label} produces only its specified particle type`,
+    );
+    for (const field of fields) {
+      assert.equal(field.windAngleDegrees, preset.windAngleDegrees, `${preset.label} uses its wind direction`);
+      assert.equal(field.windTiltDegrees, preset.windTiltDegrees, `${preset.label} uses its rain/snow tilt`);
+    }
+  }
+  const radStorm = TACTICAL_WEATHER_PRESETS.find(preset => preset.id === 'rad_storm')!;
+  const radStormScene = buildSkyboxWeather({
+    ...baseOptions,
+    skyboxEnabled: true,
+    timeOfDay: 'dusk',
+    lightingCondition: radStorm.lightingCondition,
+    weatherPresetId: 'rad_storm',
+  });
+  assert.equal(radStormScene.lighting.fog?.color.getHexString(), '71b947');
+  assert.ok(radStormScene.lighting.ambientColor.g > radStormScene.lighting.ambientColor.r);
+  assert.ok(radStormScene.lighting.skyBackground.g > radStormScene.lighting.skyBackground.r);
+
+  const windyRain = TACTICAL_WEATHER_PRESETS.find(preset => preset.id === 'hurricane_tornado')!;
+  const calmRain = TACTICAL_WEATHER_PRESETS.find(preset => preset.id === 'light_rain')!;
+  assert.equal(calmRain.windTiltDegrees, 0);
+  assert.ok(windyRain.windTiltDegrees > 45, 'hurricane rain is angled sharply across the board');
+});
+
 test('new TacticalBoard atmosphere defaults survive JSON and multiplayer board serialization', () => {
   const board = createTacticalBoard();
   assert.deepEqual(
-    [board.skyboxEnabled, board.weatherLightingEnabled, board.timeOfDay, board.northDirection],
-    [true, true, 'day', 0],
+    [board.skyboxEnabled, board.weatherLightingEnabled, board.timeOfDay, board.northDirection, board.weatherPresetId],
+    [true, true, 'day', 0, 'clear_sunny'],
   );
   const serializedBoard = JSON.parse(JSON.stringify(board));
   assert.equal(isTacticalBoard(serializedBoard), true);
@@ -1183,14 +1337,20 @@ test('new TacticalBoard atmosphere defaults survive JSON and multiplayer board s
   }).view;
   assert.equal(isSyncBoardView(view), true);
   assert.deepEqual(
-    [view.board.skyboxEnabled, view.board.weatherLightingEnabled, view.board.timeOfDay, view.board.northDirection],
-    [true, true, 'day', 0],
+    [view.board.skyboxEnabled, view.board.weatherLightingEnabled, view.board.timeOfDay, view.board.northDirection, view.board.weatherPresetId],
+    [true, true, 'day', 0, 'clear_sunny'],
   );
   const rotatedView = buildSyncBoardView({
     map: {
       id: 'atmosphere-map',
       name: 'Atmosphere Map',
-      board: { ...board, timeOfDay: 'sunset', northDirection: 90 },
+      board: {
+        ...board,
+        timeOfDay: 'sunset',
+        northDirection: 90,
+        weatherPresetId: 'rad_storm',
+        lightingCondition: 'downpour_dust_storm_flare',
+      },
     },
     library: [],
     characters: [],
@@ -1198,9 +1358,41 @@ test('new TacticalBoard atmosphere defaults survive JSON and multiplayer board s
   const delta = diffBoardView(view, rotatedView, 1);
   assert.equal(delta?.board?.timeOfDay, 'sunset');
   assert.equal(delta?.board?.northDirection, 90);
+  assert.equal(delta?.board?.weatherPresetId, 'rad_storm');
   const applied = delta ? applyValidatedDelta(view, delta) : null;
   assert.equal(applied?.board.timeOfDay, 'sunset');
   assert.equal(applied?.board.northDirection, 90);
+  assert.equal(applied?.board.weatherPresetId, 'rad_storm');
+});
+
+test('movement mode is shared on the tactical board and snaps existing tokens when returning to grid', () => {
+  const board = {
+    ...createTacticalBoard(),
+    tokens: [makeBoardToken('mode-test', { q: 2.4, r: 2.6 })],
+  };
+  const freeBoard = withTacticalBoardMovementMode(board, 'free');
+  assert.equal(freeBoard.movementMode, 'free');
+  assert.deepEqual([freeBoard.tokens[0].q, freeBoard.tokens[0].r], [2.4, 2.6]);
+  assert.equal(withTacticalBoardMovementMode(freeBoard, 'free'), freeBoard);
+
+  const gridBoard = withTacticalBoardMovementMode(freeBoard, 'grid-snap');
+  assert.equal(gridBoard.movementMode, 'grid-snap');
+  assert.deepEqual([gridBoard.tokens[0].q, gridBoard.tokens[0].r], [2, 3]);
+
+  const baseView = buildSyncBoardView({
+    map: { id: 'movement-map', name: 'Movement Map', board: freeBoard },
+    library: [],
+    characters: [],
+  }).view;
+  assert.equal(baseView.board.movementMode, 'free');
+  const nextView = buildSyncBoardView({
+    map: { id: 'movement-map', name: 'Movement Map', board: gridBoard },
+    library: [],
+    characters: [],
+  }).view;
+  const delta = diffBoardView(baseView, nextView, 1);
+  assert.equal(delta?.board?.movementMode, 'grid-snap');
+  assert.equal(delta ? applyValidatedDelta(baseView, delta)?.board.movementMode : undefined, 'grid-snap');
 });
 
 test('fog vision uses Perception bonuses and blocks sight at solid movement walls', () => {
@@ -1630,6 +1822,15 @@ test('every supported locale has a complete non-empty base catalog and translate
   const lightingAtmosphereData = JSON.parse(
     readFileSync(new URL('lighting-atmosphere-ui.json', localeDirectory), 'utf8'),
   ) as { keys: string[] } & Record<string, string[]>;
+  const characterArtData = JSON.parse(
+    readFileSync(new URL('character-art-ui.json', localeDirectory), 'utf8'),
+  ) as { keys: string[] } & Record<string, string[]>;
+  const movementModeData = JSON.parse(
+    readFileSync(new URL('movement-mode-ui.json', localeDirectory), 'utf8'),
+  ) as { keys: string[] } & Record<string, string[]>;
+  const weatherPresetData = JSON.parse(
+    readFileSync(new URL('weather-presets-ui.json', localeDirectory), 'utf8'),
+  ) as { keys: string[] } & Record<string, string[]>;
   const expectedCapsTerms: Record<string, string> = {
     fr: 'Capsules',
     it: 'Tappi',
@@ -1676,6 +1877,9 @@ test('every supported locale has a complete non-empty base catalog and translate
       ['spreadsheet UI', spreadsheetUiData],
       ['vehicle turn option', vehicleTurnOptionData],
       ['lighting and atmosphere UI', lightingAtmosphereData],
+      ['character art UI', characterArtData],
+      ['movement mode UI', movementModeData],
+      ['weather preset UI', weatherPresetData],
     ] as const) {
       const values = catalog[locale];
       assert.ok(values, `${locale} has the ${catalogName} translations`);
@@ -1683,6 +1887,9 @@ test('every supported locale has a complete non-empty base catalog and translate
       catalog.keys.forEach((source, index) => {
         const translated = values[index];
         assert.ok(translated?.trim(), `${locale} translates ${catalogName} label “${source}”`);
+        if (catalogName === 'weather preset UI') {
+          assert.notEqual(translated, source, `${locale} translates weather preset “${source}”`);
+        }
         assert.deepEqual(
           [...source.matchAll(/\{\d+\}/g)].map(match => match[0]).sort(),
           [...translated.matchAll(/\{\d+\}/g)].map(match => match[0]).sort(),
@@ -1697,6 +1904,79 @@ test('every supported locale has a complete non-empty base catalog and translate
   assert.equal(new Set(spreadsheetUiData.keys).size, spreadsheetUiData.keys.length, 'spreadsheet UI keys are unique');
   assert.equal(new Set(vehicleTurnOptionData.keys).size, vehicleTurnOptionData.keys.length, 'vehicle turn option keys are unique');
   assert.equal(new Set(lightingAtmosphereData.keys).size, lightingAtmosphereData.keys.length, 'lighting and atmosphere keys are unique');
+  assert.equal(new Set(characterArtData.keys).size, characterArtData.keys.length, 'character art UI keys are unique');
+  assert.equal(new Set(movementModeData.keys).size, movementModeData.keys.length, 'movement mode UI keys are unique');
+  assert.equal(new Set(weatherPresetData.keys).size, weatherPresetData.keys.length, 'weather preset keys are unique');
+  assert.equal(characterArtData.keys.length, 12, 'character art and map-copy gap labels have a complete source catalog');
+
+  const localeCatalogs = readdirSync(localeDirectory)
+    .filter(file => file.endsWith('.json'))
+    .map(file => ({
+      file,
+      data: JSON.parse(readFileSync(new URL(file, localeDirectory), 'utf8')) as Record<string, unknown>,
+    }));
+  const sourceFiles: URL[] = [];
+  const collectUiSources = (directory: URL) => {
+    for (const entry of readdirSync(directory, { withFileTypes: true })) {
+      const entryUrl = new URL(entry.name + (entry.isDirectory() ? '/' : ''), directory);
+      if (entry.isDirectory()) collectUiSources(entryUrl);
+      else if (/\.(ts|tsx)$/.test(entry.name) && !entry.name.endsWith('.test.ts')) sourceFiles.push(entryUrl);
+    }
+  };
+  collectUiSources(new URL('../app/', import.meta.url));
+  collectUiSources(new URL('../components/', import.meta.url));
+  const referencedTranslationKeys = new Set<string>();
+  for (const sourceUrl of sourceFiles) {
+    const source = readFileSync(sourceUrl, 'utf8');
+    const auditAllTranslationHelpers = [
+      '/CharacterArtManager.tsx',
+      '/StyleOverrideSwitch.tsx',
+      '/CampaignToolsPanel.tsx',
+    ].some(suffix => sourceUrl.pathname.endsWith(suffix));
+    const sourceFile = ts.createSourceFile(
+      sourceUrl.pathname,
+      source,
+      ts.ScriptTarget.Latest,
+      true,
+      sourceUrl.pathname.endsWith('.tsx') ? ts.ScriptKind.TSX : ts.ScriptKind.TS,
+    );
+    const visitTranslationCalls = (node: ts.Node) => {
+      if (ts.isCallExpression(node)
+        && ts.isIdentifier(node.expression)
+        && (node.expression.text === 't'
+          || (auditAllTranslationHelpers
+            && ['tr', 'translateText'].includes(node.expression.text)))
+        && node.arguments[0]
+        && (ts.isStringLiteral(node.arguments[0]) || ts.isNoSubstitutionTemplateLiteral(node.arguments[0]))) {
+        referencedTranslationKeys.add(node.arguments[0].text.replace(/\s+/g, ' ').trim());
+      }
+      ts.forEachChild(node, visitTranslationCalls);
+    };
+    visitTranslationCalls(sourceFile);
+  }
+  const hasLocaleTranslation = (locale: string, key: string) => localeCatalogs.some(({ file, data }) => {
+    if (file === `${locale}.json` && typeof data[key] === 'string' && data[key].trim()) return true;
+    if (Array.isArray(data.keys)) {
+      const index = data.keys.indexOf(key);
+      if (index >= 0 && Array.isArray(data[locale])
+        && typeof data[locale][index] === 'string' && data[locale][index].trim()) return true;
+    }
+    const localeRecord = data[locale];
+    return !!localeRecord
+      && typeof localeRecord === 'object'
+      && !Array.isArray(localeRecord)
+      && typeof (localeRecord as Record<string, unknown>)[key] === 'string'
+      && !!((localeRecord as Record<string, string>)[key]).trim();
+  });
+  for (const key of referencedTranslationKeys) {
+    assert.ok(key, 'source t() calls use a non-empty English key');
+    for (const locale of locales) {
+      assert.ok(
+        hasLocaleTranslation(locale, key),
+        `${locale} defines a translation for t("${key}")`,
+      );
+    }
+  }
 
   const auditedUiFiles = [
     '../app/(tabs)/characters.tsx',
@@ -1776,8 +2056,34 @@ test('every supported locale has a complete non-empty base catalog and translate
     visit(sourceFile);
   });
   for (const source of auditedUiKeys) {
-    assert.ok(screenUiData.keys.includes(source), `screen UI has a translation key for “${source}”`);
+    assert.ok(
+      screenUiData.keys.includes(source) || characterArtData.keys.includes(source),
+      `screen UI has a translation key for “${source}”`,
+    );
   }
+});
+
+test('portable campaign JSON preserves elapsed campaign time and driver-turn vehicle mode', () => {
+  const character = createDefaultPlayerCharacter('portable-campaign-clock');
+  const bundle = createCampaignBundle({
+    characters: [character],
+    customWeapons: [],
+    customArmor: [],
+    customBestiaryTemplates: [],
+    initiativeEntries: [],
+    currentRound: 1,
+    combatActive: false,
+    activeEntryId: null,
+    campaignElapsedMinutes: 247_345,
+    vehicleMovesOnDriverTurn: true,
+  }, []);
+
+  const parsed = parseCampaignFile(JSON.stringify(bundle));
+  assert.equal(parsed.ok, true, 'the exported portable campaign parses as a valid campaign');
+  if (!parsed.ok || parsed.source !== 'portable') return;
+
+  assert.equal(parsed.bundle.state.campaignElapsedMinutes, 247_345);
+  assert.equal(parsed.bundle.state.vehicleMovesOnDriverTurn, true);
 });
 
 test('driver-turn vehicle mode syncs its option, suppresses piloted phase rows, and moves on the driver turn', () => {

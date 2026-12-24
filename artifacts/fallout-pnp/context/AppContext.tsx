@@ -27,7 +27,7 @@ import {
 } from '@/data/tacticalBoard';
 import { Platform } from 'react-native';
 import { Directory, Paths } from 'expo-file-system';
-import { CampaignBarterSession, Character, CharacterInventoryCategory, CharacterPerk, CombatLogEntry, InitiativeEntry, Injury, PositionType, SPECIALStats, Weapon, Armor, WeaponAmmoState, ActiveEffect, BestiaryTemplate, VehicleProfile, CampaignMap, CampaignTable, CampaignRaceTag, CampaignChemTag, CampaignRuleTag, CampaignRuleTagUsageCounts, CampaignStatusDefinition, CampaignStatusUsageCounts, CustomPerkDefinition, CustomRaceDefinition, CustomWeaponMod, CustomConsumable, CustomToolProfile, SkillType, CustomCombatVoiceProfile, CustomCombatWeaponSoundProfile, CatalogPortraitSelection, CatalogPortraitSettings, CampaignCurrency, CampaignLootBatch, CampaignMerchantShop, CampaignLootDrop, EMPTY_NATURAL_PROTECTION } from '@/context/types';
+import { CampaignBarterSession, Character, CharacterInventoryCategory, CharacterPerk, CombatLogEntry, InitiativeEntry, Injury, PositionType, SPECIALStats, Weapon, Armor, WeaponAmmoState, ActiveEffect, BestiaryTemplate, VehicleProfile, CampaignMap, CampaignTable, CampaignRaceTag, CampaignChemTag, CampaignRuleTag, CampaignRuleTagUsageCounts, CampaignStatusDefinition, CampaignStatusUsageCounts, CustomPerkDefinition, CustomRaceDefinition, CustomWeaponMod, CustomConsumable, CustomToolProfile, SkillType, CustomCombatVoiceProfile, CustomCombatWeaponSoundProfile, CatalogPortraitSelection, CatalogPortraitSettings, CampaignCurrency, CampaignLootBatch, CampaignMerchantShop, CampaignLootDrop, EMPTY_NATURAL_PROTECTION, PortableCampaignStateFields } from '@/context/types';
 import { BUILT_IN_WEAPONS, getWeaponAttackModes, getWeaponHands } from '@/data/weapons';
 import { BUILT_IN_ARMOR } from '@/data/armor';
 import { calcBaseSkills, calcMaxHP } from '@/data/derived';
@@ -492,7 +492,7 @@ function normalizeCharacterAmmoStates(
 // v4 — new damage types (N/L/F/P/E), DR added to armor, pilot skill, custom bestiary
 const STORAGE_KEY = '@fallout_pnp_v4';
 
-interface AppState extends CampaignOptions {
+interface AppState extends CampaignOptions, Pick<PortableCampaignStateFields, 'campaignElapsedMinutes'> {
   tacticalBoard: TacticalBoard;
   tacticalMaps: TacticalMap[];
   activeTacticalMapId: string;

@@ -68,9 +68,6 @@ interface CombatHudDockProps {
   canMove: boolean;
   movementPreviewAP: number | null;
   movementPreviewInvalid: boolean;
-  movementStyle: 'grid-snap' | 'free';
-  canChangeMovementStyle: boolean;
-  onMovementStyleChange: (style: 'grid-snap' | 'free') => void;
   onToggleMove: () => void;
   onAttack: () => void;
   onOpenBlastPlacement: (profileId?: string) => void;
@@ -237,7 +234,6 @@ export default function CombatHudDock({
   horizontalLayout, horizontalLayoutWidth, bottomInset, onSelectWeapon, onToggleWeapon,
   onReloadSelectedWeapon, onSelectFireMode, onOpenTargetedAttack, onCloseTargetedAttack,
   targeting, canAttack, onTarget, movementMode, canMove, movementPreviewAP, movementPreviewInvalid,
-  movementStyle, canChangeMovementStyle, onMovementStyleChange,
   onToggleMove, onAttack, onOpenBlastPlacement, onOpenActions, onEndTurn, endTurnLabel = 'END TURN', canEndTurn,
   canOpenTokenControls, onOpenTokenControls, crewPanelOpen, vehicleStatusPanelOpen,
   characterStatusPanelOpen, drivingPanelOpen, onOpenCrew, onOpenVehicleStatus,
@@ -338,50 +334,6 @@ export default function CombatHudDock({
     : weaponSlots;
   const canSwitchHeldWeapon = hasSelectedCharacter && !attacker?.vehicle && !isWreckageEscaping
     && weaponSlots.some(slot => slot.id !== selectedWeaponId && !slot.isMounted);
-  const movementStyleControl = (
-    <View
-      testID="combat-hud-movement-style"
-      accessibilityLabel={tr('Movement mode')}
-      style={{ flexDirection: 'row', gap: portraitCompact ? 3 : 4, alignSelf: portraitCompact ? 'stretch' : undefined }}
-    >
-      {([
-        { value: 'grid-snap' as const, label: 'GRID SNAP', compactLabel: 'GRID' },
-        { value: 'free' as const, label: 'FREE MOVEMENT', compactLabel: 'FREE' },
-      ]).map(option => {
-        const selected = movementStyle === option.value;
-        return (
-          <TouchableOpacity
-            key={option.value}
-            testID={`combat-hud-movement-style-${option.value}`}
-            accessibilityRole="button"
-            accessibilityLabel={tr(option.label)}
-            accessibilityState={{ selected, disabled: !canChangeMovementStyle }}
-            disabled={!canChangeMovementStyle}
-            onPress={() => onMovementStyleChange(option.value)}
-            style={{
-              flex: 1,
-              minWidth: 0,
-              minHeight: portraitCompact ? 22 : desktop ? 30 : 25,
-              alignItems: 'center',
-              justifyContent: 'center',
-              borderWidth: 1,
-              borderColor: selected ? colors.primary : colors.border,
-              borderRadius: portraitCompact ? 11 : 4,
-              backgroundColor: selected ? colors.primary : colors.background,
-              opacity: canChangeMovementStyle ? 1 : 0.72,
-            }}
-          >
-            <Text numberOfLines={1} style={{
-              color: selected ? colors.primaryForeground : colors.mutedForeground,
-              fontSize: portraitCompact ? 7 : desktop ? 9 : compact ? 6 : 7,
-              fontWeight: '900',
-              letterSpacing: 0.35,
-            }}>{tr(portraitCompact ? option.compactLabel : option.label)}</Text>
-          </TouchableOpacity>
-        );
-      })}
-    </View>
-  );
   const swimmingStatus = attacker?.isSwimming ? (
     <View testID="combat-hud-swimming-status" style={{ gap: 3 }}>
       <Text style={{ color: colors.primary, fontSize: desktop ? 10 : 8, fontWeight: '900' }}>{tr('SWIMMING · MOVEMENT COST ×3 AP')}</Text>
@@ -1176,7 +1128,6 @@ export default function CombatHudDock({
           <View style={{ gap: 4 }}>
             {swimmingStatus}
             {helpCrewButton}
-            {movementStyleControl}
           </View>
         ) : null}
       </View>
@@ -1186,7 +1137,6 @@ export default function CombatHudDock({
       <>
       {!portraitCompact ? swimmingStatus : null}
       {!portraitCompact ? helpCrewButton : null}
-      {!portraitCompact ? movementStyleControl : null}
       <View testID="combat-hud-action-controls" style={{ width: actionWidth, gap: 5 }}>
         <View style={{ flexDirection: 'row', gap: 5 }}>
           <TouchableOpacity

@@ -25,6 +25,7 @@ import { useMobileWebLandscape } from '@/hooks/useMobileWebLandscape';
 import { useVaultRadioStatus } from '@/context/VaultRadioContext';
 import { THEME_SWATCHES } from '@/constants/colors';
 import Fo3AssetsSettings from '@/components/Fo3AssetsSettings';
+import MovementModeToggle from '@/components/tactical/MovementModeToggle';
 import RadioStationsModal from '@/components/RadioStationsModal';
 import {
   formatHardcoreRadiationPenalties,
@@ -34,6 +35,7 @@ import {
 import type { VaultRadioTrack, VaultRadioTrackMetadata } from '@/data/vaultRadio';
 import type { CampaignVisualTheme } from '@/data/campaignOptions';
 import { APP_LANGUAGES } from '@/data/localization';
+import { withTacticalBoardMovementMode } from '@/data/tacticalBoard';
 import {
   COMBAT_VOICE_SOUND_ASSETS,
   COMBAT_WEAPON_SOUND_ASSETS,
@@ -775,6 +777,7 @@ export default function CampaignOptionsModal({
     if (!visible) testSoundPlayer.pause();
   }, [testSoundPlayer, visible]);
   const modalTopInset = mobileWebLandscape ? 8 : Math.max(insets.top, Platform.OS === 'web' ? 67 : 56);
+  const app = useApp();
   const {
     characters,
     hardcoreRadiationRules,
@@ -818,7 +821,7 @@ export default function CampaignOptionsModal({
     combatVisualizerRadioControlsEnabled,
     setCombatVisualizerRadioControlsEnabled,
     restoreBuiltInBestiaryDefaults,
-  } = useApp();
+  } = app;
   const previewCombatSound = (source: CombatAudioSource, volume: number) => {
     if (!combatSoundsEnabled) return;
     testSoundPlayer.volume = Math.max(0, Math.min(1, volume));
@@ -1002,6 +1005,15 @@ export default function CampaignOptionsModal({
                   value={floatingCombatTextEnabled}
                   onValueChange={setFloatingCombatTextEnabled}
                   testID="floating-combat-text-toggle"
+                />
+                <MovementModeToggle
+                  value={app.tacticalBoard.movementMode ?? 'grid-snap'}
+                  disabled={multiplayer.role === 'player'}
+                  testID="campaign-gameplay-movement-mode"
+                  onChange={mode => {
+                    if (multiplayer.role === 'player') return;
+                    app.updateTacticalBoard(current => withTacticalBoardMovementMode(current, mode));
+                  }}
                 />
                 <View style={{
                   padding: 14,

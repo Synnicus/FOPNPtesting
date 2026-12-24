@@ -87,6 +87,7 @@ import {
   DEFAULT_TACTICAL_MOON_PHASE,
   DEFAULT_TACTICAL_NORTH_DIRECTION,
   tacticalTimeOfDayForConditions,
+  tacticalTimeOfDayForWeatherPreset,
 } from '@/data/combatLighting';
 import type { BoardCanvasHandle, BoardCellHighlight, BoardHit, BoardRing } from './BoardCanvas';
 import { createMovementAnimation, sampleMovementAnimation, type MovementAnimation } from './movementAnimation';
@@ -322,7 +323,6 @@ interface Runtime {
   visibleArtBounds: Map<string, { bottom: number; top: number }>;
   floor: THREE.Mesh;
   background: THREE.Mesh;
-  shadowCatcher: THREE.Mesh;
   ambientLight: THREE.AmbientLight;
   keyLight: THREE.DirectionalLight;
   fillLight: THREE.DirectionalLight;
@@ -1496,7 +1496,7 @@ function addBoardGrid(parent: THREE.Group, board: TacticalBoard, fallbackColor: 
     const length = Math.hypot(x2 - x1, z2 - z1) || 1;
     const px = (z2 - z1) / length * halfThickness;
     const pz = -(x2 - x1) / length * halfThickness;
-    const y = 0.018;
+    const y = 0.015;
     vertices.set([
       x1 + px, y, z1 + pz,
       x1 - px, y, z1 - pz,
@@ -3043,17 +3043,21 @@ function appendScene(runtime: Runtime, props: Props, color: ReturnType<typeof us
   const { width, height } = boardPlaneDimensions(board.columns, board.rows, board.grid, CELL);
   const centerX = -0.5 + width / 2;
   const centerZ = -0.5 + height / 2;
+  const moonPhase = board.moonPhase ?? DEFAULT_TACTICAL_MOON_PHASE;
   const atmosphere = buildSkyboxWeather({
     width,
     depth: height,
     centerX,
     centerZ,
-    timeOfDay: tacticalTimeOfDayForConditions(
-      board.lightingCondition ?? DEFAULT_TACTICAL_LIGHTING_CONDITION,
-      board.moonPhase ?? DEFAULT_TACTICAL_MOON_PHASE,
-    ),
+    timeOfDay: board.weatherPresetId
+      ? tacticalTimeOfDayForWeatherPreset(board.weatherPresetId, moonPhase)
+      : tacticalTimeOfDayForConditions(
+        board.lightingCondition ?? DEFAULT_TACTICAL_LIGHTING_CONDITION,
+        moonPhase,
+      ),
     lightingCondition: board.lightingCondition ?? DEFAULT_TACTICAL_LIGHTING_CONDITION,
-    moonPhase: board.moonPhase ?? DEFAULT_TACTICAL_MOON_PHASE,
+    weatherPresetId: board.weatherPresetId,
+    moonPhase,
     northDirection: board.northDirection ?? DEFAULT_TACTICAL_NORTH_DIRECTION,
     skyboxEnabled: board.skyboxEnabled !== false,
     weatherLightingEnabled: board.weatherLightingEnabled !== false,
@@ -3102,8 +3106,10 @@ function appendScene(runtime: Runtime, props: Props, color: ReturnType<typeof us
 
   runtime.floor.geometry.dispose();
   runtime.floor.geometry = new THREE.PlaneGeometry(width, height);
-  runtime.floor.position.set(centerX, -0.015, centerZ);
+  runtime.floor.position.set(centerX, -0.02, centerZ);
   const imageScale = Math.max(0.1, board.backgroundScale);
+  const backgroundUri = board.backgroundDataUri ?? tacticalTerrainAsset(board.terrainPresetId);
+  runtime.floor.visible = !backgroundUri;
   const textureBounds = boardPlaneDimensions(
     board.backgroundTextureColumns ?? board.columns,
     board.backgroundTextureRows ?? board.rows,
@@ -3112,24 +3118,18 @@ function appendScene(runtime: Runtime, props: Props, color: ReturnType<typeof us
   );
   runtime.background.geometry.dispose();
   runtime.background.geometry = new THREE.PlaneGeometry(width, height);
-  runtime.background.position.set(centerX, -0.006, centerZ);
-  runtime.shadowCatcher.geometry.dispose();
-  runtime.shadowCatcher.geometry = new THREE.PlaneGeometry(width, height);
-  runtime.shadowCatcher.position.set(centerX, -0.0055, centerZ);
-  runtime.shadowCatcher.visible = atmosphere.lighting.shadowsEnabled;
+  runtime.background.position.set(centerX, 0, centerZ);
+  runtime.background.receiveShadow = atmosphere.lighting.shadowsEnabled;
   runtime.floor.receiveShadow = atmosphere.lighting.shadowsEnabled;
   if (runtime.environmentSkirt) runtime.environmentSkirt.receiveShadow = atmosphere.lighting.shadowsEnabled;
   const floorMaterial = runtime.floor.material as THREE.MeshStandardMaterial;
   floorMaterial.color.set(color.background);
   floorMaterial.map?.dispose();
   floorMaterial.map = null;
-  const backgroundMaterial = runtime.background.material as THREE.MeshBasicMaterial;
-  // Keep uploaded map colors intact; tinting the texture by the dark UI card
-  // color makes custom terrain nearly invisible in the 3D view.
-  backgroundMaterial.color.set(0xffffff);
+  const backgroundMaterial = runtime.background.material as THREE.MeshStandardMaterial;
+  backgroundMaterial.color.set(backgroundUri ? color.background : 0xffffff);
   backgroundMaterial.map?.dispose();
   backgroundMaterial.map = null;
-  const backgroundUri = board.backgroundDataUri ?? tacticalTerrainAsset(board.terrainPresetId);
   addTexture(runtime, backgroundUri, generation, texture => {
     // Keep uploaded artwork at its original map scale as board bounds grow;
     // mirrored wrapping extends only the additional texture area.
@@ -3151,8 +3151,10 @@ function appendScene(runtime: Runtime, props: Props, color: ReturnType<typeof us
     texture.repeat.set(layout.repeatX, layout.repeatY);
     texture.offset.set(layout.offsetX, layout.offsetY);
     texture.needsUpdate = true;
-    if (runtime.background.material instanceof THREE.MeshBasicMaterial) {
+    if (runtime.background.material instanceof THREE.MeshStandardMaterial) {
       runtime.background.material.map?.dispose();
+      // Preserve source-map color while letting scene lights and fog tint it.
+      runtime.background.material.color.set(0xffffff);
       runtime.background.material.map = texture;
       runtime.background.material.needsUpdate = true;
     }
@@ -4204,7 +4206,6 @@ function appendScene(runtime: Runtime, props: Props, color: ReturnType<typeof us
     mesh.castShadow = atmosphere.lighting.shadowsEnabled && opaque;
     mesh.receiveShadow = atmosphere.lighting.shadowsEnabled && opaque;
   });
-  runtime.shadowCatcher.receiveShadow = atmosphere.lighting.shadowsEnabled;
   appendShotAnimations(runtime, props);
 }
 
@@ -4230,7 +4231,7 @@ function pickAt(
       });
     }
   }
-  const floorHit = raycaster.intersectObject(runtime.floor, false)[0];
+  const floorHit = raycaster.intersectObject(runtime.background, false)[0];
   const groundPoint = floorHit?.point ?? resolvedHits[0]?.point ?? new THREE.Vector3(0, 0, 0);
   const groundCell = pointCell(groundPoint.x, groundPoint.z, board.grid, CELL);
   const nearestHit = resolvedHits[0] ?? null;
@@ -4474,22 +4475,21 @@ const Board3DCanvas = forwardRef<BoardCanvasHandle, Props>(function Board3DCanva
       const aimOverlayGroup = new THREE.Group(); scene.add(aimOverlayGroup);
       const floor = new THREE.Mesh(new THREE.PlaneGeometry(1, 1),
         new THREE.MeshStandardMaterial({ color: colorsRef.current.card, roughness: 1, metalness: 0 }));
-      floor.rotation.x = -Math.PI / 2; floor.position.y = -0.015; scene.add(floor);
+      floor.rotation.x = -Math.PI / 2; floor.position.y = -0.02; scene.add(floor);
       const background = new THREE.Mesh(new THREE.PlaneGeometry(1, 1),
-        new THREE.MeshBasicMaterial({ color: 0xffffff, side: THREE.DoubleSide, depthWrite: false }));
-      background.rotation.x = -Math.PI / 2; background.position.y = -0.006; scene.add(background);
-      const shadowCatcher = new THREE.Mesh(
-        new THREE.PlaneGeometry(1, 1),
-        new THREE.ShadowMaterial({ color: 0x000000, opacity: 0.34 }),
-      );
-      shadowCatcher.rotation.x = -Math.PI / 2;
-      shadowCatcher.position.y = -0.0055;
-      shadowCatcher.visible = false;
-      shadowCatcher.receiveShadow = true;
-      scene.add(shadowCatcher);
+        new THREE.MeshStandardMaterial({
+          color: colorsRef.current.background,
+          roughness: 1,
+          metalness: 0,
+          side: THREE.DoubleSide,
+          polygonOffset: true,
+          polygonOffsetFactor: -1,
+          polygonOffsetUnits: -1,
+        }));
+      background.rotation.x = -Math.PI / 2; background.position.y = 0; scene.add(background);
       const runtime: Runtime = {
         gl, renderer, scene, camera, content, environment, aimOverlayGroup, visibleArtBounds: new Map(),
-        floor, background, shadowCatcher,
+        floor, background,
         ambientLight, keyLight: sun, fillLight: fill,
         environmentSkirt: null, weatherParticles: null,
         size, raf: null, running: true, generation: 0,
@@ -4573,7 +4573,6 @@ const Board3DCanvas = forwardRef<BoardCanvasHandle, Props>(function Board3DCanva
         if (time - lastFrame < (animating ? 16 : 32)) return;
         const deltaSeconds = Math.min(0.1, (time - lastFrame) / 1000);
         tickFo3Controllers(runtime.generation, deltaSeconds);
-        updateWeatherParticles(runtime.weatherParticles, deltaSeconds);
         lastFrame = time;
         const pose = poseRef.current;
         const now = Date.now();
@@ -4675,6 +4674,7 @@ const Board3DCanvas = forwardRef<BoardCanvasHandle, Props>(function Board3DCanva
           propsRef.current.shotNow ?? now,
           !!onShotFrame,
         );
+        updateWeatherParticles(runtime.weatherParticles, deltaSeconds, pose.x, pose.z);
         syncRendererDrawingBuffer(runtime);
         renderer.render(scene, camera);
         for (const [characterId, center] of runtime.textureSampleTargets) {
@@ -4874,10 +4874,8 @@ const Board3DCanvas = forwardRef<BoardCanvasHandle, Props>(function Board3DCanva
     recordAnimatedGifStats(runtime);
     runtime.floor.geometry.dispose();
     runtime.background.geometry.dispose();
-    runtime.shadowCatcher.geometry.dispose();
     (runtime.floor.material as THREE.Material).dispose();
     (runtime.background.material as THREE.Material).dispose();
-    (runtime.shadowCatcher.material as THREE.Material).dispose();
     runtime.renderer.dispose();
     runtimeRef.current = null;
   }, []);
