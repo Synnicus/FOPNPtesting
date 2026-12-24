@@ -1780,7 +1780,13 @@ export default function CampaignScreen() {
                 <TouchableOpacity
                   testID={capsActionMode === 'party' ? 'campaign-caps-apply-party' : 'campaign-caps-split-party'}
                   accessibilityRole="button"
-                  accessibilityLabel={`${capsActionMode === 'party' ? 'Apply' : 'Split'} ${signedCapsAmount ?? 'Caps'} ${capsActionMode === 'party' ? 'to each active player character' : 'evenly across the active party'}`}
+                  accessibilityLabel={capsActionMode === 'party'
+                    ? signedCapsAmount
+                      ? `Apply ${signedCapsAmount} Caps to each active player character`
+                      : 'Apply Caps to each active player character'
+                    : signedCapsAmount
+                      ? `Split ${signedCapsAmount} Caps evenly across the active party`
+                      : 'Split Caps evenly across the active party'}
                   disabled={!hasCapsAmount}
                   onPress={() => applyCapsWalletChange(capsActionMode)}
                   style={{
@@ -1810,7 +1816,9 @@ export default function CampaignScreen() {
                         key={character.id}
                         testID={`campaign-caps-award-${character.id}`}
                         accessibilityRole="button"
-                        accessibilityLabel={`Apply ${signedCapsAmount ?? 'Caps'} to ${character.name}`}
+                        accessibilityLabel={signedCapsAmount
+                          ? `Apply ${signedCapsAmount} Caps to ${character.name}`
+                          : `Apply Caps to ${character.name}`}
                         disabled={disabled}
                         onPress={() => applyCapsWalletChange('character', character.id)}
                         style={{
@@ -1837,8 +1845,13 @@ export default function CampaignScreen() {
                         <View style={{ flexDirection: 'row', alignItems: 'center', gap: 5 }}>
                           <Feather name={parsedCapsAmount !== null && parsedCapsAmount < 0 ? 'minus-circle' : 'plus-circle'} size={15} color={disabled ? colors.mutedForeground : colors.primary} />
                           <Text style={{ color: disabled ? colors.mutedForeground : colors.primary, fontFamily: 'Inter_700Bold', fontSize: 9 }}>
-                            {signedCapsAmount ?? <Text>APPLY</Text>}
-                            {signedCapsAmount ? <> <Text>Caps</Text></> : null}
+                            {signedCapsAmount ? (
+                              <Text>
+                                {signedCapsAmount} <Text>Caps</Text>
+                              </Text>
+                            ) : (
+                              <Text>APPLY</Text>
+                            )}
                           </Text>
                         </View>
                       </TouchableOpacity>

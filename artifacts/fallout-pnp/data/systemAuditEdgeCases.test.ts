@@ -1742,6 +1742,21 @@ test('Caps Wallet applies positive and negative character, party, and split adju
   const splitDeduction = applyCapsWalletAdjustment(party, 'split', -60);
   assert.deepEqual(splitDeduction?.characters.slice(0, 3).map(character => character.caps), [5, 60, 80]);
   assert.deepEqual(splitDeduction?.changes.map(change => change.appliedChange), [-20, -20, -20]);
+
+  const unevenSplit = applyCapsWalletAdjustment(party, 'split', -61);
+  assert.deepEqual(unevenSplit?.changes.map(change => change.requestedChange), [-21, -20, -20]);
+  assert.equal(unevenSplit?.changes.reduce((total, change) => total + change.requestedChange, 0), -61);
+  assert.equal(
+    applyCapsWalletAdjustment(
+      [{ ...members[0], caps: Number.MAX_SAFE_INTEGER }],
+      'character',
+      1,
+      members[0].id,
+    ),
+    null,
+    'a positive adjustment that would overflow is rejected',
+  );
+  assert.equal(applyCapsWalletAdjustment(party, 'party', 0), null);
 });
 
 function barterTestCharacter(id: string, overrides: Partial<Character> = {}): Character {
