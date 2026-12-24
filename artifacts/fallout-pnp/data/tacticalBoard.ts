@@ -20,7 +20,7 @@ import {
 export interface BoardCell { q: number; r: number }
 export type BoardGrid = 'hex' | 'square';
 export type BoardMovementMode = 'grid-snap' | 'free';
-export type TacticalTerrainPresetId = 'blasted-city' | 'irradiated-swamp';
+export type TacticalTerrainPresetId = 'cracked-desert' | 'blasted-city' | 'irradiated-swamp';
 export interface BoardPath {
   round: number;
   speedKph: number;
@@ -751,6 +751,7 @@ export function isTacticalBoard(value: unknown): value is TacticalBoard {
     || !finite(b.backgroundScale, 0.1, 10) || ![1, 2, 3].includes(b.movementTerrain)
     || (b.backgroundDataUri !== undefined && !isBoardImage(b.backgroundDataUri))
     || (b.terrainPresetId !== undefined
+      && b.terrainPresetId !== 'cracked-desert'
       && b.terrainPresetId !== 'blasted-city'
       && b.terrainPresetId !== 'irradiated-swamp')
     || !Array.isArray(b.tokens) || b.tokens.length > 200

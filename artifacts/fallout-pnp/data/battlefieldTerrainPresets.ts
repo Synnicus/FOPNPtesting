@@ -2,6 +2,12 @@ import type { TacticalTerrainPresetId } from './tacticalBoard.ts';
 
 export const BUILT_IN_BATTLEFIELD_TERRAIN_PRESETS = [
   {
+    id: 'cracked-desert',
+    name: 'Cracked Desert',
+    description: 'An open wasteland of dry earth and cracked desert ground.',
+    icon: 'sun',
+  },
+  {
     id: 'blasted-city',
     name: 'Blasted-Out City',
     description: 'Broken city blocks with damaged asphalt roads crossing the ruins.',
@@ -17,5 +23,5 @@ export const BUILT_IN_BATTLEFIELD_TERRAIN_PRESETS = [
   id: TacticalTerrainPresetId;
   name: string;
   description: string;
-  icon: 'navigation' | 'droplet';
+  icon: 'sun' | 'navigation' | 'droplet';
 }>;
