@@ -5,7 +5,7 @@ import { useApp } from '@/context/AppContext';
 export function useColors() {
   const { visualTheme } = useApp();
   const theme = visualTheme === 'eastern' ? colors.eastern : colors;
-  // The Pip-Boy UI is dark-only; never follow a light device/WebView scheme.
+  // The terminal UI is dark-only; never follow a light device/WebView scheme.
   const palette = theme.dark;
   return { ...palette, radius: colors.radius };
 }

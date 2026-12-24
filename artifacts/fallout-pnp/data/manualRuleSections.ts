@@ -1,9 +1,6 @@
 import { QUICK_RULES, type QuickRule, type QuickRuleTable } from './quickRules.ts';
 import { PILOT_TERRAINS } from './vehicles.ts';
-import {
-  manualPdfPageFromPrintedPage,
-  resolveManualPrintedPage,
-} from './manualPdf.ts';
+import { resolveManualPrintedPage } from './manualPageReferences.ts';
 
 export interface QuickRuleSubsection {
   id: string;
@@ -44,7 +41,6 @@ function rule(
     preview,
     manualPages,
     manualPageNumber: printedPage,
-    manualPdfPageNumber: manualPdfPageFromPrintedPage(printedPage),
     details,
     keywords,
     tables,

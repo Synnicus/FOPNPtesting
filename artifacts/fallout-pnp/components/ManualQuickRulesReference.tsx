@@ -1,7 +1,7 @@
 import React, { useMemo, useState } from 'react';
 import { Feather } from '@expo/vector-icons';
 import { router } from 'expo-router';
-import { Platform, Text as NativeText, View } from 'react-native';
+import { Linking, Platform, Text as NativeText, View } from 'react-native';
 import type { TextProps } from 'react-native';
 import { LocalizedText as Text, LocalizedTextInput as TextInput, LocalizedTouchableOpacity as TouchableOpacity } from '@/components/LocalizedText';
 import { useLocalization } from '@/context/LocalizationContext';
@@ -9,7 +9,6 @@ import { translateText } from '@/data/localization';
 import { useColors } from '@/hooks/useColors';
 import { getManualCatalogDestinations, type ManualCatalogDestination } from '@/data/manualCatalogNavigation';
 import type { QuickRule, QuickRuleTable } from '@/data/quickRules';
-import { manualPdfUrl } from '@/data/manualPdf';
 import { AppTourTarget } from '@/components/AppTourTarget';
 import {
   countQuickRuleResults,
@@ -154,68 +153,41 @@ function openCatalog(destination: ManualCatalogDestination) {
   });
 }
 
-function openManualPage(printedPage: number): boolean {
-  if (Platform.OS !== 'web' || typeof window === 'undefined') {
-    return false;
-  }
+const MANUAL_RESOURCES_URL = 'https://www.nma-fallout.com/threads/complete-resource-of-fallout-pnp-material.217890/';
 
-  const url = manualPdfUrl(printedPage, window.location.origin);
-  const viewer = window.open(url, '_blank');
-  if (viewer) viewer.opener = null;
-  else window.location.assign(url);
-  return true;
-}
-
-function ManualPageButton({
-  printedPage,
-  testID,
-}: {
-  printedPage: number;
-  testID: string;
-}) {
+function ManualResourcesButton() {
   const colors = useColors();
-  const [webOnlyNote, setWebOnlyNote] = useState(false);
   return (
-    <View style={{ alignSelf: 'flex-start', gap: 4 }}>
-      <TouchableOpacity
-        accessibilityRole="button"
-        accessibilityLabel={`Open manual to printed page ${printedPage}`}
-        testID={testID}
-        onPress={() => setWebOnlyNote(!openManualPage(printedPage))}
-        style={{
-          minHeight: 40,
-          flexDirection: 'row',
-          alignItems: 'center',
-          justifyContent: 'center',
-          gap: 7,
-          paddingHorizontal: 11,
-          paddingVertical: 8,
-          borderRadius: colors.radius,
-          borderWidth: 1,
-          borderColor: colors.primary + '66',
-          backgroundColor: colors.background,
-        }}
-      >
-        <Feather name="book-open" size={13} color={colors.primary} />
-        <Text style={{
-          fontSize: 10,
-          fontFamily: 'Inter_700Bold',
-          color: colors.primary,
-        }}>
-          OPEN MANUAL (P. {printedPage})
-        </Text>
-      </TouchableOpacity>
-      {webOnlyNote ? (
-        <Text style={{
-          maxWidth: 230,
-          fontSize: 9,
-          fontFamily: 'Inter_400Regular',
-          color: colors.mutedForeground,
-        }}>
-          The bundled PDF page viewer is available in the web app.
-        </Text>
-      ) : null}
-    </View>
+    <TouchableOpacity
+      accessibilityRole="link"
+      accessibilityLabel="Open Manual and Resources"
+      testID="quick-rules-manual-resources"
+      onPress={() => {
+        if (Platform.OS === 'web' && typeof window !== 'undefined') {
+          window.open(MANUAL_RESOURCES_URL, '_blank', 'noopener,noreferrer');
+          return;
+        }
+        void Linking.openURL(MANUAL_RESOURCES_URL).catch(() => {});
+      }}
+      style={{
+        minHeight: 40,
+        flexDirection: 'row',
+        alignItems: 'center',
+        justifyContent: 'center',
+        gap: 7,
+        paddingHorizontal: 11,
+        paddingVertical: 8,
+        borderRadius: colors.radius,
+        borderWidth: 1,
+        borderColor: colors.primary + '66',
+        backgroundColor: colors.background,
+      }}
+    >
+      <Feather name="book-open" size={13} color={colors.primary} />
+      <Text style={{ fontSize: 10, fontFamily: 'Inter_700Bold', color: colors.primary }}>
+        MANUAL / RESOURCES
+      </Text>
+    </TouchableOpacity>
   );
 }
 
@@ -306,10 +278,6 @@ function RuleEntry({ rule, query }: { rule: QuickRule; query: string }) {
           color: colors.primary,
         }}
       />
-      <ManualPageButton
-        printedPage={rule.manualPageNumber}
-        testID={`quick-rule-open-manual-${rule.id}`}
-      />
     </View>
   );
 }
@@ -351,7 +319,7 @@ export default function ManualQuickRulesReference() {
           }}>
             QUICK RULES REFERENCE
           </Text>
-          <ManualPageButton printedPage={1} testID="quick-rules-open-manual" />
+          <ManualResourcesButton />
         </View>
         <Text style={{
           fontSize: 11,

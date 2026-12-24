@@ -138,6 +138,8 @@ export function getCampaignChemConditionTagId(tagId: string): string {
 export interface AlcoholConsumable {
   id: string;
   name: string;
+  /** Optional campaign-set price; the manual does not list a universal alcohol price. */
+  value?: number;
   description: string;
   conditionId: 'drunk';
   /** Alcohol intoxication is started and ended explicitly by a player or GM. */

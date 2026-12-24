@@ -1,7 +1,6 @@
 import { pipBoyDialog } from '@/data/pipBoyDialogService';
-import { Asset } from 'expo-asset';
 import React, { useCallback, useRef, useState } from 'react';
-import { Image, Modal, Platform, ScrollView, View, useWindowDimensions } from 'react-native';
+import { Modal, Platform, ScrollView, View, useWindowDimensions } from 'react-native';
 import { Feather } from '@expo/vector-icons';
 import { useAudioPlayer } from 'expo-audio';
 import { router, useFocusEffect } from 'expo-router';
@@ -10,7 +9,6 @@ import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { FlagIcon } from '@/components/FlagIcon';
 import Animated, {
   cancelAnimation,
-  Easing,
   useAnimatedStyle,
   useSharedValue,
   withRepeat,
@@ -29,59 +27,17 @@ import { AppTourGuideLayer } from '@/components/AppTourOverlay';
 import { APP_LANGUAGES, translateText } from '@/data/localization';
 import { playSystemUiSound } from '@/data/systemUiSounds';
 import { useColors } from '@/hooks/useColors';
+import BrandMask from '@/components/BrandMask';
 
-const LOGO_GEAR = require('@/assets/images/logo-gear.png');
-const LOGO_THUMB = require('@/assets/images/logo-thumb.png');
-
-/** Tinted alpha-mask layer: CSS mask on web, tintColor on native. */
-function LogoLayer({ source, size, color }: { source: number; size: number; color: string }) {
-  if (Platform.OS === 'web') {
-    const mask = `url("${Asset.fromModule(source).uri}") center / contain no-repeat`;
-    return React.createElement('div', {
-      'aria-hidden': true,
-      style: { width: size, height: size, backgroundColor: color, WebkitMask: mask, mask },
-    });
-  }
-  return <Image source={source} resizeMode="contain" style={{ width: size, height: size }} tintColor={color} />;
-}
+const LOGO_RADIATION = require('@/assets/images/logo-radiation.png');
 
 function LogoMark({ size, color }: { size: number; color: string }) {
-  const spin = useSharedValue(0);
-  React.useEffect(() => {
-    spin.value = 0;
-    spin.value = withRepeat(withTiming(360, { duration: 27000, easing: Easing.linear }), -1, false);
-    return () => cancelAnimation(spin);
-  }, [spin]);
-  React.useEffect(() => {
-    if (Platform.OS !== 'web' || typeof document === 'undefined') return;
-    const styleId = 'fallout-logo-gear-spin';
-    if (document.getElementById(styleId)) return;
-    const style = document.createElement('style');
-    style.id = styleId;
-    style.textContent = '@keyframes logo-gear-spin{to{transform:rotate(360deg)}}';
-    document.head.appendChild(style);
-    return () => style.remove();
-  }, []);
-  const spinStyle = useAnimatedStyle(() => ({ transform: [{ rotate: `${spin.value}deg` }] }));
-  const glow = Platform.OS === 'web'
-    ? ({ filter: `drop-shadow(0 0 2px ${color}) drop-shadow(0 0 5px ${color}88)` } as object)
-    : { shadowColor: color, shadowOpacity: 0.9, shadowRadius: 5, shadowOffset: { width: 0, height: 0 } };
-  const layer = { position: 'absolute' as const, top: 0, left: 0, width: size, height: size };
   return (
-    <View testID="main-menu-logo" accessibilityElementsHidden importantForAccessibility="no-hide-descendants" style={[{ width: size, height: size, flexShrink: 0 }, glow]}>
-      {Platform.OS === 'web' ? (
-        <View style={layer}>
-          {React.createElement('div', { style: { width: size, height: size, transformOrigin: 'center center', animation: 'logo-gear-spin 27s linear infinite' } },
-            <LogoLayer source={LOGO_GEAR} size={size} color={color} />)}
-        </View>
-      ) : (
-        <Animated.View style={[layer, spinStyle]}>
-          <LogoLayer source={LOGO_GEAR} size={size} color={color} />
-        </Animated.View>
-      )}
-      <View style={layer}>
-        <LogoLayer source={LOGO_THUMB} size={size} color={color} />
-      </View>
+    <View
+      testID="main-menu-logo"
+      style={{ width: size, height: size, flexShrink: 0 }}
+    >
+      <BrandMask source={LOGO_RADIATION} size={size} color={color} />
     </View>
   );
 }
@@ -443,7 +399,7 @@ export default function MainMenuScreen() {
             flex: desktopWeb ? 1 : undefined,
           }}>
             <View style={{ width: '100%', flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', gap: desktopWeb ? 18 : 12 }}>
-            <LogoMark size={Math.round(Math.min(desktopWeb ? 150 : 88, Math.max(desktopWeb ? 110 : 72, windowWidth * (desktopWeb ? 0.12 : 0.23))))} color={colors.primary} />
+            <LogoMark size={Math.round(Math.min(desktopWeb ? 150 : 88, Math.max(desktopWeb ? 110 : 72, windowWidth * (desktopWeb ? 0.12 : 0.23))))} color={colors.brandGlow} />
             <Animated.View style={[{ flex: 1, minWidth: 0, marginLeft: 30, alignItems: 'center', gap: 0 }, neonStyle]}>
               <Text style={{
                 width: '100%',
@@ -458,7 +414,7 @@ export default function MainMenuScreen() {
                 textShadowOffset: { width: 0, height: 0 },
                 transform: [{ scaleX: 1.45 }],
               }}>
-                PNP
+                ATOMIC
               </Text>
               <Text style={{
                 width: '100%',
@@ -473,7 +429,7 @@ export default function MainMenuScreen() {
                 textShadowOffset: { width: 0, height: 0 },
                 transform: [{ scaleX: 1.5 }],
               }}>
-                COMBAT
+                TABLETOP
               </Text>
               <Text style={{
                 width: '100%',
@@ -488,7 +444,7 @@ export default function MainMenuScreen() {
                 textShadowOffset: { width: 0, height: 0 },
                 transform: [{ scaleX: 1.7 }],
               }}>
-                CALCULATOR
+                VTT
               </Text>
             </Animated.View>
             </View>

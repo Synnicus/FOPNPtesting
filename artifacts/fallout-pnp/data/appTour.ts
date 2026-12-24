@@ -270,10 +270,11 @@ export const APP_TOUR_TOPICS: AppTourTopic[] = [
 
 export const APP_ABOUT_COPY = {
   descriptions: [
-    'An unofficial tabletop companion for Fallout PnP 2.0. Build characters, run encounters, and manage campaigns with a Pip-Boy-inspired toolkit.',
+    'Atomic Tabletop VTT is an unofficial tabletop companion compatible with Fallout PnP 2.0. Build characters, run encounters, and manage campaigns.',
     'The app automates core implemented rules for character calculations, attacks, damage, armor condition, injuries, radiation, initiative, and vehicle combat. The Game Master keeps control of narrative rulings and house rules.',
     'Create campaign-specific weapons, armor, ammo, mods, perks, tags, NPCs, vehicles, loot and encounter tables, and maps.',
   ],
+  disclaimer: 'Atomic Tabletop VTT is an unofficial fan-made virtual tabletop compatible with Fallout PnP 2.0. Not affiliated with or endorsed by Bethesda Softworks or ZeniMax Media.',
   credits: [
     'Fallout PnP 2.0 rules: Jason Mical.',
     'Original Fallout game design: Tim Cain, Leonard Boyarsky, Jason D. Anderson, Christopher Taylor, Jason Taylor, and Scott Campbell.',

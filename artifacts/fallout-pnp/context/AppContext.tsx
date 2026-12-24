@@ -49,7 +49,7 @@ import {
   splitCapsEvenly,
   type CapsWalletMode,
 } from '@/data/campaignCaps';
-import { BUILT_IN_CURRENCIES, normalizeCampaignCurrencies } from '@/data/currencies';
+import { BUILT_IN_CURRENCIES, getCampaignCurrencies, normalizeCampaignCurrencies } from '@/data/currencies';
 import { createDefaultEnemyLootTables, rollEnemyLoot, resolveEnemyLootTable, type CampaignLootCatalog } from '@/data/campaignLoot';
 import { applyBarterDeal, isValidCampaignMerchantShops, normalizeCampaignMerchantShops } from '@/data/campaignCommerce';
 import { calculateBarterUnitPrice, effectiveBarterSkill } from '@/data/barter';
@@ -630,7 +630,7 @@ function campaignLootCatalog(state: Pick<AppState,
     ammo: [...AMMO_TYPES, ...(state.customAmmo ?? [])],
     consumables: [...CHEMS, ...ALCOHOL_CONSUMABLES, ...(state.customConsumables ?? [])],
     tools: [...BUILT_IN_TOOLS, ...(state.customTools ?? [])],
-    currencies: [...BUILT_IN_CURRENCIES, ...(state.customCurrencies ?? [])],
+    currencies: getCampaignCurrencies(state.customCurrencies ?? []),
   };
 }
 
@@ -714,6 +714,10 @@ function hasValidCharacterRecord(value: unknown): value is Character {
     && (!isRecord(character.inventoryWeaponCounts)
       || Object.values(character.inventoryWeaponCounts).some(value =>
         typeof value !== 'number' || !Number.isInteger(value) || value < 1 || value > 1_000_000))) return false;
+  if (character.inventoryWeaponPriceOverrides !== undefined
+    && (!isRecord(character.inventoryWeaponPriceOverrides)
+      || Object.values(character.inventoryWeaponPriceOverrides).some(value =>
+        typeof value !== 'number' || !Number.isFinite(value) || value < 0 || value > 1_000_000_000))) return false;
   if (character.inventoryItems !== undefined
     && (!Array.isArray(character.inventoryItems) || character.inventoryItems.some(item => {
       if (!isRecord(item)
@@ -723,6 +727,9 @@ function hasValidCharacterRecord(value: unknown): value is Character {
         || item.quantity < 1 || item.quantity > 1_000_000) return true;
       if (item.weightPerUnit !== undefined
         && (typeof item.weightPerUnit !== 'number' || !Number.isFinite(item.weightPerUnit) || item.weightPerUnit < 0)) return true;
+      if (item.priceCapsOverride !== undefined
+        && (typeof item.priceCapsOverride !== 'number' || !Number.isFinite(item.priceCapsOverride)
+          || item.priceCapsOverride < 0 || item.priceCapsOverride > 1_000_000_000)) return true;
       if (item.weightPerBox !== undefined
         && (typeof item.weightPerBox !== 'number' || !Number.isFinite(item.weightPerBox) || item.weightPerBox < 0)) return true;
       if (item.unitsPerBox !== undefined
@@ -1221,12 +1228,24 @@ function normalizePersistedState(parsed: AppState): AppState {
     ammo: allAmmo,
     consumables: [...CHEMS, ...ALCOHOL_CONSUMABLES, ...(normalized.customConsumables ?? [])],
     tools: [...BUILT_IN_TOOLS, ...(normalized.customTools ?? [])],
-    currencies: [...BUILT_IN_CURRENCIES, ...customCurrencies],
+    currencies: getCampaignCurrencies(customCurrencies),
   };
+  const defaultEnemyLootTables = createDefaultEnemyLootTables(lootCatalog, BUILT_IN_BESTIARY);
+  const defaultEnemyLootTablesById = new Map(defaultEnemyLootTables.map(table => [table.id, table]));
   const persistedLootTables = (normalized.lootTables ?? [])
     .map(normalizeCampaignTable)
-    .filter((table): table is CampaignTable => table !== null);
-  const defaultEnemyLootTables = createDefaultEnemyLootTables(lootCatalog);
+    .filter((table): table is CampaignTable => table !== null)
+    .map(table => {
+      const defaultLinks = defaultEnemyLootTablesById.get(table.id)?.lootSettings?.linkedBestiaryTemplateIds;
+      if (!defaultLinks?.length || table.lootSettings?.linkedBestiaryTemplateIds !== undefined) return table;
+      return {
+        ...table,
+        lootSettings: {
+          ...(table.lootSettings ?? {}),
+          linkedBestiaryTemplateIds: defaultLinks,
+        },
+      };
+    });
   const hasLootTableInitialization = normalized.lootTablesInitialized === true;
   const lootTables = hasLootTableInitialization
     ? persistedLootTables
@@ -1667,7 +1686,7 @@ const defaultState: AppState = markConditionSemanticsV2({
     consumables: [...CHEMS, ...ALCOHOL_CONSUMABLES],
     tools: BUILT_IN_TOOLS,
     currencies: BUILT_IN_CURRENCIES,
-  }),
+  }, BUILT_IN_BESTIARY),
   lootTablesInitialized: true,
   customCurrencies: [],
   merchantShops: [],
@@ -5395,6 +5414,7 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
         bestiaryTemplate?.name ?? enemy.name,
         current.lootTables,
         enemy.bestiaryTemplateId,
+        bestiaryTemplate?.defaultLootTableId,
       );
       if (!table) continue;
       const drops = rollEnemyLoot(enemy, table, catalog, Math.random, genId);

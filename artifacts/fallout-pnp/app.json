@@ -1,7 +1,7 @@
 {
   "expo": {
-    "name": "PnP Calculator",
-    "slug": "pnpcalculator",
+    "name": "Atomic Tabletop VTT",
+    "slug": "atomic-tabletop-vtt",
     "version": "1.0.0",
     "orientation": "portrait",
     "icon": "./assets/images/icon.png",
@@ -9,7 +9,7 @@
     "userInterfaceStyle": "dark",
     "newArchEnabled": true,
     "splash": {
-      "image": "./assets/images/icon.png",
+      "image": "./assets/images/splash.png",
       "resizeMode": "contain",
       "backgroundColor": "#170E02"
     },
@@ -22,10 +22,14 @@
     "android": {
       "package": "com.pnpcalculator.app",
       "userInterfaceStyle": "dark",
-      "backgroundColor": "#170E02"
+      "backgroundColor": "#170E02",
+      "adaptiveIcon": {
+        "foregroundImage": "./assets/images/logo-radiation-adaptive.png",
+        "backgroundColor": "#170E02"
+      }
     },
     "web": {
-      "favicon": "./assets/images/icon.png",
+      "favicon": "./assets/images/favicon.png",
       "output": "static",
       "backgroundColor": "#170E02"
     },

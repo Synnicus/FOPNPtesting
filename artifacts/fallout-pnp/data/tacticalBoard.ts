@@ -1,4 +1,5 @@
 import type { Character, CharacterBoardAppearance, VehicleProfile } from '../context/types.ts';
+import type { TrapArtworkOverride } from './trapArtwork.ts';
 import {
   DEFAULT_PILOT_TERRAIN_ID, PILOT_TERRAINS, resolveVehiclePerformance, vehicleSystemStatus,
   type PilotTerrainId,
@@ -464,6 +465,8 @@ export interface TacticalBoard {
   backgroundScale: number;
   tokens: BoardToken[];
   obstacles: BoardObstacle[];
+  /** Campaign-local default trap/mines artwork, retained with this encounter board. */
+  trapArtworkOverrides?: Record<string, TrapArtworkOverride>;
   movementTerrain: 1 | 2 | 3;
   /** One map-wide terrain choice used by every vehicle's Pilot check. */
   pilotTerrainId?: PilotTerrainId;
@@ -623,6 +626,7 @@ export const createTacticalBoard = (): TacticalBoard => ({
   fogOfWarEnabled: false, baseVisionRange: 8, exploredCells: [], fogRevealedCells: [], fogHiddenCells: [],
   gridLineWidth: DEFAULT_TACTICAL_GRID_LINE_WIDTH,
   backgroundScale: 1, tokens: [], obstacles: [], movementTerrain: 1,
+  trapArtworkOverrides: {},
   pilotTerrainId: DEFAULT_PILOT_TERRAIN_ID,
   lightingCondition: DEFAULT_TACTICAL_LIGHTING_CONDITION,
   weatherPresetId: DEFAULT_TACTICAL_WEATHER_PRESET_ID,
@@ -750,6 +754,20 @@ export function isTacticalBoard(value: unknown): value is TacticalBoard {
       && (!finite(b.backgroundTextureRows, 10, 200) || !Number.isInteger(b.backgroundTextureRows)))
     || !finite(b.backgroundScale, 0.1, 10) || ![1, 2, 3].includes(b.movementTerrain)
     || (b.backgroundDataUri !== undefined && !isBoardImage(b.backgroundDataUri))
+    || (b.trapArtworkOverrides !== undefined && (
+      !b.trapArtworkOverrides
+      || typeof b.trapArtworkOverrides !== 'object'
+      || Array.isArray(b.trapArtworkOverrides)
+      || Object.keys(b.trapArtworkOverrides).length > 256
+      || !Object.entries(b.trapArtworkOverrides).every(([weaponId, artwork]) =>
+        !!weaponId && weaponId.length <= 128
+        && !!artwork && typeof artwork === 'object' && !Array.isArray(artwork)
+        && typeof artwork.iconId === 'string'
+        && /^[a-z0-9_-]{1,64}$/i.test(artwork.iconId)
+        && (artwork.imageDataUri === undefined || isBoardImage(artwork.imageDataUri))
+        && (artwork.scale === undefined || finite(artwork.scale, 0.5, 2.5))
+      )
+    ))
     || (b.terrainPresetId !== undefined
       && b.terrainPresetId !== 'cracked-desert'
       && b.terrainPresetId !== 'blasted-city'
@@ -850,8 +868,10 @@ export function isTacticalBoard(value: unknown): value is TacticalBoard {
       o.extrusionHeight, MIN_OBSTACLE_EXTRUSION_HEIGHT_METERS, MAX_OBSTACLE_EXTRUSION_HEIGHT_METERS,
     )))) return false;
   if (new Set(b.tokens.map(t => t.characterId)).size !== b.tokens.length || new Set(b.obstacles.map(o => o.id)).size !== b.obstacles.length) return false;
-  return (b.backgroundDataUri?.length ?? 0) + [...b.tokens, ...b.obstacles].reduce((n, t) =>
-    n + (t.imageDataUri?.length ?? 0) + ('mapIconDataUri' in t ? t.mapIconDataUri?.length ?? 0 : 0), 0)
+  return (b.backgroundDataUri?.length ?? 0)
+    + Object.values(b.trapArtworkOverrides ?? {}).reduce((total, artwork) => total + (artwork.imageDataUri?.length ?? 0), 0)
+    + [...b.tokens, ...b.obstacles].reduce((n, t) =>
+      n + (t.imageDataUri?.length ?? 0) + ('mapIconDataUri' in t ? t.mapIconDataUri?.length ?? 0 : 0), 0)
     <= MAX_BOARD_TOTAL_ASSETS;
 }
 

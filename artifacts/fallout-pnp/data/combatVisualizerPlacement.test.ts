@@ -283,7 +283,7 @@ test('3D fallback standees keep cutouts while custom artwork preserves its suppl
   assert.match(board3D, /standeeRemoveWhiteBackground \* standeeHasWhiteBackground\(\) \* standeeWhitePixel/);
   assert.match(
     board3D,
-    /Math\.min\(1\.55, 0\.85 \* \(token\.imageScale \?\? 1\)\)\s*\*\s*visualSize \* characterImageScaleMultiplier \* \(token\.standeeScaleY \?\? 1\)/,
+    /Math\.min\(1\.55, 0\.85 \* \(token\.imageScale \?\? trapScale\)\)\s*\*\s*visualSize \* characterImageScaleMultiplier \* \(token\.standeeScaleY \?\? 1\)/,
   );
   assert.match(board3D, /imageAspect\)\s*\* visualSize \* characterImageScaleMultiplier \* \(token\.standeeScaleX \?\? 1\)/);
   assert.match(board3D, /characterImageScaleMultiplier \* \(token\.standeeScaleY \?\? 1\)/);
@@ -295,6 +295,20 @@ test('3D fallback standees keep cutouts while custom artwork preserves its suppl
   assert.match(board3D, /const themeOutline = colorHex\(color\.primary\)/);
   assert.match(board3D, /outerOutline\.scale\.copy\(image\.scale\)\.multiplyScalar\(1\.06\)/);
   assert.match(board3D, /innerOutline\.scale\.copy\(image\.scale\)\.multiplyScalar\(1\.03\)/);
+});
+
+test('trap tokens use dedicated themed artwork and equipment exposes their artwork editor', () => {
+  assert.match(board2D, /ch\?\.combatDevice[\s\S]*trapIconSvgDataUri/);
+  assert.match(board3D, /character\.combatDevice[\s\S]*trapIconSvgDataUri/);
+  assert.match(boardArtworkManager, /trapIconAsset/);
+  const equipment = readFileSync(new URL('../app/(tabs)/equipment.tsx', import.meta.url), 'utf8');
+  const editor = readFileSync(new URL('../components/tactical/TrapTokenArtworkModal.tsx', import.meta.url), 'utf8');
+  assert.match(equipment, /testID=\{`trap-art-preview-\$\{weapon\.id\}`\}/);
+  assert.match(equipment, /onEditTrapArtwork=\{\(\) => setEditingTrapArtwork\(item\)\}/);
+  assert.match(editor, /TRAP_ICON_IDS\.map/);
+  assert.match(editor, /pickBoardImage\(board/);
+  assert.match(editor, /trap-art-scale-up/);
+  assert.match(editor, /trap-art-save/);
 });
 
 test('directed standees default to a centered 2.5D camera-facing sprite that mirrors by rendered plane side', () => {

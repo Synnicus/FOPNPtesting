@@ -1,13 +1,19 @@
 /**
- * Fallout PnP – Pip-Boy amber-on-dark palette.
+ * Fallout PnP – atomic amber-on-dark palette.
  * Dark mode is the primary theme; light mode uses a sepia/parchment fallback.
  */
+
+export const BRAND_GLOW = {
+  western: '#FFB642',
+  eastern: '#1AFF66',
+} as const;
 
 const colors = {
   light: {
     text: '#1a1208',
     tint: '#a07010',
     background: '#f0ead8',
+    brandGlow: '#a07010',
     foreground: '#1a1208',
     card: '#e8e0c8',
     cardForeground: '#1a1208',
@@ -35,6 +41,7 @@ const colors = {
     text: '#f0e8d8',
     tint: '#c8941a',
     background: '#170E02',
+    brandGlow: BRAND_GLOW.western,
     foreground: '#f0e8d8',
     card: '#141210',
     cardForeground: '#f0e8d8',
@@ -63,6 +70,7 @@ const colors = {
       text: '#172014',
       tint: '#397a44',
       background: '#ecf0e7',
+      brandGlow: '#397a44',
       foreground: '#172014',
       card: '#e1e9dd',
       cardForeground: '#172014',
@@ -89,6 +97,7 @@ const colors = {
       text: '#d8e8c2',
       tint: '#a8d475',
       background: '#041404',
+      brandGlow: BRAND_GLOW.eastern,
       foreground: '#d8e8c2',
       card: '#0e1b11',
       cardForeground: '#d8e8c2',

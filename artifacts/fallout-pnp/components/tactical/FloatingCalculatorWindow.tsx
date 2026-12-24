@@ -35,7 +35,7 @@ type GestureStart =
 type Gesture = GestureStart & { pointerId: number };
 
 /**
- * Desktop-only floating Pip-Boy window. The caller is responsible for gating on
+ * Desktop-only floating terminal window. The caller is responsible for gating on
  * `useFloatingCalculatorEligible()`; this component never renders on native.
  * Children are rendered once and stay mounted while minimized so the live
  * calculator state (scroll, drafts, pickers) is preserved.

@@ -41,6 +41,9 @@ export default function AboutThisAppModal({ visible, onClose, onTourDismiss = on
               </Text>
             ))}
             <View style={{ height: 1, backgroundColor: colors.border, marginVertical: 4 }} />
+            <Text testID="atomic-brand-disclaimer" style={{ color: colors.mutedForeground, fontFamily: 'Inter_400Regular', fontSize: 11, lineHeight: 17 }}>
+              {APP_ABOUT_COPY.disclaimer}
+            </Text>
             <Text style={{ color: colors.primary, fontFamily: 'Inter_700Bold', fontSize: 12, letterSpacing: 1.4 }}>CREDITS</Text>
             {APP_ABOUT_COPY.credits.map(credit => (
               <Text key={credit} style={{ color: colors.mutedForeground, fontFamily: 'Inter_400Regular', fontSize: 12, lineHeight: 18 }}>

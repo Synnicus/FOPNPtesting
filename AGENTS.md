@@ -1,7 +1,7 @@
-# Repository Guide for OpenCode
+# Atomic Tabletop VTT
 
-Fallout PnP 2.0 is a campaign, character, and tabletop combat companion. Use pnpm
-from the repository root and preserve the existing package boundaries.
+Atomic Tabletop VTT is an unofficial fan-made virtual tabletop compatible with
+Fallout PnP 2.0. Use pnpm from the repository root and preserve package boundaries.
 
 ## Monorepo layout
 

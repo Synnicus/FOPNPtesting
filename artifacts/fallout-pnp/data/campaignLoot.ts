@@ -6,6 +6,7 @@ import type {
   CampaignTableEntry,
   Character,
   Armor,
+  BestiaryTemplate,
   CustomConsumable,
   Weapon,
 } from '@/context/types';
@@ -14,6 +15,7 @@ import type { AlcoholConsumable, Chem } from './chems.ts';
 import type { ToolProfile } from './tools.ts';
 import { resolveEquippedAmmoTypeId } from './ammo.ts';
 import { rollLootTable } from './campaignTools.ts';
+import { defaultEnemyLootTableId, linkBuiltInTemplatesToLootTables } from './enemyLootTableLinks.ts';
 
 export interface CampaignLootCatalog {
   weapons: readonly Weapon[];
@@ -29,6 +31,8 @@ export const BUILT_IN_ENEMY_LOOT_TABLE_IDS = {
   superMutants: 'loot-super-mutants',
   ghouls: 'loot-ghouls',
 } as const;
+
+export { defaultEnemyLootTableId };
 
 function catalogEntry(
   type: CampaignLootItemType,
@@ -64,7 +68,10 @@ function addCatalogEntry(
   entries.push(catalogEntry(type, itemId, item.name, weight, quantityMin, quantityMax));
 }
 
-export function createDefaultEnemyLootTables(catalog: CampaignLootCatalog): CampaignTable[] {
+export function createDefaultEnemyLootTables(
+  catalog: CampaignLootCatalog,
+  bestiaryTemplates: readonly BestiaryTemplate[] = [],
+): CampaignTable[] {
   const raiders: CampaignTableEntry[] = [];
   addCatalogEntry(raiders, catalog, 'weapon', '10mm_pistol', 4);
   addCatalogEntry(raiders, catalog, 'weapon', 'pipe_pistol', 3);
@@ -105,6 +112,7 @@ export function createDefaultEnemyLootTables(catalog: CampaignLootCatalog): Camp
     capsMin: number,
     capsMax: number,
     includeMatchingAmmo: boolean,
+    linkedBestiaryTemplateIds: string[],
   ): CampaignTable => ({
     id,
     name,
@@ -120,6 +128,7 @@ export function createDefaultEnemyLootTables(catalog: CampaignLootCatalog): Camp
       matchingAmmoQuantityMax: 24,
       capsMin,
       capsMax,
+      linkedBestiaryTemplateIds,
     },
     entries,
   });
@@ -133,6 +142,7 @@ export function createDefaultEnemyLootTables(catalog: CampaignLootCatalog): Camp
       5,
       80,
       true,
+      linkBuiltInTemplatesToLootTables(bestiaryTemplates, BUILT_IN_ENEMY_LOOT_TABLE_IDS.raiders),
     ),
     makeTable(
       BUILT_IN_ENEMY_LOOT_TABLE_IDS.superMutants,
@@ -142,6 +152,7 @@ export function createDefaultEnemyLootTables(catalog: CampaignLootCatalog): Camp
       15,
       120,
       true,
+      linkBuiltInTemplatesToLootTables(bestiaryTemplates, BUILT_IN_ENEMY_LOOT_TABLE_IDS.superMutants),
     ),
     makeTable(
       BUILT_IN_ENEMY_LOOT_TABLE_IDS.ghouls,
@@ -151,6 +162,7 @@ export function createDefaultEnemyLootTables(catalog: CampaignLootCatalog): Camp
       0,
       45,
       true,
+      linkBuiltInTemplatesToLootTables(bestiaryTemplates, BUILT_IN_ENEMY_LOOT_TABLE_IDS.ghouls),
     ),
   ];
 }
@@ -159,19 +171,17 @@ export function resolveEnemyLootTable(
   name: string,
   tables: readonly CampaignTable[],
   bestiaryTemplateId?: string,
+  defaultLootTableId?: string,
 ): CampaignTable | undefined {
   if (bestiaryTemplateId) {
     const explicit = tables.find(table => table.lootSettings?.linkedBestiaryTemplateIds?.includes(bestiaryTemplateId));
     if (explicit) return explicit;
   }
-  const normalized = name.trim().toLocaleLowerCase();
-  const targetId = /\b(raider|bandit)\b/.test(normalized)
-    ? BUILT_IN_ENEMY_LOOT_TABLE_IDS.raiders
-    : /\b(super mutant|nightkin|behemoth)\b/.test(normalized)
-      ? BUILT_IN_ENEMY_LOOT_TABLE_IDS.superMutants
-      : /\b(ghoul|reaver)\b/.test(normalized)
-        ? BUILT_IN_ENEMY_LOOT_TABLE_IDS.ghouls
-        : undefined;
+  const explicitProfile = defaultLootTableId
+    ? tables.find(table => table.id === defaultLootTableId)
+    : undefined;
+  if (explicitProfile) return explicitProfile;
+  const targetId = defaultEnemyLootTableId(name);
   return targetId ? tables.find(table => table.id === targetId) : undefined;
 }
 

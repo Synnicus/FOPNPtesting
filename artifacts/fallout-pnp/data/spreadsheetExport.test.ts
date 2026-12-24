@@ -3,6 +3,7 @@ import test from 'node:test';
 import { unzipSync } from 'fflate';
 import {
   createCampaignSpreadsheetFiles,
+  createSpreadsheetRow,
   createSpreadsheetArchive,
   createSpreadsheetCsv,
   type CampaignSpreadsheetCatalogs,
@@ -28,6 +29,20 @@ test('CSV uses RFC-4180 escaping, CRLF records, Unicode, and omits embedded port
   assert.ok(csv.includes("'=HYPERLINK"));
   assert.ok(csv.includes('Épée'));
   assert.equal(csv.includes('private-payload'), false);
+});
+
+test('catalog records export manual and custom prices under one Price (Caps) column', () => {
+  const csv = createSpreadsheetCsv([
+    createSpreadsheetRow('Built-in Manual', { id: 'rifle', name: 'Rifle', value: 1200 }, true),
+    createSpreadsheetRow('Campaign custom', { id: 'custom', name: 'Custom Item', value: 75 }, true),
+    createSpreadsheetRow('Built-in Manual', { id: 'unpriced', name: 'Unpriced Item' }, true),
+  ]);
+
+  assert.match(csv, /Price \(Caps\)/);
+  assert.equal(csv.includes(',value'), false);
+  assert.match(csv, /Rifle,1200/);
+  assert.match(csv, /Custom Item,75/);
+  assert.match(csv, /Unpriced Item,/);
 });
 
 test('campaign exports contain seven categorized CSV files and Download All ZIPs them together', () => {

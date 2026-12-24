@@ -1,5 +1,5 @@
 import React, { useEffect, useState } from 'react';
-import { Platform, Text, View } from 'react-native';
+import { Platform, View } from 'react-native';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { setBaseUrl } from '@workspace/api-client-react';
 import { GestureHandlerRootView } from 'react-native-gesture-handler';
@@ -16,6 +16,10 @@ import {
 import { Stack } from 'expo-router';
 import { ThemeProvider, DarkTheme } from '@react-navigation/native';
 import { useColors } from '@/hooks/useColors';
+import { useApp } from '@/context/AppContext';
+import { BRAND_GLOW } from '@/constants/colors';
+import colors from '@/constants/colors';
+import StartupLoadingScreen from '@/components/StartupLoadingScreen';
 import * as SplashScreen from 'expo-splash-screen';
 import { AppProvider } from '@/context/AppContext';
 import { LocalizationProvider } from '@/context/LocalizationContext';
@@ -38,6 +42,7 @@ if (Platform.OS !== 'web') SplashScreen.preventAutoHideAsync();
 const queryClient = new QueryClient();
 
 function RootLayoutNav() {
+  const { loaded } = useApp();
   const colors = useColors();
   useEffect(() => {
     if (Platform.OS !== 'web' || typeof document === 'undefined') return;
@@ -53,6 +58,9 @@ function RootLayoutNav() {
     ...DarkTheme,
     colors: { ...DarkTheme.colors, background: colors.background, card: colors.card, border: colors.border, primary: colors.primary, text: colors.foreground },
   };
+  if (!loaded) {
+    return <StartupLoadingScreen color={colors.brandGlow} backgroundColor={colors.background} />;
+  }
   return (
     <ThemeProvider value={navTheme}>
     <View style={{ flex: 1, backgroundColor: colors.background }}>
@@ -91,13 +99,14 @@ function RootLayoutNav() {
 
 export default function RootLayout() {
   const [webMounted, setWebMounted] = useState(Platform.OS !== 'web');
+  const [campaignLibraryRecovered, setCampaignLibraryRecovered] = useState(false);
 
   useEffect(() => {
     void recoverSavedCampaigns().catch(error => {
       // Keep files untouched on I/O failure; opening the library retries and
       // displays its existing read-error message.
       console.warn('Campaign library recovery could not finish.', error);
-    });
+    }).finally(() => setCampaignLibraryRecovered(true));
   }, []);
 
   useEffect(() => {
@@ -113,23 +122,20 @@ export default function RootLayout() {
   });
 
   useEffect(() => {
-    if (Platform.OS === 'web' || fontsLoaded || fontError) {
+    if (Platform.OS !== 'web') {
       SplashScreen.hideAsync();
     }
   }, [fontsLoaded, fontError]);
 
-  // Keep the browser preview visible while local fonts resolve; native builds
-  // continue to wait for the configured font set before hiding their splash.
-  if (Platform.OS !== 'web' && !fontsLoaded && !fontError) return null;
-
-  // Expo Router server-renders routes, but browser-only APIs such as Audio are
-  // unavailable there. Mount the app tree after hydration so audio players are
-  // created only in the browser instead of failing the initial render.
-  if (!webMounted) {
+  // Reveal the animated terminal loader while fonts and local campaign data
+  // initialize; AppContext then keeps it visible through its IndexedDB read.
+  const nativeFontsPending = Platform.OS !== 'web' && !fontsLoaded && !fontError;
+  if (!webMounted || nativeFontsPending || !campaignLibraryRecovered) {
     return (
-      <View style={{ flex: 1, alignItems: 'center', justifyContent: 'center', backgroundColor: '#170E02' }}>
-        <Text style={{ color: '#c8941a', fontSize: 14 }}>Starting Fallout PnP…</Text>
-      </View>
+      <StartupLoadingScreen
+        color={BRAND_GLOW.western}
+        backgroundColor={colors.dark.background}
+      />
     );
   }
 

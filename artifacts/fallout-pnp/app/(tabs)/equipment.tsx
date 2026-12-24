@@ -70,6 +70,10 @@ import { SelectableTagMenu } from '@/components/SelectableTagMenu';
 import { AREA_ATTACK_KINDS, AREA_DAMAGE_TYPES, groupCustomAreaEffectsByRadius, validateCustomAreaEffects } from '@/data/customAreaEffects';
 import type { CustomAreaEffectZone } from '@/data/customAreaEffects';
 import { vehicleTopDownSilhouette } from '@/data/vehicleSilhouettes';
+import { defaultTrapIconId, trapIconAsset, type TrapArtworkOverride } from '@/data/trapArtwork';
+import TrapTokenArtworkModal from '@/components/tactical/TrapTokenArtworkModal';
+import type { TacticalBoard } from '@/data/tacticalBoard';
+import { tr } from '@/components/tactical/i18n';
 import {
   builtInVehicleArtId,
   builtInVehicleTopUri,
@@ -773,6 +777,7 @@ function WeaponFormModal({ visible, onClose, onSave, editWeapon, initialCategory
     allAmmo, customWeaponMods, customPerks, campaignRuleTags, saveCustomRules, customCombatWeaponSoundProfiles,
   } = useApp();
   const [name, setName] = useState('');
+  const [priceText, setPriceText] = useState('');
   const [category, setCategory] = useState<WeaponCategory>('smallGuns');
   const [damageType, setDamageType] = useState<DamageType>('normal');
   const [dieCount, setDieCount] = useState(1);
@@ -811,6 +816,7 @@ function WeaponFormModal({ visible, onClose, onSave, editWeapon, initialCategory
 
   const applyWeaponFields = (w: Weapon, nameOverride?: string) => {
     setName(nameOverride ?? w.name);
+    setPriceText(w.value === undefined ? '' : String(w.value));
     setCategory(w.category);
     setCombatSoundProfileId(w.combatSoundProfileId ?? getCombatWeaponSoundProfileId(w) ?? getDefaultCombatWeaponSoundProfileId(w.category));
     setSoundProfileManuallySelected(!!w.combatSoundProfileId);
@@ -851,7 +857,7 @@ function WeaponFormModal({ visible, onClose, onSave, editWeapon, initialCategory
     if (editWeapon) {
       applyWeaponFields(editWeapon);
     } else {
-      setName(''); setCategory(initialCategory ?? 'smallGuns'); setDamageType('normal');
+      setName(''); setPriceText(''); setCategory(initialCategory ?? 'smallGuns'); setDamageType('normal');
       setDieCount(1); setDieSides(6); setDamageBonus(0); setBurstLimit(1);
       setIsDoubleShot(false); setMagazineSize(0); setMinStr(3); setRangeNormal(15);
       setApSingle(AP_COSTS.ATTACK_SINGLE); setCanSingle(true); setCanTarget(true); setApTargeted(AP_COSTS.ATTACK_AIMED);
@@ -893,7 +899,10 @@ function WeaponFormModal({ visible, onClose, onSave, editWeapon, initialCategory
     setBurstLimit(value);
     if (value < 3) setCanBurst(false);
   };
-  const isValid = name.trim().length > 0
+  const parsedPrice = priceText.trim() ? Number(priceText) : undefined;
+  const validPrice = parsedPrice === undefined
+    || Number.isFinite(parsedPrice) && parsedPrice >= 0 && parsedPrice <= 1_000_000_000;
+  const isValid = name.trim().length > 0 && validPrice
     && (isTrapForm || canSingle || canTarget || (canBurst && burstLimit >= 3) || isDoubleShot)
     && ((dieCount > 0 && dieSides > 0) || !!areaAttackProfileId || customAreaEffects.length > 0)
     && areaEffectErrors.length === 0
@@ -1003,6 +1012,7 @@ function WeaponFormModal({ visible, onClose, onSave, editWeapon, initialCategory
     Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Medium);
     onSave({
       id: isEditing ? editWeapon!.id : genId(), name: name.trim(),
+      value: parsedPrice,
       category,
       combatSoundProfileId: currentCombatSoundProfileId,
       areaAttackProfileId: category === 'minesTraps' ? areaAttackProfileId : undefined,
@@ -1108,6 +1118,19 @@ function WeaponFormModal({ visible, onClose, onSave, editWeapon, initialCategory
                   testID="custom-weapon-name"
                   value={name} onChangeText={setName}
                 />
+                <View style={{ gap: 5 }}>
+                  <Text style={{ fontSize: 10, fontFamily: 'Inter_700Bold', color: colors.mutedForeground, letterSpacing: 1 }}>Price (Caps)</Text>
+                  <TextInput
+                    testID="custom-weapon-price-caps"
+                    accessibilityLabel="Price (Caps)"
+                    keyboardType="decimal-pad"
+                    value={priceText}
+                    onChangeText={setPriceText}
+                    placeholder="Optional"
+                    placeholderTextColor={colors.mutedForeground}
+                    style={{ backgroundColor: colors.secondary, borderWidth: 1, borderColor: colors.border, borderRadius: colors.radius, padding: 10, color: colors.foreground }}
+                  />
+                </View>
                 <View style={{ gap: 6 }}>
                   <Text style={{ fontSize: 11, fontFamily: 'Inter_700Bold', color: colors.mutedForeground, letterSpacing: 1 }}>COMBAT SOUND PROFILE</Text>
                   <TouchableOpacity
@@ -1474,6 +1497,7 @@ function ArmorFormModal({ visible, onClose, onSave, editArmor }: {
   const mobileWebLandscape = useMobileWebLandscape();
   const { campaignRuleTags, customWeaponMods, customPerks, saveCustomRules } = useApp();
   const [name, setName] = useState('');
+  const [priceText, setPriceText] = useState('');
   const [slot, setSlot] = useState<'body' | 'helmet'>('body');
   const [tagText, setTagText] = useState('');
   const [tab, setTab] = useState<'dt' | 'dr' | 'effects'>('dt');
@@ -1548,6 +1572,7 @@ function ArmorFormModal({ visible, onClose, onSave, editArmor }: {
 
   const applyArmorFields = (a: Armor, nameOverride?: string) => {
     setName(nameOverride ?? a.name);
+    setPriceText(a.value === undefined ? '' : String(a.value));
     setSlot(a.slot);
     setTagText((a.tags ?? []).join(', '));
     setDtNormal(a.dtNormal); setDtLaser(a.dtLaser); setDtFire(a.dtFire); setDtPlasma(a.dtPlasma); setDtExplosion(a.dtExplosion);
@@ -1568,7 +1593,7 @@ function ArmorFormModal({ visible, onClose, onSave, editArmor }: {
     if (editArmor) {
       applyArmorFields(editArmor);
     } else {
-      setName(''); setSlot('body');
+      setName(''); setPriceText(''); setSlot('body');
       setTagText('');
       setDtNormal(0); setDtLaser(0); setDtFire(0); setDtPlasma(0); setDtExplosion(0);
       setDrNormal(0); setDrLaser(0); setDrFire(0); setDrPlasma(0); setDrExplosion(0);
@@ -1579,7 +1604,9 @@ function ArmorFormModal({ visible, onClose, onSave, editArmor }: {
     }
   }, [visible, editArmor]);
 
-  const isValid = name.trim().length > 0;
+  const parsedPrice = priceText.trim() ? Number(priceText) : undefined;
+  const isValid = name.trim().length > 0
+    && (parsedPrice === undefined || Number.isFinite(parsedPrice) && parsedPrice >= 0 && parsedPrice <= 1_000_000_000);
 
   const copyFromPreset = (a: Armor) => {
     applyArmorFields(a, `${a.name} (Copy)`);
@@ -1593,6 +1620,7 @@ function ArmorFormModal({ visible, onClose, onSave, editArmor }: {
     const nonZeroSkills = Object.fromEntries(Object.entries(skillEffects).filter(([, value]) => value !== 0)) as Partial<CharacterSkills>;
     onSave({
       id: isEditing ? editArmor!.id : genId(), name: name.trim(), slot,
+      value: parsedPrice,
       dtNormal, dtLaser, dtFire, dtPlasma, dtExplosion,
       drNormal, drLaser, drFire, drPlasma, drExplosion,
       acBonus, weight: 0, isCustom: true,
@@ -1692,6 +1720,19 @@ function ArmorFormModal({ visible, onClose, onSave, editArmor }: {
                   testID="custom-armor-name"
                   value={name} onChangeText={setName}
                 />
+                <View style={{ gap: 5 }}>
+                  <Text style={{ fontSize: 10, fontFamily: 'Inter_700Bold', color: colors.mutedForeground, letterSpacing: 1 }}>Price (Caps)</Text>
+                  <TextInput
+                    testID="custom-armor-price-caps"
+                    accessibilityLabel="Price (Caps)"
+                    keyboardType="decimal-pad"
+                    value={priceText}
+                    onChangeText={setPriceText}
+                    placeholder="Optional"
+                    placeholderTextColor={colors.mutedForeground}
+                    style={{ backgroundColor: colors.secondary, borderWidth: 1, borderColor: colors.border, borderRadius: colors.radius, padding: 10, color: colors.foreground }}
+                  />
+                </View>
                 <SelectableTagMenu
                   title="ARMOR TAGS"
                   buttonLabel="SELECT ARMOR TAGS"
@@ -1867,7 +1908,7 @@ function ConsumableFormModal({ visible, onClose, onSave, editConsumable, catalog
               </View>
             </View>
             <View style={{ gap: 6 }}>
-              <Text style={{ fontSize: 10, fontFamily: 'Inter_700Bold', color: colors.mutedForeground, letterSpacing: 1 }}>VALUE (CAPS)</Text>
+              <Text style={{ fontSize: 10, fontFamily: 'Inter_700Bold', color: colors.mutedForeground, letterSpacing: 1 }}>Price (Caps)</Text>
               <TextInput
                 testID="custom-consumable-value"
                 style={{ backgroundColor: colors.secondary, borderWidth: 1, borderColor: colors.border, borderRadius: colors.radius, padding: 11, color: colors.foreground }}
@@ -1946,6 +1987,7 @@ function CustomToolFormModal({ visible, onClose, onSave, editTool, catalog }: {
 }) {
   const colors = useColors();
   const [name, setName] = useState('');
+  const [priceText, setPriceText] = useState('');
   const [weight, setWeight] = useState(1);
   const [description, setDescription] = useState('');
   const [kind, setKind] = useState<'skillBonus' | 'automaticSuccess'>('skillBonus');
@@ -1977,6 +2019,7 @@ function CustomToolFormModal({ visible, onClose, onSave, editTool, catalog }: {
   useEffect(() => {
     if (!visible) return;
     setName(editTool?.name ?? '');
+    setPriceText(editTool?.value === undefined ? '' : String(editTool.value));
     setWeight(editTool?.weight ?? 1);
     setDescription(editTool?.description ?? '');
     const behavior = editTool?.behavior;
@@ -2002,6 +2045,9 @@ function CustomToolFormModal({ visible, onClose, onSave, editTool, catalog }: {
   const candidate: CustomToolProfile = {
     id: editTool?.id ?? '__new_custom_tool__',
     name: name.trim(),
+    ...(priceText.trim() && Number.isFinite(Number(priceText)) && Number(priceText) >= 0
+      ? { value: Number(priceText) }
+      : {}),
     weight,
     description: description.trim(),
     behavior: kind === 'skillBonus'
@@ -2011,7 +2057,8 @@ function CustomToolFormModal({ visible, onClose, onSave, editTool, catalog }: {
     isCustom: true,
   };
   const errors = validateCustomTool(candidate, catalog.filter(item => item.id !== editTool?.id));
-  const isValid = name.trim().length > 0 && errors.length === 0;
+  const isValid = name.trim().length > 0 && errors.length === 0
+    && (!priceText.trim() || Number.isFinite(Number(priceText)) && Number(priceText) >= 0 && Number(priceText) <= 1_000_000_000);
   const save = () => {
     if (!isValid) return;
     Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Medium);
@@ -2050,6 +2097,19 @@ function CustomToolFormModal({ visible, onClose, onSave, editTool, catalog }: {
               onChangeText={setName}
               maxLength={120}
             />
+            <View style={{ gap: 5 }}>
+              <Text style={{ fontSize: 10, fontFamily: 'Inter_700Bold', color: colors.mutedForeground, letterSpacing: 1 }}>Price (Caps)</Text>
+              <TextInput
+                testID="custom-tool-price-caps"
+                accessibilityLabel="Price (Caps)"
+                keyboardType="decimal-pad"
+                value={priceText}
+                onChangeText={setPriceText}
+                placeholder="Optional"
+                placeholderTextColor={colors.mutedForeground}
+                style={{ backgroundColor: colors.secondary, borderWidth: 1, borderColor: colors.border, borderRadius: colors.radius, padding: 10, color: colors.foreground }}
+              />
+            </View>
             <View style={{ flexDirection: 'row', gap: 8 }}>
               <View style={{ flex: 1, gap: 5 }}>
                 <Text style={{ fontSize: 10, fontFamily: 'Inter_700Bold', color: colors.mutedForeground, letterSpacing: 1 }}>WEIGHT (LB)</Text>
@@ -2267,6 +2327,7 @@ function AmmoFormModal({ visible, onClose, onSave, editAmmo, catalog }: {
 }) {
   const colors = useColors();
   const [name, setName] = useState('');
+  const [priceText, setPriceText] = useState('');
   const [acMod, setAcMod] = useState(0);
   const [drMod, setDrMod] = useState(0);
   const [ignoresDT, setIgnoresDT] = useState(false);
@@ -2293,6 +2354,7 @@ function AmmoFormModal({ visible, onClose, onSave, editAmmo, catalog }: {
     if (!visible) return;
     if (editAmmo) {
       setName(editAmmo.name);
+      setPriceText(String(editAmmo.value));
       setAcMod(editAmmo.acMod);
       setDrMod(editAmmo.drMod);
       setIgnoresDT(!!editAmmo.ignoresDT);
@@ -2309,7 +2371,7 @@ function AmmoFormModal({ visible, onClose, onSave, editAmmo, catalog }: {
         dmgDieCount: editAmmo.dmgDieCount, dmgDie: editAmmo.dmgDie, dmgBonus: editAmmo.dmgBonus,
       }]).map(component => ({ ...component })));
     } else {
-      setName(''); setAcMod(0); setDrMod(0); setIgnoresDT(false); setNotes('');
+      setName(''); setPriceText(''); setAcMod(0); setDrMod(0); setIgnoresDT(false); setNotes('');
       setPoisonEnabled(false); setPoisonType('A'); setPoisonEffect('');
       setAreaEffects([]); setAreaRangeUnit('hex');
       setBlastRadiusEnabled(false);
@@ -2325,7 +2387,7 @@ function AmmoFormModal({ visible, onClose, onSave, editAmmo, catalog }: {
   const candidate: AmmoType = {
     id: editAmmo?.id ?? '__new_custom_ammo__',
     name: name.trim(),
-    value: 0,
+    value: Number(priceText) || 0,
     volume: 0,
     acMod,
     drMod,
@@ -2380,6 +2442,19 @@ function AmmoFormModal({ visible, onClose, onSave, editAmmo, catalog }: {
           </View>
           <ScrollView contentContainerStyle={{ padding: 16, gap: 14, paddingBottom: 100 }}>
             <TextInput style={{ backgroundColor: colors.secondary, borderWidth: 1, borderColor: name.trim() ? colors.border : colors.destructive + '88', borderRadius: colors.radius, padding: 11, color: colors.foreground }} placeholder="Ammunition name*" placeholderTextColor={colors.mutedForeground} value={name} onChangeText={setName} />
+            <View style={{ gap: 5 }}>
+              <Text style={{ fontSize: 10, fontFamily: 'Inter_700Bold', color: colors.mutedForeground, letterSpacing: 1 }}>Price (Caps)</Text>
+              <TextInput
+                testID="custom-ammo-price-caps"
+                accessibilityLabel="Price (Caps)"
+                keyboardType="decimal-pad"
+                value={priceText}
+                onChangeText={setPriceText}
+                placeholder="0"
+                placeholderTextColor={colors.mutedForeground}
+                style={{ backgroundColor: colors.secondary, borderWidth: 1, borderColor: colors.border, borderRadius: colors.radius, padding: 10, color: colors.foreground }}
+              />
+            </View>
             <View style={{ flexDirection: 'row', gap: 8 }}>
               {[{ label: 'TARGET AC', value: acMod, set: setAcMod }, { label: 'TARGET DR %', value: drMod, set: setDrMod }].map(field => (
                 <View key={field.label} style={{ flex: 1, gap: 5 }}>
@@ -2497,7 +2572,21 @@ function AmmoFormModal({ visible, onClose, onSave, editAmmo, catalog }: {
 }
 
 // ─── Weapon Row ───────────────────────────────────────────────────────────────
-function WeaponRow({ weapon, onDelete, onEdit, onCopy }: { weapon: Weapon; onDelete?: () => void; onEdit?: () => void; onCopy?: () => void }) {
+function WeaponRow({
+  weapon,
+  onDelete,
+  onEdit,
+  onCopy,
+  trapArtwork,
+  onEditTrapArtwork,
+}: {
+  weapon: Weapon;
+  onDelete?: () => void;
+  onEdit?: () => void;
+  onCopy?: () => void;
+  trapArtwork?: TrapArtworkOverride;
+  onEditTrapArtwork?: () => void;
+}) {
   const colors = useColors();
   const { customWeaponMods, campaignRuleTags } = useApp();
   const modEffects = computeModEffects(weapon.mods);
@@ -2567,7 +2656,39 @@ function WeaponRow({ weapon, onDelete, onEdit, onCopy }: { weapon: Weapon; onDel
           </Text>
         )}
       </View>
-      <View style={{ flexDirection: 'row', alignItems: 'center' }}>
+      <View style={{ flexDirection: 'row', alignItems: 'center', gap: 3 }}>
+        {weapon.category === 'minesTraps' && onEditTrapArtwork ? (
+          <TouchableOpacity
+            testID={`trap-art-preview-${weapon.id}`}
+            accessibilityRole="button"
+            accessibilityLabel={tr('Edit trap artwork')}
+            onPress={onEditTrapArtwork}
+            style={{
+              width: 46,
+              height: 46,
+              marginRight: 3,
+              borderRadius: 23,
+              borderWidth: 1,
+              borderColor: colors.primary,
+              backgroundColor: colors.card,
+              alignItems: 'center',
+              justifyContent: 'center',
+            }}
+          >
+            <Image
+              source={trapArtwork?.imageDataUri
+                ? { uri: trapArtwork.imageDataUri }
+                : trapIconAsset(trapArtwork?.iconId ?? defaultTrapIconId(weapon.id))}
+              resizeMode="contain"
+              style={{
+                width: 36,
+                height: 36,
+                tintColor: trapArtwork?.imageDataUri ? undefined : colors.primary,
+                transform: [{ scale: trapArtwork?.scale ?? 1 }],
+              }}
+            />
+          </TouchableOpacity>
+        ) : null}
         {onCopy && (
           <TouchableOpacity onPress={onCopy} style={{ padding: 6 }}>
             <Feather name="copy" size={16} color={colors.mutedForeground} />
@@ -3207,6 +3328,7 @@ export default function EquipmentScreen({ testVehicleProfiles = [] }: {
     customWeapons, customArmor, customAmmo, allAmmo, ammoWeightProfiles, setAmmoWeightProfile, ammoWeightEnabled, customConsumables, customTools, customVehicles, allVehicles,
     campaignChemTags,
     characters,
+    tacticalBoard, updateTacticalBoard,
     vehicleCatalogPortraits, vehicleCatalogPortraitSettings, setVehicleCatalogPortrait,
     addCharacter,
     addCustomWeapon, updateCustomWeapon, deleteCustomWeapon,
@@ -3224,6 +3346,7 @@ export default function EquipmentScreen({ testVehicleProfiles = [] }: {
   const [showConsumableForm, setShowConsumableForm] = useState(false);
   const [showToolForm, setShowToolForm] = useState(false);
   const [showVehicleForm, setShowVehicleForm] = useState(false);
+  const [editingTrapArtwork, setEditingTrapArtwork] = useState<Weapon | null>(null);
   const [vehicleDetails, setVehicleDetails] = useState<VehicleProfile | null>(null);
   const [editingWeapon, setEditingWeapon] = useState<Weapon | null>(null);
   const [editingArmor, setEditingArmor] = useState<Armor | null>(null);
@@ -3240,6 +3363,15 @@ export default function EquipmentScreen({ testVehicleProfiles = [] }: {
   const [trapFilter, setTrapFilter] = useState<'all' | 'custom'>('all');
   const [toolFilter, setToolFilter] = useState<'all' | 'custom'>('all');
   const [vehicleFilter, setVehicleFilter] = useState<'all' | 'custom'>('all');
+  const saveTrapArtwork = useCallback((weaponId: string, artwork: TrapArtworkOverride) => {
+    updateTacticalBoard(board => ({
+      ...board,
+      trapArtworkOverrides: {
+        ...(board.trapArtworkOverrides ?? {}),
+        [weaponId]: artwork,
+      },
+    }));
+  }, [updateTacticalBoard]);
   const consumableRows: EquipmentConsumableRow[] = [
     ...CHEMS.map(chem => ({
       id: chem.id,
@@ -3662,6 +3794,8 @@ export default function EquipmentScreen({ testVehicleProfiles = [] }: {
           renderItem={({ item }) => (
             <WeaponRow
               weapon={item}
+              trapArtwork={tacticalBoard.trapArtworkOverrides?.[item.id]}
+              onEditTrapArtwork={() => setEditingTrapArtwork(item)}
               onCopy={() => openCopyWeapon(item)}
               onEdit={item.isCustom ? () => openEditWeapon(item) : undefined}
               onDelete={item.isCustom ? () => confirmDelete(item.name, () => deleteCustomWeapon(item.id)) : undefined}
@@ -3888,6 +4022,19 @@ export default function EquipmentScreen({ testVehicleProfiles = [] }: {
           Haptics.notificationAsync(Haptics.NotificationFeedbackType.Success);
         }}
       />
+      {editingTrapArtwork ? (
+        <TrapTokenArtworkModal
+          key={editingTrapArtwork.id}
+          weapon={editingTrapArtwork}
+          board={tacticalBoard as TacticalBoard}
+          artwork={tacticalBoard.trapArtworkOverrides?.[editingTrapArtwork.id]}
+          onClose={() => setEditingTrapArtwork(null)}
+          onSave={artwork => {
+            saveTrapArtwork(editingTrapArtwork.id, artwork);
+            setEditingTrapArtwork(null);
+          }}
+        />
+      ) : null}
     </View>
   );
 }

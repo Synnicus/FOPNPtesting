@@ -21,6 +21,7 @@ import { useApp } from '@/context/AppContext';
 import { useMultiplayer } from '@/context/MultiplayerContext';
 import { useLocalization } from '@/context/LocalizationContext';
 import { useColors } from '@/hooks/useColors';
+import { APP_ABOUT_COPY } from '@/data/appTour';
 import { useMobileWebLandscape } from '@/hooks/useMobileWebLandscape';
 import { useVaultRadioStatus } from '@/context/VaultRadioContext';
 import { THEME_SWATCHES } from '@/constants/colors';
@@ -1464,6 +1465,9 @@ export default function CampaignOptionsModal({
                 RESTORE DEFAULT BESTIARY
               </Text>
             </TouchableOpacity>
+            <Text testID="atomic-settings-disclaimer" style={{ marginTop: 12, fontSize: 10, lineHeight: 15, fontFamily: 'Inter_400Regular', color: palette.mutedForeground }}>
+              {APP_ABOUT_COPY.disclaimer}
+            </Text>
           </KeyboardAwareScrollViewCompat>
           <AppTourGuideLayer layer="campaign-options-modal" visible={visible} onTourDismiss={onTourDismiss} />
         </View>

@@ -23,20 +23,24 @@ import {
   parseSignedCapsAmount,
   splitCapsEvenly,
 } from './campaignCaps.ts';
-import { currencyToCaps, getCampaignCurrencies } from './currencies.ts';
+import { currencyToCaps, getCampaignCurrencies, normalizeCampaignCurrencies } from './currencies.ts';
 import { applyBarterDeal } from './campaignCommerce.ts';
 import { calculateBarterUnitPrice, effectiveBarterSkill, reconcileCapsDifference } from './barter.ts';
 import {
+  BUILT_IN_ENEMY_LOOT_TABLE_IDS,
   createDefaultEnemyLootTables,
   resolveEnemyLootTable,
   rollEnemyLoot,
   type CampaignLootCatalog,
 } from './campaignLoot.ts';
 import { BUILT_IN_WEAPONS } from './weapons.ts';
+import { MANUAL_ARMOR_PRICES, MANUAL_WEAPON_PRICES } from './manualItemPrices.ts';
+import { BUILT_IN_BESTIARY } from './bestiary.ts';
 import { BUILT_IN_TOOLS } from './tools.ts';
 import { AMMO_TYPES, getAttackAmmoCost, spendLoadedAmmo } from './ammo.ts';
 import { applyProtection, BUILT_IN_ARMOR, computeCombinedProtection } from './armor.ts';
-import { ARMOR_MAX_HITS, adjustedArmor, armorConditionModifier, clampArmorHits, repairArmorHits, setArmorHits } from './armorCondition.ts';
+import { ARMOR_MAX_HITS, adjustedArmor, armorConditionModifier, armorHits, clampArmorHits, repairArmorHits, setArmorHits, wornArmor } from './armorCondition.ts';
+import { equipCarriedArmor, unequipCarriedArmor } from './inventory.ts';
 import { applyEquipmentDamage } from './equipmentDamage.ts';
 import { computeModEffects, getModById, WEAPON_MOD_DEFS } from './mods.ts';
 import { ALCOHOL_CONSUMABLES, CHEMS, resolveChemAddictionCheck } from './chems.ts';
@@ -339,6 +343,47 @@ test('armor condition degrades through each box down to the 50-hit maximum', () 
   assert.equal(adjustedArmor(undefined), undefined);
   const repaired = repairArmorHits(setArmorHits([], armor.id, 5), armor.id);
   assert.equal(repaired.find(s => s.armorId === armor.id)?.hitSegments, 0, 'repair never goes below 0');
+});
+
+test('equipping, swapping, and unequipping looted armor preserves 30-percent condition and protection', () => {
+  const jacketTemplate = BUILT_IN_ARMOR.find(item => item.id === 'combat_leather_jacket')!;
+  const jacket = { ...jacketTemplate, id: 'looted-jacket', name: 'Looted Jacket', isCustom: true };
+  const previousArmor = BUILT_IN_ARMOR.find(item => item.id === 'leather_jacket')!;
+  const initial = {
+    id: 'armor-owner',
+    name: 'Armor Owner',
+    type: 'pc',
+    race: 'human',
+    level: 1,
+    xp: 0,
+    inventoryItems: [{ category: 'armor', itemId: jacket.id, quantity: 1 }],
+    equippedBodyArmorId: previousArmor.id,
+    armorConditionStates: [
+      { armorId: jacket.id, hitSegments: 35 },
+      { armorId: previousArmor.id, hitSegments: 8 },
+    ],
+  } as unknown as Character;
+
+  const equipped = equipCarriedArmor(initial, jacket);
+  assert.equal(equipped.equippedBodyArmorId, jacket.id);
+  assert.equal(equipped.inventoryItems?.find(item => item.itemId === previousArmor.id)?.quantity, 1,
+    'the replaced piece returns to the carried inventory');
+  assert.equal(armorHits(equipped.armorConditionStates, previousArmor.id), 8);
+  assert.equal(armorHits(equipped.armorConditionStates, jacket.id), 35);
+  assert.equal(100 - armorHits(equipped.armorConditionStates, jacket.id) * 2, 30,
+    'the jacket retains its saved 30% condition mark');
+
+  const adjustedJacket = wornArmor(equipped, [...BUILT_IN_ARMOR, jacket]).bodyArmor!;
+  const protectionMultiplier = 1 - armorConditionModifier(35);
+  assert.equal(adjustedJacket.dtNormal, jacket.dtNormal * protectionMultiplier);
+  assert.equal(adjustedJacket.drNormal, jacket.drNormal * protectionMultiplier);
+
+  const unequipped = unequipCarriedArmor(equipped, 'body');
+  assert.equal(unequipped.equippedBodyArmorId, undefined);
+  assert.equal(unequipped.inventoryItems?.find(item => item.itemId === jacket.id)?.quantity, 1);
+  assert.equal(unequipped.inventoryItems?.find(item => item.itemId === previousArmor.id)?.quantity, 1);
+  assert.equal(armorHits(unequipped.armorConditionStates, jacket.id), 35);
+  assert.equal(armorHits(unequipped.armorConditionStates, previousArmor.id), 8);
 });
 
 test('equipment damage applies HP and wear once per receipt and never below 0 HP', () => {
@@ -1603,6 +1648,26 @@ test('campaign currency conversions preserve the built-in barter rates', () => {
   assert.equal(currencyToCaps(1, 'unknown-currency'), null);
 });
 
+test('built-in currency names and conversion rates can be customized and reset', () => {
+  const edited = normalizeCampaignCurrencies([
+    { id: 'caps', name: 'Trade Tokens', capsPerUnit: 1 },
+    { id: 'ncr-dollar', name: 'Republic Credit', capsPerUnit: 0.75 },
+    { id: 'legion-denarius', name: 'Denarius', capsPerUnit: 5 },
+    { id: 'custom-chip', name: 'Chip', capsPerUnit: 2.5 },
+  ]);
+  const visible = getCampaignCurrencies(edited);
+  assert.deepEqual(visible.find(currency => currency.id === 'caps'), {
+    id: 'caps', name: 'Trade Tokens', capsPerUnit: 1,
+  });
+  assert.deepEqual(visible.find(currency => currency.id === 'ncr-dollar'), {
+    id: 'ncr-dollar', name: 'Republic Credit', capsPerUnit: 0.75,
+  });
+  assert.equal(currencyToCaps(4, 'ncr-dollar', edited), 3);
+  assert.equal(currencyToCaps(2, 'legion-denarius', edited), 10);
+  assert.equal(getCampaignCurrencies(normalizeCampaignCurrencies([]))
+    .find(currency => currency.id === 'ncr-dollar')?.capsPerUnit, 0.4);
+});
+
 test('Bestiary loot assignment honors explicit links before archetype name patterns', () => {
   const catalog: CampaignLootCatalog = {
     weapons: BUILT_IN_WEAPONS,
@@ -1612,11 +1677,39 @@ test('Bestiary loot assignment honors explicit links before archetype name patte
     tools: BUILT_IN_TOOLS,
     currencies: getCampaignCurrencies(),
   };
-  const tables = createDefaultEnemyLootTables(catalog);
+  const tables = createDefaultEnemyLootTables(catalog, BUILT_IN_BESTIARY);
   assert.equal(resolveEnemyLootTable('Raider Veteran', tables)?.id, 'loot-raiders');
   assert.equal(resolveEnemyLootTable('Nightkin Assassin', tables)?.id, 'loot-super-mutants');
   assert.equal(resolveEnemyLootTable('Reaver Ghoul', tables)?.id, 'loot-ghouls');
   assert.equal(resolveEnemyLootTable('Human Merchant', tables), undefined);
+  for (const [name, expectedId] of [
+    ['Fiend', BUILT_IN_ENEMY_LOOT_TABLE_IDS.raiders],
+    ['Viper Gunman', BUILT_IN_ENEMY_LOOT_TABLE_IDS.raiders],
+    ['Jackal Scout', BUILT_IN_ENEMY_LOOT_TABLE_IDS.raiders],
+    ['Super Mutant Master', BUILT_IN_ENEMY_LOOT_TABLE_IDS.superMutants],
+    ['Nightkin Assassin', BUILT_IN_ENEMY_LOOT_TABLE_IDS.superMutants],
+    ['Brute', BUILT_IN_ENEMY_LOOT_TABLE_IDS.superMutants],
+    ['Overlord', BUILT_IN_ENEMY_LOOT_TABLE_IDS.superMutants],
+    ['Behemoth', BUILT_IN_ENEMY_LOOT_TABLE_IDS.superMutants],
+    ['Feral Ghoul', BUILT_IN_ENEMY_LOOT_TABLE_IDS.ghouls],
+    ['Glowing One', BUILT_IN_ENEMY_LOOT_TABLE_IDS.ghouls],
+  ] as const) {
+    assert.equal(resolveEnemyLootTable(name, tables)?.id, expectedId, `${name} uses its default loot profile`);
+  }
+  assert.equal(resolveEnemyLootTable('Feral Dog', tables), undefined);
+  for (const template of BUILT_IN_BESTIARY.filter(item => item.defaultLootTableId)) {
+    const defaultTable = tables.find(table => table.id === template.defaultLootTableId);
+    assert.ok(defaultTable, `${template.name} points to a generated default loot table`);
+    assert.ok(
+      defaultTable?.lootSettings?.linkedBestiaryTemplateIds?.includes(template.id),
+      `${template.name} is linked in the Bestiary table metadata`,
+    );
+    assert.equal(
+      resolveEnemyLootTable(template.name, tables, template.id, template.defaultLootTableId)?.id,
+      template.defaultLootTableId,
+      `${template.name} resolves to the same table when loot is rolled`,
+    );
+  }
   const linked = {
     id: 'custom-archetype-loot',
     name: 'Custom',
@@ -1628,6 +1721,21 @@ test('Bestiary loot assignment honors explicit links before archetype name patte
     resolveEnemyLootTable('Human Merchant', [...tables, linked], 'custom-raider-template')?.id,
     linked.id,
   );
+});
+
+test('manual catalog prices populate built-in weapon and armor profiles without inventing missing values', () => {
+  const weaponsById = new Map(BUILT_IN_WEAPONS.map(item => [item.id, item]));
+  const armorById = new Map(BUILT_IN_ARMOR.map(item => [item.id, item]));
+  for (const [id, price] of Object.entries(MANUAL_WEAPON_PRICES)) {
+    assert.equal(weaponsById.get(id)?.value, price, `${id} uses its manual Cap value`);
+  }
+  for (const [id, price] of Object.entries(MANUAL_ARMOR_PRICES)) {
+    assert.equal(armorById.get(id)?.value, price, `${id} uses its manual Cap value`);
+  }
+  assert.equal(weaponsById.get('feral_dog_bite')?.value, undefined);
+  assert.equal(armorById.get('clothing')?.value, undefined);
+  assert.ok(AMMO_TYPES.every(item => Number.isFinite(item.value) && item.value >= 0));
+  assert.ok(CHEMS.every(item => typeof item.value === 'number' && Number.isFinite(item.value)));
 });
 
 test('enemy loot rolls only valid catalog entries and keeps weighted results in range', () => {
@@ -1897,6 +2005,15 @@ test('every supported locale has a complete non-empty base catalog and translate
   const capsWalletUiData = JSON.parse(
     readFileSync(new URL('caps-wallet-ui.json', localeDirectory), 'utf8'),
   ) as { keys: string[] } & Record<string, string[]>;
+  const trapArtUiData = JSON.parse(
+    readFileSync(new URL('trap-art-ui.json', localeDirectory), 'utf8'),
+  ) as { keys: string[] } & Record<string, string[]>;
+  const armorInventoryUiData = JSON.parse(
+    readFileSync(new URL('armor-inventory-ui.json', localeDirectory), 'utf8'),
+  ) as { keys: string[] } & Record<string, string[]>;
+  const priceShopUiData = JSON.parse(
+    readFileSync(new URL('price-shop-ui.json', localeDirectory), 'utf8'),
+  ) as { keys: string[] } & Record<string, string[]>;
   const expectedCapsTerms: Record<string, string> = {
     fr: 'Capsules',
     it: 'Tappi',
@@ -1948,6 +2065,9 @@ test('every supported locale has a complete non-empty base catalog and translate
       ['movement mode UI', movementModeData],
       ['weather preset UI', weatherPresetData],
       ['Caps Wallet UI', capsWalletUiData],
+      ['trap artwork UI', trapArtUiData],
+      ['armor inventory UI', armorInventoryUiData],
+      ['price and shop UI', priceShopUiData],
     ] as const) {
       const values = catalog[locale];
       assert.ok(values, `${locale} has the ${catalogName} translations`);
@@ -1960,6 +2080,10 @@ test('every supported locale has a complete non-empty base catalog and translate
         }
         if (catalogName === 'weather preset UI') {
           assert.notEqual(translated, source, `${locale} translates weather preset “${source}”`);
+        }
+        if (catalogName === 'trap artwork UI' || catalogName === 'armor inventory UI'
+          || catalogName === 'price and shop UI') {
+          assert.notEqual(translated, source, `${locale} translates ${catalogName} label “${source}”`);
         }
         assert.deepEqual(
           [...source.matchAll(/\{\d+\}/g)].map(match => match[0]).sort(),
@@ -1978,6 +2102,9 @@ test('every supported locale has a complete non-empty base catalog and translate
   assert.equal(new Set(characterArtData.keys).size, characterArtData.keys.length, 'character art UI keys are unique');
   assert.equal(new Set(movementModeData.keys).size, movementModeData.keys.length, 'movement mode UI keys are unique');
   assert.equal(new Set(weatherPresetData.keys).size, weatherPresetData.keys.length, 'weather preset keys are unique');
+  assert.equal(new Set(trapArtUiData.keys).size, trapArtUiData.keys.length, 'trap artwork keys are unique');
+  assert.equal(new Set(armorInventoryUiData.keys).size, armorInventoryUiData.keys.length, 'armor inventory keys are unique');
+  assert.equal(new Set(priceShopUiData.keys).size, priceShopUiData.keys.length, 'price and shop UI keys are unique');
   assert.equal(characterArtData.keys.length, 12, 'character art and map-copy gap labels have a complete source catalog');
 
   const localeCatalogs = readdirSync(localeDirectory)
@@ -2128,7 +2255,10 @@ test('every supported locale has a complete non-empty base catalog and translate
   });
   for (const source of auditedUiKeys) {
     assert.ok(
-      screenUiData.keys.includes(source) || characterArtData.keys.includes(source),
+      screenUiData.keys.includes(source)
+        || characterArtData.keys.includes(source)
+        || trapArtUiData.keys.includes(source)
+        || armorInventoryUiData.keys.includes(source),
       `screen UI has a translation key for “${source}”`,
     );
   }
@@ -2235,4 +2365,140 @@ test('driver-turn vehicle mode syncs its option, suppresses piloted phase rows, 
   assert.match(contextSource, /vehicleMovesOnDriverTurn[\s\S]*?Resolve the vehicle Pilot check before ending the driver/);
   assert.match(visualizerSource, /autoOpenedDriverTurnRef[\s\S]*?setDrivePanelOpen\(true\)/);
   assert.match(visualizerSource, /onImmediateMovementResolved=\{vehicleCharacterId =>\s*app\.finishVehicleMovementOnDriverTurn/);
+});
+
+test('user-facing app copy and every locale catalog use the Atomic Tabletop branding', () => {
+  const legacyBranding = /pip(?:[- ]?boy|[- ]?pad)/i;
+  const localeDirectory = new URL('./locales/', import.meta.url);
+  const localeFiles = readdirSync(localeDirectory).filter(file => file.endsWith('.json'));
+  const collectJsonStrings = (value: unknown): string[] => {
+    if (typeof value === 'string') return [value];
+    if (Array.isArray(value)) return value.flatMap(collectJsonStrings);
+    if (value && typeof value === 'object') {
+      return Object.entries(value).flatMap(([key, nested]) => [key, ...collectJsonStrings(nested)]);
+    }
+    return [];
+  };
+  for (const file of localeFiles) {
+    const catalog = JSON.parse(readFileSync(new URL(file, localeDirectory), 'utf8')) as unknown;
+    for (const value of collectJsonStrings(catalog)) {
+      assert.doesNotMatch(value, legacyBranding, `${file} contains no legacy product wording: ${value}`);
+    }
+  }
+
+  const disclaimer = 'Atomic Tabletop VTT is an unofficial fan-made virtual tabletop compatible with Fallout PnP 2.0. Not affiliated with or endorsed by Bethesda Softworks or ZeniMax Media.';
+  const aboutCatalog = JSON.parse(
+    readFileSync(new URL('./locales/app-tour.json', import.meta.url), 'utf8'),
+  ) as { keys: string[] } & Record<string, string[]>;
+  const disclaimerIndex = aboutCatalog.keys.indexOf(disclaimer);
+  assert.notEqual(disclaimerIndex, -1, 'the exact legal disclaimer has a localized catalog entry');
+  for (const locale of ['fr', 'it', 'de', 'es-ES', 'es-MX', 'ja', 'pl', 'pt-BR', 'ru', 'zh-Hans', 'zh-Hant']) {
+    assert.ok(aboutCatalog[locale]?.[disclaimerIndex]?.trim(), `${locale} translates the legal disclaimer`);
+  }
+
+  const sourceDirectories = [
+    new URL('../app/', import.meta.url),
+    new URL('../components/', import.meta.url),
+    new URL('../context/', import.meta.url),
+    new URL('./', import.meta.url),
+    new URL('../hooks/', import.meta.url),
+    new URL('../constants/', import.meta.url),
+  ];
+  const scanUiSource = (sourceUrl: URL) => {
+    const source = readFileSync(sourceUrl, 'utf8');
+    const sourceFile = ts.createSourceFile(
+      sourceUrl.pathname,
+      source,
+      ts.ScriptTarget.Latest,
+      true,
+      sourceUrl.pathname.endsWith('.tsx') ? ts.ScriptKind.TSX : ts.ScriptKind.TS,
+    );
+    const isInternalAttributeOrModule = (node: ts.Node) => {
+      for (let parent = node.parent; parent; parent = parent.parent) {
+        if ((ts.isImportDeclaration(parent) || ts.isExportDeclaration(parent))
+          && parent.moduleSpecifier === node) return true;
+        if (ts.isJsxAttribute(parent) && parent.name.getText(sourceFile) === 'testID') return true;
+      }
+      return false;
+    };
+    const visit = (node: ts.Node) => {
+      const isVisibleText = ts.isJsxText(node)
+        || ts.isStringLiteralLike(node)
+        || ts.isTemplateExpression(node);
+      if (isVisibleText && !isInternalAttributeOrModule(node)) {
+        assert.doesNotMatch(
+          node.getText(sourceFile),
+          legacyBranding,
+          `${sourceUrl.pathname} has no legacy product wording in visible copy`,
+        );
+      }
+      ts.forEachChild(node, visit);
+    };
+    visit(sourceFile);
+  };
+  const walkUiSource = (directory: URL) => {
+    for (const entry of readdirSync(directory, { withFileTypes: true })) {
+      const entryUrl = new URL(entry.name + (entry.isDirectory() ? '/' : ''), directory);
+      if (entry.isDirectory()) walkUiSource(entryUrl);
+      else if (/\.(ts|tsx)$/.test(entry.name) && !/\.test\.(ts|tsx)$/.test(entry.name)) scanUiSource(entryUrl);
+    }
+  };
+  for (const directory of sourceDirectories) walkUiSource(directory);
+
+  for (const file of ['terms.html', 'privacy.html']) {
+    const content = readFileSync(new URL(`../public/${file}`, import.meta.url), 'utf8');
+    assert.doesNotMatch(content, legacyBranding, `${file} has no legacy product wording`);
+    assert.match(content, /Atomic Tabletop VTT/);
+    assert.ok(content.includes(disclaimer), `${file} includes the exact non-affiliation disclaimer`);
+  }
+  const appConfig = JSON.parse(readFileSync(new URL('../app.json', import.meta.url), 'utf8')) as {
+    expo: { name: string; slug: string };
+  };
+  assert.equal(appConfig.expo.name, 'Atomic Tabletop VTT');
+  assert.equal(appConfig.expo.slug, 'atomic-tabletop-vtt');
+});
+
+test('the radiation mark replaces thumb art and the gear is reserved for startup loading', () => {
+  const listFiles = (directory: URL): string[] => readdirSync(directory, { withFileTypes: true }).flatMap(entry => {
+    const path = new URL(entry.name + (entry.isDirectory() ? '/' : ''), directory);
+    return entry.isDirectory() ? listFiles(path) : [path.pathname];
+  });
+  const imageFiles = [
+    ...listFiles(new URL('../assets/', import.meta.url)),
+    ...listFiles(new URL('../public/', import.meta.url)),
+  ].filter(path => /\.(png|jpe?g|gif|webp)$/i.test(path));
+  assert.deepEqual(
+    imageFiles.filter(path => /thumb|vault.?boy/i.test(path)),
+    [],
+    'no old thumb or Vault-Boy artwork remains in assets or public',
+  );
+
+  const appConfig = JSON.parse(readFileSync(new URL('../app.json', import.meta.url), 'utf8')) as {
+    expo: {
+      icon: string;
+      splash: { image: string };
+      android: { adaptiveIcon: { foregroundImage: string } };
+      web: { favicon: string };
+    };
+  };
+  const imageNames = new Set(readdirSync(new URL('../assets/images/', import.meta.url)));
+  assert.ok(imageNames.has('logo-radiation.png'));
+  for (const path of [
+    appConfig.expo.icon,
+    appConfig.expo.splash.image,
+    appConfig.expo.android.adaptiveIcon.foregroundImage,
+    appConfig.expo.web.favicon,
+  ]) {
+    assert.ok(imageNames.has(path.replace('./assets/images/', '')), `configured brand asset ${path} exists`);
+  }
+
+  const mainMenu = readFileSync(new URL('../app/index.tsx', import.meta.url), 'utf8');
+  assert.match(mainMenu, /logo-radiation\.png/);
+  assert.doesNotMatch(mainMenu, /logo-thumb\.png|logo-gear\.png/);
+  assert.match(mainMenu, /colors\.brandGlow/);
+  const rootLayout = readFileSync(new URL('../app/_layout.tsx', import.meta.url), 'utf8');
+  const startupLoader = readFileSync(new URL('../components/StartupLoadingScreen.tsx', import.meta.url), 'utf8');
+  assert.match(rootLayout, /StartupLoadingScreen/);
+  assert.match(startupLoader, /logo-gear\.png/);
+  assert.match(startupLoader, /PLEASE STAND BY\.\.\./);
 });

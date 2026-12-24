@@ -19,6 +19,7 @@ import { jsonUtf8ByteLength } from './utf8Chunks.ts';
 
 const IMAGE = (() => { const body = 'iVBORw0KGgo' + 'A'.repeat(25_000); return `data:image/png;base64,${body.slice(0, body.length - (body.length % 4))}`; })();
 const OTHER = (() => { const body = 'iVBORw0KGgo' + 'B'.repeat(8_000); return `data:image/png;base64,${body.slice(0, body.length - (body.length % 4))}`; })();
+const TRAP_IMAGE = (() => { const body = 'iVBORw0KGgo' + 'C'.repeat(4_000); return `data:image/png;base64,${body.slice(0, body.length - (body.length % 4))}`; })();
 
 function board(extra: Partial<TacticalBoard> = {}): TacticalBoard {
   return {
@@ -51,6 +52,26 @@ test('public view externalizes images, drops obstacle models and stored tokens',
   const full = hydrateBoardView(view, id => assets.get(id));
   assert.equal(full.board.backgroundDataUri, IMAGE);
   assert.equal(hydrateBoardView(view, () => undefined).board.backgroundDataUri, undefined);
+});
+
+test('custom trap token art is externalized into peer assets and restored from the shared view', () => {
+  const { view, assets } = buildSyncBoardView(source(board({
+    trapArtworkOverrides: {
+      t13_antipersonnel_mine: {
+        iconId: 't13_antipersonnel_mine',
+        imageDataUri: TRAP_IMAGE,
+        scale: 1.3,
+      },
+    },
+  })));
+  const artwork = view.board.trapArtworkOverrides?.t13_antipersonnel_mine;
+  assert.ok(artwork?.imageDataUri?.startsWith('asset:'));
+  assert.equal(assets.get(artwork!.imageDataUri!.slice('asset:'.length)), TRAP_IMAGE);
+  assert.equal(JSON.stringify(view).includes('data:'), false);
+
+  const hydrated = hydrateBoardView(view, id => assets.get(id));
+  assert.equal(hydrated.board.trapArtworkOverrides?.t13_antipersonnel_mine.imageDataUri, TRAP_IMAGE);
+  assert.equal(hydrated.board.trapArtworkOverrides?.t13_antipersonnel_mine.scale, 1.3);
 });
 
 test('public views carry only renderable character fields and sanitize character images', () => {

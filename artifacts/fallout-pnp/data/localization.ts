@@ -56,6 +56,9 @@ import characterArtUi from './locales/character-art-ui.json';
 import movementModeUi from './locales/movement-mode-ui.json';
 import weatherPresetsUi from './locales/weather-presets-ui.json';
 import capsWalletUi from './locales/caps-wallet-ui.json';
+import trapArtUi from './locales/trap-art-ui.json';
+import armorInventoryUi from './locales/armor-inventory-ui.json';
+import priceShopUi from './locales/price-shop-ui.json';
 
 export const APP_LANGUAGES = [
   { locale: 'en', label: 'English' },
@@ -755,6 +758,15 @@ const featureUiTranslationData = featureUi as {
 const capsWalletUiTranslationData = capsWalletUi as {
   keys: string[];
 } & Partial<Record<AppLocale, string[]>>;
+const trapArtUiTranslationData = trapArtUi as {
+  keys: string[];
+} & Partial<Record<AppLocale, string[]>>;
+const armorInventoryUiTranslationData = armorInventoryUi as {
+  keys: string[];
+} & Partial<Record<AppLocale, string[]>>;
+const priceShopUiTranslationData = priceShopUi as {
+  keys: string[];
+} & Partial<Record<AppLocale, string[]>>;
 const screenUiTranslationData = screenUi as {
   keys: string[];
 } & Partial<Record<AppLocale, string[]>>;
@@ -832,6 +844,9 @@ const characterArtTranslations = mapLocaleArraysToRecords(characterArtTranslatio
 const movementModeUiTranslations = mapLocaleArraysToRecords(movementModeUi, 'movement mode UI');
 const weatherPresetsUiTranslations = mapLocaleArraysToRecords(weatherPresetsUi, 'weather presets UI');
 const capsWalletUiTranslations = mapLocaleArraysToRecords(capsWalletUiTranslationData, 'Caps Wallet UI');
+const trapArtUiTranslations = mapLocaleArraysToRecords(trapArtUiTranslationData, 'trap artwork UI');
+const armorInventoryUiTranslations = mapLocaleArraysToRecords(armorInventoryUiTranslationData, 'armor inventory UI');
+const priceShopUiTranslations = mapLocaleArraysToRecords(priceShopUiTranslationData, 'price and shop UI');
 const appTourUiTranslations = Object.fromEntries(
   APP_LANGUAGES
     .filter(({ locale }) => locale !== 'en')
@@ -857,6 +872,9 @@ const uiSupplementalTranslations = Object.fromEntries(
       ...(movementModeUiTranslations[locale] ?? {}),
       ...(weatherPresetsUiTranslations[locale] ?? {}),
       ...(capsWalletUiTranslations[locale] ?? {}),
+      ...(trapArtUiTranslations[locale] ?? {}),
+      ...(armorInventoryUiTranslations[locale] ?? {}),
+      ...(priceShopUiTranslations[locale] ?? {}),
       ...(uiSupplementalBase[locale] ?? {}),
       ...(factionReputationUiTranslations[locale] ?? {}),
       ...(factionReputationHelpUiTranslations[locale] ?? {}),

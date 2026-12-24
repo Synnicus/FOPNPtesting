@@ -21,6 +21,7 @@ import { getCombatVoiceProfile } from '@/data/combatSoundProfiles';
 import { CombatVoiceProfileModal } from '@/components/CombatVoiceProfileModal';
 import { calcMaxHP, calcMaxAP, calcBaseAC, calcSequence, calcBaseSkills } from '@/data/derived';
 import { BUILT_IN_RACE_TAGS, getSelectableRaceTags, RACES, getRaceById } from '@/data/races';
+import { BUILT_IN_ENEMY_LOOT_TABLE_IDS } from '@/data/campaignLoot';
 import { computeCombinedProtection } from '@/data/armor';
 import { defaultRaceCardBackground, defaultRaceCardBackgroundOffset, defaultRacePortrait, defaultRaceCardPortraitFraming } from '@/data/raceStandees';
 import { CatalogImageEditor } from '@/components/CatalogImageEditor';
@@ -830,6 +831,10 @@ function BestiaryCard({ template, onPress, onEdit, onDelete, allWeapons }: {
     { fit: template.portraitFit, offset: template.portraitOffset },
   );
   const cat = BESTIARY_CATEGORIES.find(c => c.id === template.category);
+  const defaultLootName = template.defaultLootTableId === BUILT_IN_ENEMY_LOOT_TABLE_IDS.raiders ? 'Raiders'
+    : template.defaultLootTableId === BUILT_IN_ENEMY_LOOT_TABLE_IDS.superMutants ? 'Super Mutants'
+      : template.defaultLootTableId === BUILT_IN_ENEMY_LOOT_TABLE_IDS.ghouls ? 'Ghouls'
+        : undefined;
   const attacks = (template.naturalAttacks ?? []).map(attack => ({
     ...attack,
     weapon: allWeapons.find(w => w.id === attack.weaponId),
@@ -866,6 +871,11 @@ function BestiaryCard({ template, onPress, onEdit, onDelete, allWeapons }: {
             </View>
             <Text style={{ fontSize: 9, fontFamily: 'Inter_700Bold', color: colors.mutedForeground, marginTop: 3, letterSpacing: 0.6 }}>{cat?.label.toUpperCase() ?? 'NPC'}</Text>
             {template.description && <Text style={{ fontSize: 11, fontFamily: 'Inter_400Regular', color: colors.mutedForeground, marginTop: 3 }} numberOfLines={2}>{template.description}</Text>}
+            {defaultLootName ? (
+              <Text testID={`bestiary-default-loot-${template.id}`} style={{ color: colors.primary, fontSize: 8, fontFamily: 'Inter_700Bold', marginTop: 5 }}>
+                <Text>DEFAULT LOOT TABLE</Text>: <Text>{defaultLootName}</Text>
+              </Text>
+            ) : null}
           </View>
         </View>
 

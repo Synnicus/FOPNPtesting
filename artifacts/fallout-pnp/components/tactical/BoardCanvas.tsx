@@ -11,6 +11,7 @@ import { vehicleTopDownSilhouette } from '@/data/vehicleSilhouettes';
 import { vehicleArtworkSource } from '@/data/vehicleArtSource';
 import { builtInVehicleArtId, builtInVehicleTopUri, useBuiltInVehicleArtLoading } from './builtInVehicleArt';
 import { defaultRacePortrait, defaultRaceTokenPortrait } from '@/data/raceStandees';
+import { defaultTrapIconId, trapIconSvgDataUri } from '@/data/trapArtwork';
 import type { CombatTargetingHighlight } from '@/data/combatTargeting';
 import { getCharacterRaceTagIds } from '@/data/races';
 import { SPEAKING_STATUS_BADGE, combatStatusBadgeDataUri, combatStatusBadgeStackOffset, combatStatusBadgeStackStartOffset, combatStatusBadgesFor } from '@/data/combatStatusBadges';
@@ -692,7 +693,13 @@ const BoardCanvas = forwardRef<BoardCanvasHandle, Props>(function BoardCanvas(pr
     const role = props.attackerId === t.characterId ? c.destructive : props.defenderId === t.characterId ? c.text : null;
     const burst = props.burstTargetIds?.includes(t.characterId);
     const r = CELL * 0.44 * Math.max(t.width, t.length);
-    const customArtwork = t.imageDataUri || ch?.portrait;
+    const deviceArtwork = ch?.combatDevice
+      ? board.trapArtworkOverrides?.[ch.combatDevice.weaponId]
+      : undefined;
+    const deviceIconUri = ch?.combatDevice && !deviceArtwork?.imageDataUri
+      ? trapIconSvgDataUri(deviceArtwork?.iconId ?? defaultTrapIconId(ch.combatDevice.weaponId), c.primary, c.card)
+      : undefined;
+    const customArtwork = t.imageDataUri || ch?.portrait || deviceArtwork?.imageDataUri;
     const uri = veh
       ? vehicleArtworkSource(
         t,
@@ -700,14 +707,17 @@ const BoardCanvas = forwardRef<BoardCanvasHandle, Props>(function BoardCanvas(pr
         ch?.portrait,
         builtInVehicleTopUri(builtInVehicleArtId(ch?.vehicle)),
       )
-      : (t.boardArtworkSource === 'characterPortrait'
+      : ch?.combatDevice
+        ? t.imageDataUri ?? deviceArtwork?.imageDataUri ?? deviceIconUri
+        : (t.boardArtworkSource === 'characterPortrait'
         ? (ch?.portrait ?? t.imageDataUri ?? (ch ? defaultRaceTokenPortrait(ch.race, getCharacterRaceTagIds(ch)) : undefined))
         : (customArtwork || (ch ? defaultRaceTokenPortrait(ch.race, getCharacterRaceTagIds(ch)) : undefined)));
-    const fallbackCharacterArtwork = !veh && !!ch && !customArtwork;
+    const fallbackCharacterArtwork = !veh && !!ch && !ch.combatDevice && !customArtwork;
     const fullBoardArtworkInIcon = !veh
       && !!t.imageDataUri
-      && (t.boardArtworkSource !== 'characterPortrait' || !ch?.portrait);
-    const sc = t.iconZoom ?? t.imageScale ?? 1;
+      && (t.boardArtworkSource !== 'characterPortrait' || !ch?.portrait)
+      || !!ch?.combatDevice && !!deviceArtwork?.imageDataUri;
+    const sc = t.iconZoom ?? t.imageScale ?? (ch?.combatDevice ? deviceArtwork?.scale : undefined) ?? 1;
     const iconW = Math.max(16, t.width * CELL - 6);
     const iconH = Math.max(16, t.length * (board.grid === 'hex' ? CELL * Math.sqrt(3) / 2 : CELL) - 6);
     const tokenR = veh ? Math.max(iconW, iconH) / 2 : r;

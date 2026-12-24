@@ -344,6 +344,8 @@ export interface CustomToolProfile {
   id: string;
   name: string;
   weight: number;
+  /** Optional campaign price in Caps. */
+  value?: number;
   description: string;
   behavior: CustomToolBehavior;
   defensiveBuffs?: CustomToolDefensiveBuffs;
@@ -472,6 +474,8 @@ export interface Weapon {
   /** Describes ammo capacity when the manual does not give a fixed round count. */
   ammoCapacityNote?: 'variesByTank';
   weight: number;
+  /** Manual or campaign item price in Caps. */
+  value?: number;
   minStr: number;
   rangeNormal: number;
   /** Printed maximum range while mounted on a tripod; Bracing can use this while standing. */
@@ -530,6 +534,8 @@ export interface Armor {
   gasResistanceContact?: number;
   acBonus: number;
   weight: number;
+  /** Manual or campaign item price in Caps. */
+  value?: number;
   isCustom: boolean;
   /** Classification tags used by conditional custom perks. */
   tags?: string[];
@@ -1112,6 +1118,8 @@ export interface CharacterInventoryItem {
   category: CharacterInventoryCategory;
   itemId: string;
   quantity: number;
+  /** Character-specific price override in Caps per catalog unit. */
+  priceCapsOverride?: number;
   /** Remaining charges across this stack of finite-use custom tools. */
   toolUsesRemaining?: number;
   /** Optional pounds per item, or pounds per round for ammunition. */
@@ -1371,6 +1379,8 @@ export interface Character {
   inventoryWeaponIds?: string[];
   /** Physical copy count per weapon profile; omitted entries mean one copy. */
   inventoryWeaponCounts?: Record<string, number>;
+  /** Optional character-specific Cap price overrides for carried weapon profiles. */
+  inventoryWeaponPriceOverrides?: Record<string, number>;
   /** Carried armor, reserve ammunition, tools, and consumables. */
   inventoryItems?: CharacterInventoryItem[];
   /** Weapon profiles already provisioned with their initial NPC reserve ammo. */
@@ -1446,6 +1456,8 @@ export interface BestiaryTemplate {
   /** Optional campaign voice override; omitted profiles keep their existing inferred default. */
   combatSoundProfileId?: CombatVoiceProfileId;
   isCustom?: boolean;
+  /** Default loot table inherited from a built-in Raider, mutant, or ghoul profile. */
+  defaultLootTableId?: string;
 
   special: SPECIALStats;
   maxHp: number;

@@ -614,12 +614,12 @@ test('character basics and combat tokens share full-screen advanced board appear
   assert.doesNotMatch(artworkModal, /Hold and drag inside the round preview to adjust the crop\./);
   assert.match(artworkModal, /standeeDirectionPreview=\{standeeDirectionPreview\}/);
   assert.match(artworkModal, /Character Portrait changes only the 2D icon; uploaded Board Artwork becomes the 3D standee/);
-  assert.match(board2d, /const sc = t\.iconZoom \?\? t\.imageScale \?\? 1/);
+  assert.match(board2d, /const sc = t\.iconZoom \?\? t\.imageScale \?\? \(ch\?\.combatDevice \? deviceArtwork\?\.scale : undefined\) \?\? 1/);
   assert.match(board2d, /t\.boardArtworkSource === 'characterPortrait'/);
   assert.match(board2d, /fullBoardArtworkInIcon[\s\S]*?preserveAspectRatio=\{fullBoardArtworkInIcon \|\| fallbackCharacterArtwork \? 'xMidYMid meet' : 'xMidYMid slice'\}/);
   assert.doesNotMatch(board3d, /token\.boardArtworkSource === 'characterPortrait'/);
   assert.match(board3d, /const boardSprite = character\.boardAppearance/);
-  assert.match(board3d, /const characterImage = !isVehicle[\s\S]*?token\.imageDataUri \?\? boardSprite \?\? defaultRaceStandee3D/);
+  assert.match(board3d, /const characterImage = !isVehicle[\s\S]*?token\.imageDataUri \?\? \(character\.combatDevice[\s\S]*trapIconSvgDataUri[\s\S]*: boardSprite \?\? defaultRaceStandee3D/);
   assert.match(board3d, /shouldUseFo3CharacterModel\(character, isFo3RenderingActive\(\)\)/);
   assert.match(fo3Creator, /<StyleOverrideSwitch/);
   assert.match(artworkModal, /<StyleOverrideSwitch/);

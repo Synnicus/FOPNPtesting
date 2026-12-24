@@ -667,6 +667,51 @@ const state = {
   activeEntryId: null,
 };
 
+test('item prices and character inventory price overrides survive portable campaign round-trips', () => {
+  const pricedCharacter: Character = {
+    ...character,
+    inventoryWeaponPriceOverrides: { 'custom-rifle': 420 },
+    inventoryItems: [{
+      category: 'ammo',
+      itemId: '10mm_jhp',
+      quantity: 12,
+      priceCapsOverride: 0.5,
+    }],
+  };
+  const pricedWeapon = { ...customWeapon, value: 950 };
+  const pricedArmor = { ...customArmor, value: 375 };
+  const bundle = createCampaignBundle({
+    ...state,
+    characters: [pricedCharacter],
+    customWeapons: [pricedWeapon, unrelatedWeapon],
+    customArmor: [pricedArmor],
+  }, []);
+  const parsed = parseCampaignFile(JSON.stringify(bundle));
+  assert.equal(parsed.ok, true);
+  if (!parsed.ok || parsed.source !== 'portable') {
+    assert.fail('Expected item prices to round-trip through a portable campaign.');
+  }
+  const restored = parsed.bundle.state;
+  assert.equal(restored.customWeapons.find(item => item.id === pricedWeapon.id)?.value, 950);
+  assert.equal(restored.customArmor.find(item => item.id === pricedArmor.id)?.value, 375);
+  assert.deepEqual(restored.characters[0].inventoryWeaponPriceOverrides, { 'custom-rifle': 420 });
+  assert.equal(restored.characters[0].inventoryItems?.[0]?.priceCapsOverride, 0.5);
+});
+
+test('built-in currency name and conversion overrides survive portable campaign round-trips', () => {
+  const currencyOverrides = [
+    { id: 'caps', name: 'Trade Tokens', capsPerUnit: 1 },
+    { id: 'ncr-dollar', name: 'Republic Credit', capsPerUnit: 0.75 },
+  ];
+  const bundle = createCampaignBundle({ ...state, customCurrencies: currencyOverrides }, []);
+  const parsed = parseCampaignFile(JSON.stringify(bundle));
+  assert.equal(parsed.ok, true);
+  if (!parsed.ok || parsed.source !== 'portable') {
+    assert.fail('Expected currency settings to round-trip through a portable campaign.');
+  }
+  assert.deepEqual(parsed.bundle.state.customCurrencies, currencyOverrides);
+});
+
 test('portable campaign transfers preserve custom trap setter references', () => {
   const expertSetter: Character = {
     ...character,
@@ -1068,6 +1113,29 @@ test('portable campaigns preserve obstacle-library WebP models and 2D fallback a
     base64ToBytes(importedLibraryItem.modelDataUri!.split(',')[1]),
     glb,
   );
+});
+
+test('portable campaigns retain per-trap silhouette, custom image, and scale settings', () => {
+  const icon = readFileSync(new URL('../assets/trap-icons/generic_trap.png', import.meta.url));
+  const customTrapImage = `data:image/png;base64,${icon.toString('base64')}`;
+  const board = createTacticalBoard();
+  board.trapArtworkOverrides = {
+    gas_trap: {
+      iconId: 'gas_trap',
+      imageDataUri: customTrapImage,
+      scale: 1.4,
+    },
+  };
+
+  const bundle = createCampaignBundle({ ...state, tacticalBoard: board }, []);
+  const parsed = parseCampaignFile(JSON.stringify(bundle));
+  assert.ok(parsed.ok);
+  if (parsed.source !== 'portable') assert.fail('Expected a portable campaign');
+  assert.deepEqual(parsed.bundle.state.tacticalBoard?.trapArtworkOverrides?.gas_trap, {
+    iconId: 'gas_trap',
+    imageDataUri: customTrapImage,
+    scale: 1.4,
+  });
 });
 
 test('portable campaign round-trips custom vehicle footprints and vehicle map icons', () => {

@@ -7,6 +7,7 @@ import {
 } from './areaEffects.ts';
 import type { AreaAttack } from './areaEffects.ts';
 import { inferWeaponHands, inferWeaponTags } from './customRules.ts';
+import { MANUAL_WEAPON_PRICES } from './manualItemPrices.ts';
 
 export { MINE_TRAP_PROFILES } from './areaEffects.ts';
 
@@ -350,6 +351,11 @@ const BUILT_IN_WEAPON_DEFINITIONS: Weapon[] = [
 
 export const BUILT_IN_WEAPONS: Weapon[] = BUILT_IN_WEAPON_DEFINITIONS.map(weapon => ({
   ...weapon,
+  ...(weapon.value !== undefined
+    ? {}
+    : MANUAL_WEAPON_PRICES[weapon.id] === undefined
+      ? {}
+      : { value: MANUAL_WEAPON_PRICES[weapon.id] }),
   tags: inferWeaponTags(weapon),
 }));
 

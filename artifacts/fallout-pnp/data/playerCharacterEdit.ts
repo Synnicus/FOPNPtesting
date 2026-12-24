@@ -43,6 +43,7 @@ export interface PlayerInventoryEdit {
   items?: CharacterInventoryItem[];
   weaponIds?: string[];
   weaponCounts?: Record<string, number>;
+  weaponPriceOverrides?: Record<string, number>;
   weaponAmmoStates?: WeaponAmmoState[];
   armorConditionStates?: ArmorConditionState[];
 }
@@ -121,7 +122,7 @@ const EDIT_KEYS = [
 const EQUIPMENT_KEYS = [
   'equippedWeaponId', 'leftHandWeaponId', 'rightHandWeaponId', 'equippedBodyArmorId', 'equippedHelmetId', 'wearingGasMask',
 ];
-const INVENTORY_KEYS = ['items', 'weaponIds', 'weaponCounts', 'weaponAmmoStates', 'armorConditionStates'];
+const INVENTORY_KEYS = ['items', 'weaponIds', 'weaponCounts', 'weaponPriceOverrides', 'weaponAmmoStates', 'armorConditionStates'];
 const STATUS_KEYS = ['conditions', 'injuries', 'effects', 'addictions', 'isKnockedOut', 'knockOutRoundsLeft', 'position'];
 const shortId = (value: unknown): value is string => typeof value === 'string' && value.length > 0 && value.length <= 128;
 const isRecord = (value: unknown): value is Record<string, unknown> =>
@@ -197,9 +198,11 @@ function validInventory(value: unknown): value is PlayerInventoryEdit {
   if (!isRecord(value) || Object.keys(value).some(key => !INVENTORY_KEYS.includes(key))) return false;
   if (value.items !== undefined && (!Array.isArray(value.items) || value.items.length > 300
     || !value.items.every(item => isRecord(item)
-      && Object.keys(item).every(key => ['category', 'itemId', 'quantity', 'toolUsesRemaining', 'weightPerUnit', 'ammoWeightMode', 'weightPerBox', 'unitsPerBox'].includes(key))
+      && Object.keys(item).every(key => ['category', 'itemId', 'quantity', 'priceCapsOverride', 'toolUsesRemaining', 'weightPerUnit', 'ammoWeightMode', 'weightPerBox', 'unitsPerBox'].includes(key))
       && ['armor', 'ammo', 'tool', 'consumable', 'currency'].includes(String(item.category))
       && shortId(item.itemId) && isIntegerIn(item.quantity, 0, 100_000)
+      && (item.priceCapsOverride === undefined || typeof item.priceCapsOverride === 'number'
+        && Number.isFinite(item.priceCapsOverride) && item.priceCapsOverride >= 0 && item.priceCapsOverride <= 1_000_000_000)
       && (item.toolUsesRemaining === undefined || isIntegerIn(item.toolUsesRemaining, 0, 100_000))
       && (item.weightPerUnit === undefined || typeof item.weightPerUnit === 'number' && Number.isFinite(item.weightPerUnit) && item.weightPerUnit >= 0 && item.weightPerUnit <= 100_000)
       && (item.ammoWeightMode === undefined || item.ammoWeightMode === 'round' || item.ammoWeightMode === 'box')
@@ -210,6 +213,10 @@ function validInventory(value: unknown): value is PlayerInventoryEdit {
   if (value.weaponCounts !== undefined && (!isRecord(value.weaponCounts)
     || Object.keys(value.weaponCounts).length > 300
     || !Object.entries(value.weaponCounts).every(([id, count]) => shortId(id) && isIntegerIn(count, 0, 100_000)))) return false;
+  if (value.weaponPriceOverrides !== undefined && (!isRecord(value.weaponPriceOverrides)
+    || Object.keys(value.weaponPriceOverrides).length > 300
+    || !Object.entries(value.weaponPriceOverrides).every(([id, price]) =>
+      shortId(id) && typeof price === 'number' && Number.isFinite(price) && price >= 0 && price <= 1_000_000_000))) return false;
   if (value.weaponAmmoStates !== undefined && (!Array.isArray(value.weaponAmmoStates) || value.weaponAmmoStates.length > 300
     || !value.weaponAmmoStates.every(state => isRecord(state)
       && Object.keys(state).every(key => ['weaponId', 'currentAmmo', 'conditionBoxes', 'ammoTypeId'].includes(key))
@@ -431,6 +438,9 @@ export function diffPlayerCharacterEdit(original: Character, edited: Character):
   if (!sameJson(original.inventoryItems ?? [], edited.inventoryItems ?? [])) inventory.items = [...(edited.inventoryItems ?? [])];
   if (!sameJson(original.inventoryWeaponIds ?? [], edited.inventoryWeaponIds ?? [])) inventory.weaponIds = [...(edited.inventoryWeaponIds ?? [])];
   if (!sameJson(original.inventoryWeaponCounts ?? {}, edited.inventoryWeaponCounts ?? {})) inventory.weaponCounts = { ...(edited.inventoryWeaponCounts ?? {}) };
+  if (!sameJson(original.inventoryWeaponPriceOverrides ?? {}, edited.inventoryWeaponPriceOverrides ?? {})) {
+    inventory.weaponPriceOverrides = { ...(edited.inventoryWeaponPriceOverrides ?? {}) };
+  }
   if (!sameJson(original.weaponAmmoStates ?? [], edited.weaponAmmoStates ?? [])) inventory.weaponAmmoStates = (edited.weaponAmmoStates ?? []).map(state => ({ ...state }));
   if (!sameJson(original.armorConditionStates ?? [], edited.armorConditionStates ?? [])) inventory.armorConditionStates = (edited.armorConditionStates ?? []).map(state => ({ ...state }));
   if (Object.keys(inventory).length) fields.inventory = inventory;
@@ -889,11 +899,18 @@ export function applyPlayerCharacterEdit(
     if (inventory.weaponCounts && Object.keys(inventory.weaponCounts).some(id => !availableWeapons.has(id))) {
       return reject('A weapon count references an unavailable item.');
     }
+    if (inventory.weaponPriceOverrides
+      && Object.keys(inventory.weaponPriceOverrides).some(id => !availableWeapons.has(id))) {
+      return reject('A weapon price references an unavailable item.');
+    }
     next = {
       ...next,
       ...(inventory.items ? { inventoryItems: inventory.items.map(item => ({ ...item })) } : {}),
       ...(inventory.weaponIds ? { inventoryWeaponIds: [...inventory.weaponIds] } : {}),
       ...(inventory.weaponCounts ? { inventoryWeaponCounts: { ...inventory.weaponCounts } } : {}),
+      ...(inventory.weaponPriceOverrides
+        ? { inventoryWeaponPriceOverrides: { ...inventory.weaponPriceOverrides } }
+        : {}),
       ...(inventory.weaponAmmoStates ? { weaponAmmoStates: inventory.weaponAmmoStates.map(state => ({ ...state })) } : {}),
       ...(inventory.armorConditionStates ? { armorConditionStates: inventory.armorConditionStates.map(state => ({ ...state })) } : {}),
     };

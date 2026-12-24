@@ -5,7 +5,7 @@
     "CREDITS",
     "TAKE A TOUR OF THE APP",
     "Choose a topic to begin. The guide opens live app screens and keeps your changes if you leave early.",
-    "An unofficial tabletop companion for Fallout PnP 2.0. Build characters, run encounters, and manage campaigns with a Pip-Boy-inspired toolkit.",
+    "Atomic Tabletop VTT is an unofficial tabletop companion compatible with Fallout PnP 2.0. Build characters, run encounters, and manage campaigns.",
     "The app automates core implemented rules for character calculations, attacks, damage, armor condition, injuries, radiation, initiative, and vehicle combat. The Game Master keeps control of narrative rulings and house rules.",
     "Create campaign-specific weapons, armor, ammo, mods, perks, tags, NPCs, vehicles, loot and encounter tables, and maps.",
     "Fallout PnP 2.0 rules: Jason Mical.",
@@ -76,7 +76,8 @@
     "BEFORE THIS COMBAT TOUR",
     "This section is complete. Continue to the next tutorial or return to all tutorials.",
     "Open Encounters to save or load battlefield presets and import or export an encounter JSON file.",
-    "Load or save encounter presets here. Use Back to return to the Campaign Tool Chest."
+    "Load or save encounter presets here. Use Back to return to the Campaign Tool Chest.",
+    "Atomic Tabletop VTT is an unofficial fan-made virtual tabletop compatible with Fallout PnP 2.0. Not affiliated with or endorsed by Bethesda Softworks or ZeniMax Media."
   ],
   "fr": [
     "À propos de l’application",
@@ -84,7 +85,7 @@
     "CRÉDITS",
     "VISITER L’APPLICATION",
     "Choisissez un sujet pour commencer. Le guide ouvre les écrans réels de l’application et conserve vos modifications si vous quittez avant la fin.",
-    "Un compagnon de table non officiel pour Fallout PnP 2.0. Créez des personnages, jouez des rencontres et gérez vos campagnes avec un outil inspiré du Pip-Boy.",
+    "Atomic Tabletop VTT est un compagnon de jeu non officiel compatible avec Fallout PnP 2.0. Créez des personnages, jouez des rencontres et gérez vos campagnes.",
     "L’application automatise les règles essentielles implémentées : calculs des personnages, attaques, dégâts, état des armures, blessures, radiations, initiative et combat véhiculaire. Le MJ garde la maîtrise des décisions narratives et règles maison.",
     "Créez des armes, armures, munitions, mods, atouts, tags, PNJ, véhicules, tables de butin et de rencontres, ainsi que des cartes propres à votre campagne.",
     "Règles Fallout PnP 2.0 : Jason Mical.",
@@ -155,7 +156,8 @@
     "AVANT CE GUIDE DE COMBAT",
     "Cette section est terminée. Continuez vers le prochain tutoriel ou revenez à tous les tutoriels.",
     "Ouvrez ENCOUNTERS pour enregistrer ou charger des préréglages de champ de bataille et importer ou exporter un fichier JSON de rencontre.",
-    "Chargez ou enregistrez les rencontres ici. Utilisez Retour pour revenir à la boîte à outils de campagne."
+    "Chargez ou enregistrez les rencontres ici. Utilisez Retour pour revenir à la boîte à outils de campagne.",
+    "Atomic Tabletop VTT est un jeu de table virtuel non officiel créé par des fans et compatible avec Fallout PnP 2.0. Il n’est affilié ni à Bethesda Softworks ni à ZeniMax Media, et n’est approuvé par aucune des deux sociétés."
   ],
   "it": [
     "Informazioni sull’app",
@@ -163,7 +165,7 @@
     "CREDITI",
     "ESPLORA L’APP",
     "Scegli un argomento per iniziare. La guida apre le schermate reali dell’app e conserva le modifiche se esci prima della fine.",
-    "Un compagno da tavolo non ufficiale per Fallout PnP 2.0. Crea personaggi, gestisci incontri e campagne con uno strumento ispirato al Pip-Boy.",
+    "Atomic Tabletop VTT è un compagno di gioco non ufficiale compatibile con Fallout PnP 2.0. Crea personaggi, gestisci incontri e campagne.",
     "L’app automatizza le regole principali implementate: calcoli dei personaggi, attacchi, danni, condizioni delle armature, ferite, radiazioni, iniziativa e combattimento con veicoli. Il GM mantiene il controllo sulle decisioni narrative e sulle regole casalinghe.",
     "Crea armi, armature, munizioni, mod, perk, tag, PNG, veicoli, tabelle di bottino e incontri, oltre a mappe per la campagna.",
     "Regole Fallout PnP 2.0: Jason Mical.",
@@ -234,7 +236,8 @@
     "PRIMA DI QUESTA GUIDA AL COMBATTIMENTO",
     "Questa sezione è completa. Continua con il tutorial successivo oppure torna a tutti i tutorial.",
     "Apri ENCOUNTERS per salvare o caricare preset del campo di battaglia e importare o esportare un file JSON dell'incontro.",
-    "Carica o salva qui i preset degli incontri. Usa Indietro per tornare alla cassetta degli attrezzi della campagna."
+    "Carica o salva qui i preset degli incontri. Usa Indietro per tornare alla cassetta degli attrezzi della campagna.",
+    "Atomic Tabletop VTT è un tabletop virtuale non ufficiale creato dai fan e compatibile con Fallout PnP 2.0. Non è affiliato né approvato da Bethesda Softworks o ZeniMax Media."
   ],
   "de": [
     "Über diese App",
@@ -242,7 +245,7 @@
     "MITWIRKENDE",
     "APP-TOUR STARTEN",
     "Wähle ein Thema, um zu beginnen. Die Anleitung öffnet echte App-Bildschirme und behält deine Änderungen, wenn du vorzeitig beendest.",
-    "Ein inoffizieller Tischspiel-Begleiter für Fallout PnP 2.0. Erstelle Figuren, spiele Begegnungen und verwalte Kampagnen mit einem Pip-Boy-inspirierten Werkzeug.",
+    "Atomic Tabletop VTT ist ein inoffizieller Spieltisch-Begleiter, kompatibel mit Fallout PnP 2.0. Erstelle Figuren, spiele Begegnungen und verwalte Kampagnen.",
     "Die App automatisiert die implementierten Kernregeln: Figurenwerte, Angriffe, Schaden, Rüstungszustand, Verletzungen, Strahlung, Initiative und Fahrzeugkampf. Die Spielleitung entscheidet weiterhin über Erzählfragen und Hausregeln.",
     "Erstelle kampagneneigene Waffen, Rüstungen, Munition, Mods, Vorteile, Tags, NSCs, Fahrzeuge, Beute- und Begegnungstabellen sowie Karten.",
     "Fallout-PnP-2.0-Regeln: Jason Mical.",
@@ -313,7 +316,8 @@
     "VOR DIESER KAMPF-TOUR",
     "Dieser Abschnitt ist abgeschlossen. Fahre mit der nächsten Tour fort oder kehre zu allen Touren zurück.",
     "Öffne BEGEGNUNGEN, um Schlachtfeldvorlagen zu speichern oder zu laden und eine Begegnungs-JSON-Datei zu importieren oder zu exportieren.",
-    "Hier kannst du Begegnungsvorlagen laden oder speichern. Mit Zurück kehrst du zur Kampagnen-Werkzeugkiste zurück."
+    "Hier kannst du Begegnungsvorlagen laden oder speichern. Mit Zurück kehrst du zur Kampagnen-Werkzeugkiste zurück.",
+    "Atomic Tabletop VTT ist ein von Fans entwickelter, inoffizieller virtueller Spieltisch, kompatibel mit Fallout PnP 2.0. Er ist weder mit Bethesda Softworks oder ZeniMax Media verbunden noch von ihnen unterstützt."
   ],
   "es-ES": [
     "Acerca de esta aplicación",
@@ -321,7 +325,7 @@
     "CRÉDITOS",
     "RECORRER LA APLICACIÓN",
     "Elige un tema para empezar. La guía abre pantallas reales de la aplicación y conserva tus cambios si sales antes de terminar.",
-    "Un compañero de mesa no oficial para Fallout PnP 2.0. Crea personajes, juega encuentros y gestiona campañas con una herramienta inspirada en el Pip-Boy.",
+    "Atomic Tabletop VTT es un asistente de mesa no oficial compatible con Fallout PnP 2.0. Crea personajes, juega encuentros y gestiona campañas.",
     "La aplicación automatiza las reglas principales implementadas: cálculos de personajes, ataques, daño, estado de armaduras, heridas, radiación, iniciativa y combate con vehículos. El director de juego conserva el control de las decisiones narrativas y las reglas caseras.",
     "Crea armas, armaduras, munición, mods, ventajas, etiquetas, PNJ, vehículos, tablas de botín y encuentros, y mapas para tu campaña.",
     "Reglas de Fallout PnP 2.0: Jason Mical.",
@@ -392,7 +396,8 @@
     "ANTES DE ESTA GUÍA DE COMBATE",
     "Esta sección ha terminado. Continúa con el siguiente tutorial o vuelve a todos los tutoriales.",
     "Abre ENCUENTROS para guardar o cargar preajustes de campo de batalla e importar o exportar un archivo JSON de encuentro.",
-    "Guarda o carga aquí los preajustes de encuentros. Usa Atrás para volver al Cofre de herramientas de campaña."
+    "Guarda o carga aquí los preajustes de encuentros. Usa Atrás para volver al Cofre de herramientas de campaña.",
+    "Atomic Tabletop VTT es un juego de mesa virtual no oficial creado por fans y compatible con Fallout PnP 2.0. No está afiliado a Bethesda Softworks ni a ZeniMax Media, ni cuenta con su respaldo."
   ],
   "es-MX": [
     "Acerca de esta aplicación",
@@ -400,7 +405,7 @@
     "CRÉDITOS",
     "RECORRER LA APLICACIÓN",
     "Elige un tema para comenzar. La guía abre pantallas reales de la aplicación y conserva tus cambios si sales antes de terminar.",
-    "Un compañero de mesa no oficial para Fallout PnP 2.0. Crea personajes, juega encuentros y administra campañas con una herramienta inspirada en el Pip-Boy.",
+    "Atomic Tabletop VTT es un asistente de mesa no oficial compatible con Fallout PnP 2.0. Crea personajes, juega encuentros y administra campañas.",
     "La aplicación automatiza las reglas principales implementadas: cálculos de personajes, ataques, daño, condición de armaduras, heridas, radiación, iniciativa y combate con vehículos. El Director de Juego conserva el control de las decisiones narrativas y reglas de casa.",
     "Crea armas, armaduras, munición, mods, ventajas, etiquetas, PNJ, vehículos, tablas de botín y encuentros, además de mapas para tu campaña.",
     "Reglas de Fallout PnP 2.0: Jason Mical.",
@@ -471,7 +476,8 @@
     "ANTES DE ESTA GUÍA DE COMBATE",
     "Esta sección terminó. Continúa con el siguiente tutorial o regresa a todos los tutoriales.",
     "Abre ENCUENTROS para guardar o cargar preajustes del campo de batalla e importar o exportar un archivo JSON de encuentro.",
-    "Guarda o carga aquí los preajustes de encuentros. Usa Atrás para volver al Cofre de herramientas de campaña."
+    "Guarda o carga aquí los preajustes de encuentros. Usa Atrás para volver al Cofre de herramientas de campaña.",
+    "Atomic Tabletop VTT es un juego de mesa virtual no oficial creado por fans y compatible con Fallout PnP 2.0. No está afiliado a Bethesda Softworks ni a ZeniMax Media, ni cuenta con su respaldo."
   ],
   "ja": [
     "このアプリについて",
@@ -479,7 +485,7 @@
     "クレジット",
     "アプリを案内する",
     "トピックを選んで開始します。ガイドは実際のアプリ画面を開き、途中で終了しても変更内容は保持されます。",
-    "Fallout PnP 2.0向けの非公式テーブルトップ支援ツールです。Pip-Boyをイメージしたツールでキャラクター、遭遇、キャンペーンを管理できます。",
+    "Atomic Tabletop VTTはFallout PnP 2.0に対応した非公式のテーブルトップ支援ツールです。キャラクター、遭遇、キャンペーンを管理できます。",
     "実装済みの主要ルールを自動処理します。キャラクター計算、攻撃、ダメージ、装甲状態、負傷、放射線、イニシアチブ、車両戦闘を支援し、物語上の判断やハウスルールはゲームマスターに委ねます。",
     "キャンペーン専用の武器、防具、弾薬、改造、特性、タグ、NPC、車両、戦利品表、遭遇表、マップを作成できます。",
     "Fallout PnP 2.0ルール：Jason Mical。",
@@ -550,7 +556,8 @@
     "この戦闘ガイドを始める前に",
     "このセクションは完了です。次のチュートリアルに進むか、すべてのチュートリアルに戻ってください。",
     "「遭遇」を開くと、戦場プリセットの保存・読み込み、遭遇 JSON ファイルのインポート・エクスポートができます。",
-    "ここで遭遇プリセットを保存または読み込みます。「戻る」でキャンペーンツールチェストに戻ります。"
+    "ここで遭遇プリセットを保存または読み込みます。「戻る」でキャンペーンツールチェストに戻ります。",
+    "Atomic Tabletop VTTはFallout PnP 2.0に対応したファン制作の非公式バーチャルテーブルトップです。Bethesda SoftworksおよびZeniMax Mediaとは提携しておらず、両社からの公認も受けていません。"
   ],
   "pl": [
     "O aplikacji",
@@ -558,7 +565,7 @@
     "TWÓRCY",
     "POZNAJ APLIKACJĘ",
     "Wybierz temat, aby rozpocząć. Przewodnik otwiera rzeczywiste ekrany aplikacji i zachowuje zmiany, jeśli zakończysz wcześniej.",
-    "Nieoficjalne narzędzie stołowe do Fallout PnP 2.0. Twórz postacie, rozgrywaj spotkania i zarządzaj kampaniami w narzędziu inspirowanym Pip-Boyem.",
+    "Atomic Tabletop VTT to nieoficjalny pomocnik do gry stołowej zgodny z Fallout PnP 2.0. Twórz postacie, rozgrywaj spotkania i zarządzaj kampaniami.",
     "Aplikacja automatyzuje zaimplementowane podstawowe zasady: obliczenia postaci, ataki, obrażenia, stan pancerza, rany, promieniowanie, inicjatywę i walkę pojazdów. Mistrz gry nadal decyduje o narracji i zasadach domowych.",
     "Twórz własne bronie, pancerze, amunicję, mody, atuty, tagi, NPC, pojazdy, tabele łupów i spotkań oraz mapy.",
     "Zasady Fallout PnP 2.0: Jason Mical.",
@@ -629,7 +636,8 @@
     "PRZED TĄ WYCIECZKĄ PO WALCE",
     "Ta sekcja jest ukończona. Przejdź do następnego samouczka lub wróć do wszystkich samouczków.",
     "Otwórz SPOTKANIA, aby zapisywać lub wczytywać układy pola bitwy oraz importować lub eksportować plik JSON spotkania.",
-    "Zapisuj lub wczytuj tutaj układy spotkań. Wybierz Wstecz, aby wrócić do skrzynki narzędzi kampanii."
+    "Zapisuj lub wczytuj tutaj układy spotkań. Wybierz Wstecz, aby wrócić do skrzynki narzędzi kampanii.",
+    "Atomic Tabletop VTT to nieoficjalny, fanowski wirtualny stół zgodny z Fallout PnP 2.0. Nie jest powiązany z Bethesda Softworks ani ZeniMax Media i nie jest przez nie popierany."
   ],
   "pt-BR": [
     "Sobre este aplicativo",
@@ -637,7 +645,7 @@
     "CRÉDITOS",
     "FAÇA UM TOUR PELO APP",
     "Escolha um tópico para começar. O guia abre telas reais do app e mantém suas alterações se você sair antes de concluir.",
-    "Um companheiro de mesa não oficial para Fallout PnP 2.0. Crie personagens, jogue encontros e gerencie campanhas com uma ferramenta inspirada no Pip-Boy.",
+    "Atomic Tabletop VTT é um assistente de mesa não oficial compatível com Fallout PnP 2.0. Crie personagens, jogue encontros e gerencie campanhas.",
     "O app automatiza as regras principais implementadas: cálculos de personagens, ataques, dano, condição de armadura, ferimentos, radiação, iniciativa e combate veicular. O Mestre mantém o controle das decisões narrativas e regras da casa.",
     "Crie armas, armaduras, munições, mods, vantagens, tags, NPCs, veículos, tabelas de saque e encontros, além de mapas para sua campanha.",
     "Regras de Fallout PnP 2.0: Jason Mical.",
@@ -708,7 +716,8 @@
     "ANTES DESTE TOUR DE COMBATE",
     "Esta seção foi concluída. Continue para o próximo tutorial ou volte a todos os tutoriais.",
     "Abra ENCONTROS para salvar ou carregar predefinições do campo de batalha e importar ou exportar um arquivo JSON de encontro.",
-    "Salve ou carregue predefinições de encontros aqui. Use Voltar para retornar à Caixa de Ferramentas da Campanha."
+    "Salve ou carregue predefinições de encontros aqui. Use Voltar para retornar à Caixa de Ferramentas da Campanha.",
+    "Atomic Tabletop VTT é um tabletop virtual não oficial feito por fãs e compatível com Fallout PnP 2.0. Não é afiliado nem endossado pela Bethesda Softworks ou ZeniMax Media."
   ],
   "ru": [
     "Об этом приложении",
@@ -716,7 +725,7 @@
     "АВТОРЫ",
     "ПОКАЗАТЬ ОБЗОР",
     "Выберите тему, чтобы начать. Руководство открывает реальные экраны приложения и сохраняет изменения, если вы выйдете раньше.",
-    "Неофициальный настольный помощник для Fallout PnP 2.0. Создавайте персонажей, проводите встречи и управляйте кампаниями в интерфейсе, вдохновлённом Pip-Boy.",
+    "Atomic Tabletop VTT — неофициальный помощник для настольной игры, совместимый с Fallout PnP 2.0. Создавайте персонажей, проводите встречи и управляйте кампаниями.",
     "Приложение автоматизирует реализованные основные правила: расчёты персонажей, атаки, урон, состояние брони, травмы, радиацию, инициативу и бой на транспорте. Мастер игры сохраняет контроль над сюжетом и домашними правилами.",
     "Создавайте оружие, броню, боеприпасы, модификации, способности, теги, NPC, транспорт, таблицы добычи и встреч, а также карты кампании.",
     "Правила Fallout PnP 2.0: Jason Mical.",
@@ -787,7 +796,8 @@
     "ПЕРЕД ЭТИМ ОБЗОРОМ БОЯ",
     "Этот раздел завершён. Перейдите к следующему уроку или вернитесь ко всем урокам.",
     "Откройте «Встречи», чтобы сохранять или загружать шаблоны поля боя, а также импортировать и экспортировать JSON встречи.",
-    "Сохраняйте или загружайте шаблоны встреч здесь. Нажмите «Назад», чтобы вернуться в инструменты кампании."
+    "Сохраняйте или загружайте шаблоны встреч здесь. Нажмите «Назад», чтобы вернуться в инструменты кампании.",
+    "Atomic Tabletop VTT — неофициальная виртуальная настольная игра, созданная фанатами и совместимая с Fallout PnP 2.0. Она не связана с Bethesda Softworks или ZeniMax Media и не одобрена ими."
   ],
   "zh-Hans": [
     "关于此应用",
@@ -795,7 +805,7 @@
     "鸣谢",
     "开始应用导览",
     "选择一个主题开始。指南会打开应用的实际界面，并在你提前退出时保留所做的更改。",
-    "这是面向 Fallout PnP 2.0 的非官方桌面游戏助手。使用 Pip-Boy 风格工具创建角色、进行遭遇并管理战役。",
+    "Atomic Tabletop VTT 是兼容 Fallout PnP 2.0 的非官方桌面游戏助手。创建角色、进行遭遇并管理战役。",
     "应用会自动处理已实现的核心规则：角色计算、攻击、伤害、护甲状况、伤势、辐射、先攻和载具战斗。叙事裁定和自定义规则仍由游戏主持人决定。",
     "为战役创建自定义武器、护甲、弹药、改装、特长、标签、NPC、载具、战利品表、遭遇表和地图。",
     "Fallout PnP 2.0 规则：Jason Mical。",
@@ -866,7 +876,8 @@
     "开始此战斗导览前",
     "本节已完成。继续下一个教程，或返回所有教程。",
     "打开“遭遇”以保存或加载战场预设，并导入或导出遭遇 JSON 文件。",
-    "在此加载或保存遭遇预设。使用“返回”回到战役工具箱。"
+    "在此加载或保存遭遇预设。使用“返回”回到战役工具箱。",
+    "Atomic Tabletop VTT 是由粉丝制作、兼容 Fallout PnP 2.0 的非官方虚拟桌面游戏工具。与 Bethesda Softworks 和 ZeniMax Media 均无关联，也未获其认可。"
   ],
   "zh-Hant": [
     "關於此應用程式",
@@ -874,7 +885,7 @@
     "製作人員",
     "開始應用程式導覽",
     "選擇主題以開始。指南會開啟應用程式的實際畫面，並在你提前離開時保留所做的變更。",
-    "這是 Fallout PnP 2.0 的非官方桌上遊戲輔助工具。使用 Pip-Boy 風格工具建立角色、進行遭遇並管理戰役。",
+    "Atomic Tabletop VTT 是相容於 Fallout PnP 2.0 的非官方桌上遊戲輔助工具。建立角色、進行遭遇並管理戰役。",
     "應用程式會自動處理已實作的核心規則：角色計算、攻擊、傷害、護甲狀況、傷勢、輻射、先攻和載具戰鬥。敘事裁定與自訂規則仍由遊戲主持人決定。",
     "為戰役建立自訂武器、護甲、彈藥、改裝、特長、標籤、NPC、載具、戰利品表、遭遇表與地圖。",
     "Fallout PnP 2.0 規則：Jason Mical。",
@@ -945,6 +956,7 @@
     "開始此戰鬥導覽前",
     "本節已完成。繼續下一個教學，或返回所有教學。",
     "開啟「遭遇」以儲存或載入戰場預設，並匯入或匯出遭遇 JSON 檔案。",
-    "在此儲存或載入遭遇預設。使用「返回」回到戰役工具箱。"
+    "在此儲存或載入遭遇預設。使用「返回」回到戰役工具箱。",
+    "Atomic Tabletop VTT 是由粉絲製作、相容於 Fallout PnP 2.0 的非官方虛擬桌上遊戲工具。與 Bethesda Softworks 和 ZeniMax Media 均無關聯，也未獲其認可。"
   ]
 }

@@ -837,7 +837,7 @@ export default function BuildingLibraryItemEditor({
             <Feather name="radio" size={18} color={colors.primary} />
             <View style={{ flex: 1, minWidth: 0 }}>
               <Text style={{ color: colors.primary, fontSize: 10, fontWeight: '900', letterSpacing: 1.4 }}>
-                PIP-BOY / BUILD MODE
+                ATOMIC WORKBENCH / BUILD MODE
               </Text>
               <TextInput value={buildingName} onChangeText={value => setBuildingName(value.slice(0, 60))}
                 accessibilityLabel="Building name" testID="building-name-input" maxLength={60}

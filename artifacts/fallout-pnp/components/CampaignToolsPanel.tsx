@@ -48,18 +48,18 @@ import { importFromMid } from '@/data/googleMyMapsClient';
 import { mergeResync } from '@/data/googleMyMaps';
 import type { GoogleMyMapData } from '@/context/types';
 import { ObstacleLibraryManager } from '@/components/tactical/ObstacleLibraryManager';
-import { currencyToCaps, formatCapsEquivalent, getCampaignCurrencies } from '../data/currencies';
+import { BUILT_IN_CURRENCIES, currencyToCaps, formatCapsEquivalent, getCampaignCurrencies } from '../data/currencies';
 import { BUILT_IN_BESTIARY, resolveBestiaryTemplates } from '../data/bestiary';
 import { CHEMS, ALCOHOL_CONSUMABLES } from '../data/chems';
 import { BUILT_IN_TOOLS } from '../data/tools';
 import { PERKS } from '../data/perks';
 import { TRAITS } from '../data/traits';
 import {
+  createSpreadsheetRow,
   createCampaignSpreadsheetFiles,
   createSpreadsheetArchive,
   SPREADSHEET_GROUPS,
   type CampaignSpreadsheetCatalogs,
-  type SpreadsheetRow,
 } from '../data/spreadsheetExport';
 
 type ToolTab = 'home' | 'loot' | 'encounters' | 'encounterPresets' | 'characterArt' | 'maps' | 'currencies' | 'shops' | 'spreadsheets';
@@ -67,10 +67,7 @@ type ToolTab = 'home' | 'loot' | 'encounters' | 'encounterPresets' | 'characterA
 const id = () => `${Date.now()}-${Math.random().toString(36).slice(2, 8)}`;
 const EMPTY_CURRENCIES: CampaignCurrency[] = [];
 const EMPTY_SHOPS: CampaignMerchantShop[] = [];
-const spreadsheetRow = (source: string, record: object): SpreadsheetRow => ({
-  source,
-  ...(record as Record<string, unknown>),
-});
+const BUILT_IN_CURRENCY_IDS = new Set(BUILT_IN_CURRENCIES.map(currency => currency.id));
 const stableJson = (value: unknown): string => Array.isArray(value)
   ? `[${value.map(stableJson).join(',')}]`
   : value && typeof value === 'object'
@@ -159,9 +156,9 @@ export default function CampaignToolsPanel({
   const [lootSearch, setLootSearch] = useState('');
   const [bestiarySearch, setBestiarySearch] = useState('');
   const [showLootLinks, setShowLootLinks] = useState<Record<string, boolean>>({});
-  const [currencyDraft, setCurrencyDraft] = useState<CampaignCurrency[]>(customCurrencies);
+  const [currencyDraft, setCurrencyDraft] = useState<CampaignCurrency[]>(() => getCampaignCurrencies(customCurrencies));
   const [currencyRateText, setCurrencyRateText] = useState<Record<string, string>>(
-    Object.fromEntries(customCurrencies.map(currency => [currency.id, String(currency.capsPerUnit)])),
+    Object.fromEntries(getCampaignCurrencies(customCurrencies).map(currency => [currency.id, String(currency.capsPerUnit)])),
   );
   const [shopDraft, setShopDraft] = useState<CampaignMerchantShop[]>(savedMerchantShops);
   const [shopItemPicker, setShopItemPicker] = useState<{ shopId: string; type: Exclude<CampaignLootItemType, 'caps'> } | null>(null);
@@ -184,8 +181,8 @@ export default function CampaignToolsPanel({
     setShowCampaignTagManager(false);
     setLootPicker(null);
     setShopItemPicker(null);
-    setCurrencyDraft(customCurrencies);
-    setCurrencyRateText(Object.fromEntries(customCurrencies.map(currency => [currency.id, String(currency.capsPerUnit)])));
+    setCurrencyDraft(getCampaignCurrencies(customCurrencies));
+    setCurrencyRateText(Object.fromEntries(getCampaignCurrencies(customCurrencies).map(currency => [currency.id, String(currency.capsPerUnit)])));
     setShopDraft(savedMerchantShops);
     setScreen('home');
   }, [visible, customCurrencies, savedMerchantShops]);
@@ -528,22 +525,22 @@ export default function CampaignToolsPanel({
   };
 
   const lootCatalogItems = (type: Exclude<CampaignLootItemType, 'caps'>) => {
-    if (type === 'weapon') return app.allWeapons.map(item => ({ id: item.id, name: item.name }));
-    if (type === 'armor') return app.allArmor.map(item => ({ id: item.id, name: item.name }));
-    if (type === 'ammo') return app.allAmmo.map(item => ({ id: item.id, name: item.name }));
+    if (type === 'weapon') return app.allWeapons.map(item => ({ id: item.id, name: item.name, value: item.value }));
+    if (type === 'armor') return app.allArmor.map(item => ({ id: item.id, name: item.name, value: item.value }));
+    if (type === 'ammo') return app.allAmmo.map(item => ({ id: item.id, name: item.name, value: item.value }));
     if (type === 'tool') {
-      return [...BUILT_IN_TOOLS, ...app.customTools].map(item => ({ id: item.id, name: item.name }));
+      return [...BUILT_IN_TOOLS, ...app.customTools].map(item => ({ id: item.id, name: item.name, value: item.value }));
     }
     if (type === 'consumable') {
       return [
         ...CHEMS,
         ...ALCOHOL_CONSUMABLES,
         ...app.customConsumables,
-      ].map(item => ({ id: item.id, name: item.name }));
+       ].map(item => ({ id: item.id, name: item.name, value: item.value }));
     }
     return getCampaignCurrencies(customCurrencies)
       .filter(item => item.id !== 'caps')
-      .map(item => ({ id: item.id, name: item.name }));
+      .map(item => ({ id: item.id, name: item.name, value: item.capsPerUnit }));
   };
 
   const addCatalogLootItem = (
@@ -1233,7 +1230,7 @@ export default function CampaignToolsPanel({
     const currencyId = `custom-currency-${id()}`;
     setCurrencyDraft(current => [...current, {
       id: currencyId,
-      name: 'New Currency',
+      name: '',
       capsPerUnit: 1,
     }]);
     setCurrencyRateText(current => ({ ...current, [currencyId]: '1' }));
@@ -1242,14 +1239,24 @@ export default function CampaignToolsPanel({
   const saveCurrencyDraft = () => {
     const currencies = currencyDraft.map(currency => ({
       ...currency,
-      capsPerUnit: Number(currencyRateText[currency.id] ?? currency.capsPerUnit),
+      capsPerUnit: currency.id === 'caps'
+        ? 1
+        : Number(currencyRateText[currency.id] ?? currency.capsPerUnit),
     }));
-    if (currencies.some(currency => !Number.isFinite(currency.capsPerUnit) || currency.capsPerUnit <= 0)) {
+    if (currencies.some(currency => !currency.name.trim() || currency.name.length > 80
+      || !Number.isFinite(currency.capsPerUnit) || currency.capsPerUnit <= 0)) {
       Alert.alert('Invalid conversion rate', 'Every custom currency needs a value greater than zero Caps per unit.');
       return;
     }
     app.saveCampaignCurrencies(currencies);
     Alert.alert('Currencies saved', 'The campaign currency list and conversion rates were saved.');
+  };
+
+  const resetCurrencyDefaults = () => {
+    const preservedCustom = currencyDraft.filter(currency => !BUILT_IN_CURRENCY_IDS.has(currency.id));
+    const reset = [...BUILT_IN_CURRENCIES, ...preservedCustom];
+    setCurrencyDraft(reset);
+    setCurrencyRateText(Object.fromEntries(reset.map(currency => [currency.id, String(currency.capsPerUnit)])));
   };
 
   const removeCurrencyDraft = (currencyId: string) => {
@@ -1344,7 +1351,7 @@ export default function CampaignToolsPanel({
         itemType: type,
         itemId,
         quantity: 1,
-        price: 1,
+         price: Math.max(0, item.value ?? 0),
         currencyId: 'caps',
       }],
     }));
@@ -1396,30 +1403,17 @@ export default function CampaignToolsPanel({
     <View style={{ gap: 10 }} testID="campaign-tool-workspace-currencies">
       <View style={panelStyle}>
         <Text style={{ color: colors.mutedForeground, fontSize: 10, lineHeight: 15 }}>
-          Currency conversion rates show the value of one unit in bottle caps. Built-in rates are fixed; custom currencies belong to this campaign.
+          Caps remains fixed at 1:1; edit built-in and custom currency names and rates for this campaign.
         </Text>
       </View>
-      {getCampaignCurrencies().map(currency => (
-        <View key={currency.id} style={[panelStyle, { flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center' }]}>
-          <View style={{ gap: 3 }}>
-            <Text style={{ color: colors.primary, fontFamily: 'Inter_700Bold', fontSize: 11 }}>{currency.name}</Text>
-            <Text style={{ color: colors.mutedForeground, fontSize: 9 }}>{currency.capsPerUnit} Caps per unit · built-in</Text>
-          </View>
-          <Text style={{ color: colors.mutedForeground, fontSize: 9 }}>{currency.id}</Text>
-        </View>
-      ))}
       {currencyDraft.map(currency => (
         <View key={currency.id} style={[panelStyle, { gap: 7 }]} testID={`campaign-currency-${currency.id}`}>
-          <View style={{ flexDirection: 'row', gap: 7 }}>
-            <TextInput
-              accessibilityLabel="Custom currency name"
-              editable={!isPlayer}
-              value={currency.name}
-              onChangeText={name => updateCurrencyDraft(currency.id, { name })}
-              placeholder="Currency name"
-              style={[inputStyle, { flex: 1 }]}
-            />
-            {!isPlayer ? <TouchableOpacity
+          <View style={{ flexDirection: 'row', alignItems: 'center', gap: 7 }}>
+            <Text style={{ flex: 1, color: colors.mutedForeground, fontSize: 9, fontFamily: 'Inter_700Bold' }}>Currency Name</Text>
+            {BUILT_IN_CURRENCY_IDS.has(currency.id)
+              ? <Text style={{ color: colors.primary, fontSize: 8, fontFamily: 'Inter_700Bold' }}>Built-in</Text>
+              : null}
+            {!isPlayer && !BUILT_IN_CURRENCY_IDS.has(currency.id) ? <TouchableOpacity
               accessibilityRole="button"
               accessibilityLabel={`Remove ${currency.name}`}
               onPress={() => removeCurrencyDraft(currency.id)}
@@ -1428,25 +1422,37 @@ export default function CampaignToolsPanel({
               <Feather name="trash-2" size={14} color={colors.destructive} />
             </TouchableOpacity> : null}
           </View>
-          <View style={{ flexDirection: 'row', alignItems: 'center', gap: 8 }}>
-            <Text style={{ color: colors.mutedForeground, fontSize: 9 }}>CAPS PER UNIT</Text>
+          <TextInput
+            accessibilityLabel="Currency Name"
+            editable={!isPlayer}
+            value={currency.name}
+            onChangeText={name => updateCurrencyDraft(currency.id, { name })}
+      placeholder="Currency Name"
+            style={inputStyle}
+          />
+          <View style={{ gap: 5 }}>
+            <Text style={{ color: colors.mutedForeground, fontSize: 9, fontFamily: 'Inter_700Bold' }}>Caps per unit</Text>
             <TextInput
               accessibilityLabel={`Caps conversion rate for ${currency.name}`}
-              editable={!isPlayer}
-              value={currencyRateText[currency.id] ?? String(currency.capsPerUnit)}
+              editable={!isPlayer && currency.id !== 'caps'}
+              value={currency.id === 'caps' ? '1' : currencyRateText[currency.id] ?? String(currency.capsPerUnit)}
               onChangeText={value => setCurrencyRateText(current => ({ ...current, [currency.id]: value }))}
               keyboardType="decimal-pad"
               style={[inputStyle, { flex: 1 }]}
             />
           </View>
           <Text style={{ color: colors.mutedForeground, fontSize: 9 }}>
-            {Number(currencyRateText[currency.id] ?? currency.capsPerUnit) > 0
-              ? `1 ${currency.name || 'unit'} = ${formatCapsEquivalent(Number(currencyRateText[currency.id] ?? currency.capsPerUnit))}`
+            {currency.id === 'caps' || Number(currencyRateText[currency.id] ?? currency.capsPerUnit) > 0
+              ? `1 ${currency.name || 'unit'} = ${formatCapsEquivalent(currency.id === 'caps' ? 1 : Number(currencyRateText[currency.id] ?? currency.capsPerUnit))}`
               : 'Enter a rate greater than zero'}
           </Text>
         </View>
       ))}
       {!isPlayer ? <View style={{ flexDirection: 'row', gap: 7 }}>
+        <TouchableOpacity accessibilityRole="button" testID="campaign-currency-reset-defaults" onPress={resetCurrencyDefaults} style={[buttonStyle, { flex: 1 }]}>
+          <Feather name="rotate-ccw" size={14} color={colors.primary} />
+          <Text style={[{ color: colors.primary, fontFamily: 'Inter_700Bold', fontSize: 9 }, buttonTextStyle]}>RESET DEFAULTS</Text>
+        </TouchableOpacity>
         <TouchableOpacity accessibilityRole="button" testID="campaign-currency-add" onPress={addCurrencyDraft} style={[buttonStyle, { flex: 1 }]}>
           <Feather name="plus" size={14} color={colors.primary} />
           <Text style={[{ color: colors.primary, fontFamily: 'Inter_700Bold', fontSize: 9 }, buttonTextStyle]}>ADD CURRENCY</Text>
@@ -1467,30 +1473,33 @@ export default function CampaignToolsPanel({
       app.customBestiaryTemplates,
     );
     return {
-      weapons: app.allWeapons.map(weapon => spreadsheetRow(
+      weapons: app.allWeapons.map(weapon => createSpreadsheetRow(
         weapon.isCustom ? 'Campaign custom' : 'Built-in Manual',
         weapon,
+        true,
       )),
-      armor: app.allArmor.map(armor => spreadsheetRow(
+      armor: app.allArmor.map(armor => createSpreadsheetRow(
         armor.isCustom ? 'Campaign custom' : 'Built-in Manual',
         armor,
+        true,
       )),
-      ammunition: app.allAmmo.map(ammo => spreadsheetRow(
+      ammunition: app.allAmmo.map(ammo => createSpreadsheetRow(
         ammo.isCustom ? 'Campaign custom' : 'Built-in Manual',
         ammo,
+        true,
       )),
       chemsAndConsumables: [
-        ...CHEMS.map(item => spreadsheetRow('Built-in Manual', item)),
-        ...ALCOHOL_CONSUMABLES.map(item => spreadsheetRow('Built-in Manual', item)),
-        ...app.customConsumables.map(item => spreadsheetRow('Campaign custom', item)),
+        ...CHEMS.map(item => createSpreadsheetRow('Built-in Manual', item, true)),
+        ...ALCOHOL_CONSUMABLES.map(item => createSpreadsheetRow('Built-in Manual', item, true)),
+        ...app.customConsumables.map(item => createSpreadsheetRow('Campaign custom', item, true)),
       ],
       perksAndTraits: [
-        ...PERKS.map(item => spreadsheetRow('Built-in Manual', item)),
-        ...TRAITS.map(item => spreadsheetRow('Built-in Manual', item)),
-        ...app.customPerks.map(item => spreadsheetRow('Campaign custom', item)),
+        ...PERKS.map(item => createSpreadsheetRow('Built-in Manual', item)),
+        ...TRAITS.map(item => createSpreadsheetRow('Built-in Manual', item)),
+        ...app.customPerks.map(item => createSpreadsheetRow('Campaign custom', item)),
       ],
       bestiaryAndNpcs: [
-        ...bestiary.map(template => spreadsheetRow(
+        ...bestiary.map(template => createSpreadsheetRow(
           app.customBestiaryTemplates.some(item => item.id === template.id)
             ? 'Campaign custom'
             : app.builtInBestiaryOverrides.some(item => item.id === template.id)
@@ -1500,9 +1509,9 @@ export default function CampaignToolsPanel({
         )),
         ...app.characters
           .filter(character => character.type === 'npc' && !character.vehicle && !character.combatDevice)
-          .map(character => spreadsheetRow('Campaign NPC', character)),
+          .map(character => createSpreadsheetRow('Campaign NPC', character)),
       ],
-      vehicles: app.allVehicles.map(vehicle => spreadsheetRow(
+      vehicles: app.allVehicles.map(vehicle => createSpreadsheetRow(
         vehicle.isCustom ? 'Campaign custom' : 'Built-in Manual',
         vehicle,
       )),
@@ -1618,7 +1627,7 @@ export default function CampaignToolsPanel({
       <View style={{ gap: 10 }} testID="campaign-tool-workspace-shops">
         <View style={panelStyle}>
           <Text style={{ color: colors.mutedForeground, fontSize: 10, lineHeight: 15 }}>
-            Buy and sell only catalog items. Prices use the selected currency, and every price shows its Caps equivalent.
+            Buy and sell catalog items. Prices use the selected currency, and every price shows its Caps equivalent.
           </Text>
           {buyer ? (
             <Text style={{ color: colors.primary, fontFamily: 'Inter_700Bold', fontSize: 10, marginTop: 6 }}>
@@ -1656,9 +1665,11 @@ export default function CampaignToolsPanel({
         {shops.map(shop => (
           <View key={shop.id} style={[panelStyle, { gap: 8 }]} testID={`campaign-shop-${shop.id}`}>
             {!isPlayer ? (
-              <View style={{ flexDirection: 'row', gap: 7 }}>
+              <View style={{ gap: 5 }}>
+                <Text style={{ color: colors.mutedForeground, fontSize: 9, fontFamily: 'Inter_700Bold' }}>Shop Name</Text>
+                <View style={{ flexDirection: 'row', gap: 7 }}>
                 <TextInput
-                  accessibilityLabel="Merchant name"
+                  accessibilityLabel="Shop Name"
                   value={shop.name}
                   onChangeText={name => updateMerchantShop(shop.id, current => ({ ...current, name }))}
                   style={[inputStyle, { flex: 1 }]}
@@ -1671,6 +1682,7 @@ export default function CampaignToolsPanel({
                 >
                   <Feather name="trash-2" size={14} color={colors.destructive} />
                 </TouchableOpacity>
+                </View>
               </View>
             ) : (
               <Text style={{ color: colors.primary, fontFamily: 'Inter_700Bold', fontSize: 12 }}>{shop.name}</Text>
@@ -1689,34 +1701,40 @@ export default function CampaignToolsPanel({
                     </TouchableOpacity>
                   ) : null}
                 </View>
-                <View style={{ flexDirection: 'row', gap: 6 }}>
-                  <TextInput
-                    accessibilityLabel="Merchant owner name"
-                    placeholder="Owner name"
-                    value={shop.ownerName ?? ''}
-                    onChangeText={ownerName => updateMerchantShop(shop.id, current => ({ ...current, ownerName }))}
-                    style={[inputStyle, { flex: 1 }]}
-                  />
-                  <TextInput
-                    accessibilityLabel="Merchant Barter skill"
-                    placeholder="Barter"
-                    value={String(shop.barterSkill ?? 0)}
-                    onChangeText={value => updateMerchantShop(shop.id, current => ({ ...current, barterSkill: Math.max(0, Math.min(300, Number.parseInt(value, 10) || 0)) }))}
-                    keyboardType="number-pad"
-                    style={[inputStyle, { width: 70 }]}
-                  />
-                  <TextInput
-                    accessibilityLabel="Merchant Caps reserve"
-                    placeholder="Caps reserve"
-                    value={String(shop.capsReserve ?? 0)}
-                    onChangeText={value => updateMerchantShop(shop.id, current => ({ ...current, capsReserve: Math.max(0, Math.min(1_000_000_000, Number.parseInt(value, 10) || 0)) }))}
-                    keyboardType="number-pad"
-                    style={[inputStyle, { width: 92 }]}
-                  />
+                <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: 7 }}>
+                  <View style={{ flex: 1, minWidth: 130, gap: 4 }}>
+                    <Text style={{ color: colors.mutedForeground, fontSize: 9, fontFamily: 'Inter_700Bold' }}>Owner Name</Text>
+                    <TextInput
+                      accessibilityLabel="Owner Name"
+                      value={shop.ownerName ?? ''}
+                      onChangeText={ownerName => updateMerchantShop(shop.id, current => ({ ...current, ownerName }))}
+                      style={inputStyle}
+                    />
+                  </View>
+                  <View style={{ flex: 1, minWidth: 130, gap: 4 }}>
+                    <Text style={{ color: colors.mutedForeground, fontSize: 9, fontFamily: 'Inter_700Bold' }}>Merchant Barter Skill (%)</Text>
+                    <TextInput
+                      accessibilityLabel="Merchant Barter Skill (%)"
+                      value={String(shop.barterSkill ?? 0)}
+                      onChangeText={value => updateMerchantShop(shop.id, current => ({ ...current, barterSkill: Math.max(0, Math.min(300, Number.parseInt(value, 10) || 0)) }))}
+                      keyboardType="number-pad"
+                      style={inputStyle}
+                    />
+                  </View>
+                  <View style={{ flex: 1, minWidth: 130, gap: 4 }}>
+                    <Text style={{ color: colors.mutedForeground, fontSize: 9, fontFamily: 'Inter_700Bold' }}>Merchant Caps Reserve</Text>
+                    <TextInput
+                      accessibilityLabel="Merchant Caps Reserve"
+                      value={String(shop.capsReserve ?? 0)}
+                      onChangeText={value => updateMerchantShop(shop.id, current => ({ ...current, capsReserve: Math.max(0, Math.min(1_000_000_000, Number.parseInt(value, 10) || 0)) }))}
+                      keyboardType="number-pad"
+                      style={inputStyle}
+                    />
+                  </View>
                 </View>
                 {getCampaignCurrencies(customCurrencies).filter(currency => currency.id !== 'caps').map(currency => (
                   <View key={currency.id} style={{ flexDirection: 'row', alignItems: 'center', gap: 8 }}>
-                    <Text style={{ flex: 1, color: colors.mutedForeground, fontSize: 9 }}>{currency.name} reserve</Text>
+                    <Text style={{ flex: 1, color: colors.mutedForeground, fontSize: 9 }}>{currency.name} <Text>Reserve</Text></Text>
                     <TextInput
                       accessibilityLabel={`${currency.name} reserve`}
                       value={String(shop.currencyReserves?.[currency.id] ?? 0)}
@@ -1769,7 +1787,7 @@ export default function CampaignToolsPanel({
                   <View style={{ flexDirection: 'row', alignItems: 'center', gap: 6 }}>
                     <View style={{ flex: 1 }}>
                       <Text style={{ color: colors.foreground, fontSize: 10, fontFamily: 'Inter_600SemiBold' }}>{merchantItemName(stock)}</Text>
-                      <Text style={{ color: colors.mutedForeground, fontSize: 9 }}>In stock: {stock.quantity}</Text>
+                       <Text style={{ color: colors.mutedForeground, fontSize: 9 }}><Text>In stock</Text>: {stock.quantity}</Text>
                     </View>
                     {!isPlayer ? (
                       <TouchableOpacity
@@ -1797,7 +1815,9 @@ export default function CampaignToolsPanel({
                   </View>
                   {!isPlayer ? (
                     <>
-                      <View style={{ flexDirection: 'row', gap: 6 }}>
+                      <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: 6 }}>
+                        <View style={{ flex: 1, minWidth: 105, gap: 4 }}>
+                          <Text style={{ color: colors.mutedForeground, fontSize: 8, fontFamily: 'Inter_700Bold' }}>Unit Price</Text>
                         <TextInput
                           accessibilityLabel={`Price for ${merchantItemName(stock)}`}
                           value={String(stock.price)}
@@ -1806,8 +1826,11 @@ export default function CampaignToolsPanel({
                             stock: current.stock.map(item => item.id === stock.id ? { ...item, price: Number(value) } : item),
                           }))}
                           keyboardType="decimal-pad"
-                          style={[inputStyle, { flex: 1 }]}
+                          style={inputStyle}
                         />
+                        </View>
+                        <View style={{ flex: 1, minWidth: 105, gap: 4 }}>
+                          <Text style={{ color: colors.mutedForeground, fontSize: 8, fontFamily: 'Inter_700Bold' }}>Stock Quantity</Text>
                         <TextInput
                           accessibilityLabel={`Quantity in stock for ${merchantItemName(stock)}`}
                           value={String(stock.quantity)}
@@ -1816,8 +1839,11 @@ export default function CampaignToolsPanel({
                             stock: current.stock.map(item => item.id === stock.id ? { ...item, quantity: Number.parseInt(value, 10) || 0 } : item),
                           }))}
                           keyboardType="number-pad"
-                          style={[inputStyle, { flex: 1 }]}
+                          style={inputStyle}
                         />
+                        </View>
+                        <View style={{ flex: 1, minWidth: 90, gap: 4 }}>
+                          <Text style={{ color: colors.mutedForeground, fontSize: 8, fontFamily: 'Inter_700Bold' }}>Condition (%)</Text>
                         <TextInput
                           accessibilityLabel={`Condition for ${merchantItemName(stock)}`}
                           value={String(stock.conditionPercent ?? 100)}
@@ -1828,6 +1854,7 @@ export default function CampaignToolsPanel({
                           keyboardType="number-pad"
                           style={[inputStyle, { width: 74 }]}
                         />
+                        </View>
                       </View>
                       <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: 5 }}>
                         {getCampaignCurrencies(customCurrencies).map(currency => (

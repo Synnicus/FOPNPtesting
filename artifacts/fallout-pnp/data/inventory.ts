@@ -128,6 +128,9 @@ export function normalizeInventoryItems(
         category: item.category!,
         itemId: item.itemId.trim(),
         quantity: Math.min(1_000_000, item.quantity!),
+        ...(isFiniteNonNegative(item.priceCapsOverride) && item.priceCapsOverride <= 1_000_000_000
+          ? { priceCapsOverride: item.priceCapsOverride }
+          : {}),
         ...(Number.isInteger(item.toolUsesRemaining) && (item.toolUsesRemaining ?? -1) >= 0
           ? { toolUsesRemaining: Math.min(1_000_000_000, item.toolUsesRemaining!) }
           : {}),
@@ -148,6 +151,9 @@ export function normalizeInventoryItems(
         const merged: CharacterInventoryItem = {
           ...previous,
           quantity: Math.min(1_000_000, previous.quantity + normalized.quantity),
+          ...(normalized.priceCapsOverride !== undefined || previous.priceCapsOverride !== undefined
+            ? { priceCapsOverride: normalized.priceCapsOverride ?? previous.priceCapsOverride }
+            : {}),
         };
         if (previous.toolUsesRemaining !== undefined && normalized.toolUsesRemaining !== undefined) {
           merged.toolUsesRemaining = Math.min(
@@ -197,12 +203,48 @@ export function normalizeCharacterInventory(character: Character): Character {
   }));
   return {
     ...character,
+    inventoryWeaponPriceOverrides: Object.fromEntries(
+      Object.entries(character.inventoryWeaponPriceOverrides ?? {}).filter(([id, price]) =>
+        weaponIds.includes(id) && isFiniteNonNegative(price) && price <= 1_000_000_000),
+    ),
     inventoryWeaponIds: weaponIds,
     inventoryWeaponCounts: weaponCounts,
     inventoryItems: normalizeInventoryItems(character.inventoryItems, character),
     npcAmmoProvisionedWeaponIds: [...new Set(
       (character.npcAmmoProvisionedWeaponIds ?? []).filter(id => typeof id === 'string' && !!id),
     )],
+  };
+}
+
+/**
+ * Wearing armor changes only the equipped slot. Inventory stacks and saved
+ * condition marks stay attached to the armor record while it is worn.
+ */
+export function equipCarriedArmor(character: Character, armor: Armor): Character {
+  if (armor.slot !== 'body' && armor.slot !== 'helmet') return character;
+  const normalized = normalizeCharacterInventory(character);
+  if (getInventoryItemQuantity(normalized.inventoryItems, 'armor', armor.id) < 1) return character;
+
+  return armor.slot === 'body'
+    ? { ...normalized, equippedBodyArmorId: armor.id }
+    : { ...normalized, equippedHelmetId: armor.id };
+}
+
+/** Clear one worn slot while retaining the armor and its condition in inventory. */
+export function unequipCarriedArmor(character: Character, slot: 'body' | 'helmet'): Character {
+  const normalized = normalizeCharacterInventory(character);
+  return slot === 'body'
+    ? { ...normalized, equippedBodyArmorId: undefined }
+    : { ...normalized, equippedHelmetId: undefined };
+}
+
+/** Add one catalog armor copy without changing any saved wear marks. */
+export function addArmorToCharacterInventory(character: Character, armorId: string): Character {
+  const normalized = normalizeCharacterInventory(character);
+  const quantity = getInventoryItemQuantity(normalized.inventoryItems, 'armor', armorId);
+  return {
+    ...normalized,
+    inventoryItems: setInventoryItemQuantity(normalized.inventoryItems, 'armor', armorId, quantity + 1),
   };
 }
 

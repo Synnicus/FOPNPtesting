@@ -69,7 +69,7 @@ export function PerkSection({ step, title, subtitle, children, testID }: {
   );
 }
 
-/** Pip-Boy styled live read-out of the perk as currently configured. */
+/** Terminal-styled live read-out of the perk as currently configured. */
 export function PerkSummaryCard({ name, summary }: { name: string; summary: string }) {
   const colors = useColors();
   return (
@@ -81,7 +81,7 @@ export function PerkSummaryCard({ name, summary }: { name: string; summary: stri
       }}
     >
       <Text style={{ color: colors.primary, fontFamily: 'Inter_700Bold', fontSize: 10, letterSpacing: 1.5 }}>
-        PIP-BOY SUMMARY{name.trim() ? ` · ${name.trim().toUpperCase()}` : ''}
+        ATOMIC TERMINAL SUMMARY{name.trim() ? ` · ${name.trim().toUpperCase()}` : ''}
       </Text>
       <Text testID="custom-perk-summary-text" style={{ color: colors.foreground, fontSize: 12, lineHeight: 18, marginTop: 5 }}>
         {summary}

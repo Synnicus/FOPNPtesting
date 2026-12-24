@@ -5,6 +5,20 @@ export interface SpreadsheetRow {
   [field: string]: unknown;
 }
 
+/** Adapt catalog records so all marketable item exports share one price column. */
+export function createSpreadsheetRow(
+  source: string,
+  record: object,
+  hasCapsPrice = false,
+): SpreadsheetRow {
+  const fields = { ...(record as Record<string, unknown>) };
+  if (hasCapsPrice) {
+    fields['Price (Caps)'] = fields.value;
+    delete fields.value;
+  }
+  return { source, ...fields };
+}
+
 export interface CampaignSpreadsheetCatalogs {
   weapons: readonly SpreadsheetRow[];
   armor: readonly SpreadsheetRow[];

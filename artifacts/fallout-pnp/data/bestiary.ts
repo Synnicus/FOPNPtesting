@@ -12,6 +12,7 @@ import type {
   Weapon,
 } from '../context/types.ts';
 import { getBuiltInRaceTagId } from './races.ts';
+import { defaultEnemyLootTableId } from './enemyLootTableLinks.ts';
 import { RESTORED_BESTIARY } from './legacyBestiary.ts';
 export { RESTORED_BESTIARY };
 
@@ -392,7 +393,12 @@ export const MANUAL_BESTIARY: BestiaryTemplate[] = [
 export const BUILT_IN_BESTIARY: BestiaryTemplate[] = [
   ...MANUAL_BESTIARY,
   ...RESTORED_BESTIARY,
-];
+].map(template => ({
+  ...template,
+  ...(defaultEnemyLootTableId(template.name)
+    ? { defaultLootTableId: defaultEnemyLootTableId(template.name) }
+    : {}),
+}));
 
 /** Build the campaign-visible roster from the current code defaults and per-campaign edits. */
 export function resolveBestiaryTemplates(

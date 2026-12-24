@@ -1,5 +1,6 @@
 import type { Armor } from '@/context/types';
 import { inferArmorTags } from './customRules.ts';
+import { MANUAL_ARMOR_PRICES } from './manualItemPrices.ts';
 
 // Damage formula: finalDmg = max(0, (baseDmg - DT) * (1 - DR/100))
 // DT = flat threshold, DR = percentage resistance
@@ -299,6 +300,11 @@ const BUILT_IN_ARMOR_DEFINITIONS: Armor[] = [
 
 export const BUILT_IN_ARMOR: Armor[] = BUILT_IN_ARMOR_DEFINITIONS.map(armor => ({
   ...armor,
+  ...(armor.value !== undefined
+    ? {}
+    : MANUAL_ARMOR_PRICES[armor.id] === undefined
+      ? {}
+      : { value: MANUAL_ARMOR_PRICES[armor.id] }),
   tags: inferArmorTags(armor),
 }));
 

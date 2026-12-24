@@ -12,6 +12,7 @@ export type PickResult = { uri: string; name: string } | { error: string } | nul
 
 export function boardImageAssetTotal(board: TacticalBoard): number {
   return (board.backgroundDataUri?.length ?? 0)
+    + Object.values(board.trapArtworkOverrides ?? {}).reduce((total, artwork) => total + (artwork.imageDataUri?.length ?? 0), 0)
     + board.tokens.reduce((n, t) => n + (t.imageDataUri?.length ?? 0) + (t.mapIconDataUri?.length ?? 0), 0)
     + board.obstacles.reduce((n, t) => n + (t.imageDataUri?.length ?? 0), 0);
 }

@@ -10,7 +10,7 @@ export function usePlayerForCharacter(characterId: string | null | undefined): P
   return useOptionalMultiplayer()?.playerForCharacter(characterId) ?? null;
 }
 
-/** Animated Pip-Boy volume bars shown while the assigned player is speaking in Discord. */
+/** Animated terminal-style volume bars shown while the assigned player is speaking in Discord. */
 export function SpeakingIndicator({ size = 12, color }: { size?: number; color?: string }) {
   const c = useColors();
   const tint = color ?? c.primary;

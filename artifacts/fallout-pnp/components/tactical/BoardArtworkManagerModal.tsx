@@ -23,6 +23,7 @@ import {
   type VehicleArtworkTransparency,
 } from '@/data/vehicleArtworkExtrusion';
 import { defaultRaceStandee, defaultRaceStandeeOffsetY } from '@/data/raceStandees';
+import { defaultTrapIconId, trapIconAsset } from '@/data/trapArtwork';
 import { getCharacterRaceTagIds } from '@/data/races';
 import { useColors } from '@/hooks/useColors';
 import { useStaticArtworkUri } from '@/components/useStaticArtworkUri';
@@ -137,12 +138,18 @@ export default function BoardArtworkManagerModal({
   const [previewError, setPreviewError] = useState('');
   const previewCenter = useRef<BoardCell>({ q: 10, r: 10 });
 
+  const trapArtwork = character.combatDevice
+    ? board.trapArtworkOverrides?.[character.combatDevice.weaponId]
+    : undefined;
+  const defaultCharacterArtwork = character.combatDevice
+    ? trapArtwork?.imageDataUri ?? trapIconAsset(trapArtwork?.iconId ?? defaultTrapIconId(character.combatDevice.weaponId))
+    : character.portrait ?? defaultRaceStandee(character.race, getCharacterRaceTagIds(character));
   const fallbackArtwork = vehicle
     ? token.mapIconDataUri ?? token.imageDataUri
-    : token.imageDataUri ?? character.portrait ?? defaultRaceStandee(character.race, getCharacterRaceTagIds(character));
+    : token.imageDataUri ?? defaultCharacterArtwork;
   const clearedArtworkFallback = vehicle
     ? undefined
-    : character.portrait ?? defaultRaceStandee(character.race, getCharacterRaceTagIds(character));
+    : defaultCharacterArtwork;
   const boardArtworkPreviewUri = artworkCleared
     ? clearedArtworkFallback
     : draftArtworkUri ?? fallbackArtwork;
@@ -215,6 +222,7 @@ export default function BoardArtworkManagerModal({
     ...createTacticalBoard(),
     grid: board.grid,
     metersPerCell: board.metersPerCell,
+    trapArtworkOverrides: board.trapArtworkOverrides,
     columns: 20,
     rows: 20,
     backgroundDataUri: undefined,
@@ -502,6 +510,7 @@ export default function BoardArtworkManagerModal({
                           height: vehicle ? '92%' : `${iconZoom * 100}%`,
                           left: vehicle ? undefined : `${50 - iconZoom * 50 + imageOffsetX * 50}%`,
                           top: vehicle ? undefined : `${50 - iconZoom * 50 + imageOffsetY * 50}%`,
+                          tintColor: character.combatDevice && !previewDataUri ? colors.primary : undefined,
                           transform: vehicle
                             ? [{ rotate: `${artworkRotationY}deg` }]
                             : undefined,

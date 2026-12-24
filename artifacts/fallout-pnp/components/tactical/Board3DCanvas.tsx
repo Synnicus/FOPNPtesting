@@ -23,6 +23,7 @@ import { isBoardModel } from '@/data/tacticalBoard';
 import { buildingMaterialUri } from '@/data/buildingMaterials';
 import { isCameraOnStandeeFront, standeeArtworkFrontHeading } from './cameraMath';
 import { defaultRacePortrait, defaultRaceStandee3D, defaultRaceStandeeOffsetY, defaultRaceStandeeScaleMultiplier } from '@/data/raceStandees';
+import { defaultTrapIconId, trapIconSvgDataUri } from '@/data/trapArtwork';
 import { getCharacterRaceTagIds } from '@/data/races';
 import { useOptionalMultiplayer } from '@/context/MultiplayerContext';
 import {
@@ -3586,14 +3587,24 @@ function appendScene(runtime: Runtime, props: Props, color: ReturnType<typeof us
       warningForeground: color.warningForeground,
     };
     const characterRaceTagIds = !isVehicle ? getCharacterRaceTagIds(character) : [];
+    const deviceArtwork = character.combatDevice
+      ? board.trapArtworkOverrides?.[character.combatDevice.weaponId]
+      : undefined;
     const boardSprite = character.boardAppearance?.boardArtworkSource === 'characterPortrait'
       ? character.portrait ?? character.boardAppearance.imageDataUri
       : character.boardAppearance?.imageDataUri ?? character.portrait;
-    const hasCustomCharacterArtwork = !!(token.imageDataUri || boardSprite);
+    const hasCustomCharacterArtwork = !!(token.imageDataUri || boardSprite || character.combatDevice);
     const removeWhiteBackground = !hasCustomCharacterArtwork;
     const characterImage = !isVehicle
-      ? token.imageDataUri ?? boardSprite ?? defaultRaceStandee3D(character.race, characterRaceTagIds)
+      ? token.imageDataUri ?? (character.combatDevice
+        ? deviceArtwork?.imageDataUri ?? trapIconSvgDataUri(
+          deviceArtwork?.iconId ?? defaultTrapIconId(character.combatDevice.weaponId),
+          color.primary,
+          color.background,
+        )
+        : boardSprite ?? defaultRaceStandee3D(character.race, characterRaceTagIds))
       : undefined;
+    const trapScale = character.combatDevice ? deviceArtwork?.scale ?? 1 : 1;
     const characterImageScaleMultiplier = !isVehicle
       ? defaultRaceStandeeScaleMultiplier(
         character.race,
@@ -3603,7 +3614,7 @@ function appendScene(runtime: Runtime, props: Props, color: ReturnType<typeof us
       )
       : 1;
     const characterImageHeight = characterImage
-      ? Math.min(1.55, 0.85 * (token.imageScale ?? 1))
+      ? Math.min(1.55, 0.85 * (token.imageScale ?? trapScale))
         * visualSize * characterImageScaleMultiplier * (token.standeeScaleY ?? 1)
       : 0;
     const modelHeight = token.modelDataUri
@@ -3962,7 +3973,7 @@ function appendScene(runtime: Runtime, props: Props, color: ReturnType<typeof us
         figureGroup.add(standeeArtGroup);
         const textureImage = texture.image as { width?: number; height?: number } | null;
         const imageAspect = textureImage?.width && textureImage?.height ? textureImage.width / textureImage.height : 1;
-        const scale = token.imageScale ?? 1;
+        const scale = token.imageScale ?? trapScale;
         const visualSize = Math.max(token.width, token.length);
         const alphaInsets = visibleAlphaVerticalInsets(texture);
         const alphaBottomInset = alphaInsets?.bottom;
@@ -4023,7 +4034,7 @@ function appendScene(runtime: Runtime, props: Props, color: ReturnType<typeof us
         }
         image.userData.boardHit = { kind: 'token', id: character.id } satisfies BoardHit;
         standeeArtGroup.add(image);
-        reportVisualBaseContact(token.imageDataUri || boardSprite ? 'portrait' : 'fallback');
+        reportVisualBaseContact(token.imageDataUri || (!character.combatDevice && boardSprite) ? 'portrait' : 'fallback');
       }, true, board.animateStandeeGifs === true);
     };
 

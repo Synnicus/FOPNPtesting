@@ -24,7 +24,6 @@ export interface QuickRule {
   details: string[];
   manualPages: string;
   manualPageNumber: number;
-  manualPdfPageNumber: number;
   tables?: QuickRuleTable[];
 }
 
@@ -61,7 +60,6 @@ export const QUICK_RULES: QuickRule[] = [
     ],
     manualPages: 'pp. 28–29',
     manualPageNumber: 28,
-    manualPdfPageNumber: 29,
   },
   {
     id: 'range-penalty',
@@ -74,7 +72,6 @@ export const QUICK_RULES: QuickRule[] = [
     ],
     manualPages: 'p. 28',
     manualPageNumber: 28,
-    manualPdfPageNumber: 29,
     tables: [{
       title: 'Character range by Perception or Strength',
       columns: ['Range'],
@@ -103,7 +100,6 @@ export const QUICK_RULES: QuickRule[] = [
     ],
     manualPages: 'p. 32',
     manualPageNumber: 32,
-    manualPdfPageNumber: 33,
   },
   {
     id: 'criticals',
@@ -116,7 +112,6 @@ export const QUICK_RULES: QuickRule[] = [
     ],
     manualPages: 'pp. 18, 33–34, 54',
     manualPageNumber: 33,
-    manualPdfPageNumber: 34,
     tables: [
       {
         title: 'Critical-chance bonus for targeted shots',
@@ -161,7 +156,6 @@ export const QUICK_RULES: QuickRule[] = [
     ],
     manualPages: 'p. 31',
     manualPageNumber: 31,
-    manualPdfPageNumber: 32,
     tables: [{
       title: 'Critical Failure (1d10)',
       columns: ['Outcome'],
@@ -182,7 +176,6 @@ export const QUICK_RULES: QuickRule[] = [
     ],
     manualPages: 'p. 29',
     manualPageNumber: 29,
-    manualPdfPageNumber: 30,
     tables: [targetedShotTable('ranged')],
   },
   {
@@ -195,7 +188,6 @@ export const QUICK_RULES: QuickRule[] = [
     ],
     manualPages: 'p. 29',
     manualPageNumber: 29,
-    manualPdfPageNumber: 30,
     tables: [targetedShotTable('melee')],
   },
   {
@@ -209,7 +201,6 @@ export const QUICK_RULES: QuickRule[] = [
     ],
     manualPages: 'p. 27',
     manualPageNumber: 27,
-    manualPdfPageNumber: 28,
   },
   {
     id: 'weapon-condition',
@@ -222,7 +213,6 @@ export const QUICK_RULES: QuickRule[] = [
     ],
     manualPages: 'pp. 23, 31',
     manualPageNumber: 23,
-    manualPdfPageNumber: 24,
   },
   {
     id: 'action-points',
@@ -235,7 +225,6 @@ export const QUICK_RULES: QuickRule[] = [
     ],
     manualPages: 'pp. 25–28',
     manualPageNumber: 25,
-    manualPdfPageNumber: 26,
   },
   {
     id: 'injuries',
@@ -248,7 +237,6 @@ export const QUICK_RULES: QuickRule[] = [
     ],
     manualPages: 'pp. 41–42',
     manualPageNumber: 41,
-    manualPdfPageNumber: 42,
   },
 ];
 

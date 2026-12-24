@@ -46,7 +46,7 @@ import type { RadioStation } from './radioStations.ts';
 import type { CampaignMap, CampaignTable } from '../context/types.ts';
 import { isEncounterPreset, type EncounterPreset } from './encounterPresets.ts';
 import { validCampaignMap, validCampaignTable } from './campaignTools.ts';
-import { BUILT_IN_CURRENCIES, normalizeCampaignCurrencies } from './currencies.ts';
+import { getCampaignCurrencies, normalizeCampaignCurrencies } from './currencies.ts';
 import { isValidCampaignMerchantShops } from './campaignCommerce.ts';
 import { BUILT_IN_ARMOR } from './armor.ts';
 import { CHEMS, ALCOHOL_CONSUMABLES } from './chems.ts';
@@ -348,7 +348,7 @@ function portableMerchantShopsValid(value: unknown): boolean {
       ...BUILT_IN_TOOLS,
       ...((Array.isArray(value.customTools) ? value.customTools : []) as CustomToolProfile[]),
     ],
-    currencies: [...BUILT_IN_CURRENCIES, ...customCurrencies],
+    currencies: getCampaignCurrencies(customCurrencies),
   };
   return isValidCampaignMerchantShops(value.merchantShops, catalog);
 }
@@ -1198,6 +1198,7 @@ function isCharacterRecord(value: unknown): value is Character {
     && hasValidFactionReputationData(value)
     && (value.caps === undefined || isValidCharacterCaps(value.caps))
     && numericFields.every(field => isFiniteNumber(value[field]))
+    && (value.value === undefined || isFiniteNumber(value.value) && value.value >= 0 && value.value <= 1_000_000_000)
     && (value.accumulatedRadiation === undefined
       || (isFiniteNumber(value.accumulatedRadiation)
         && Number.isInteger(value.accumulatedRadiation)
@@ -1256,12 +1257,18 @@ function isCharacterRecord(value: unknown): value is Character {
     && (value.inventoryWeaponCounts === undefined || (isRecord(value.inventoryWeaponCounts)
       && Object.values(value.inventoryWeaponCounts).every(count =>
         isFiniteNumber(count) && Number.isInteger(count) && count >= 1 && count <= 1_000_000)))
+    && (value.inventoryWeaponPriceOverrides === undefined || (isRecord(value.inventoryWeaponPriceOverrides)
+      && Object.entries(value.inventoryWeaponPriceOverrides).every(([weaponId, price]) =>
+        typeof weaponId === 'string' && weaponId.length > 0
+        && isFiniteNumber(price) && price >= 0 && price <= 1_000_000_000)))
     && (value.inventoryItems === undefined || (Array.isArray(value.inventoryItems)
       && value.inventoryItems.every(item => isRecord(item)
         && ['armor', 'ammo', 'tool', 'consumable', 'currency'].includes(String(item.category))
         && typeof item.itemId === 'string' && item.itemId.length > 0
         && isFiniteNumber(item.quantity) && Number.isInteger(item.quantity)
         && item.quantity >= 1 && item.quantity <= 1_000_000
+         && (item.priceCapsOverride === undefined
+           || (isFiniteNumber(item.priceCapsOverride) && item.priceCapsOverride >= 0 && item.priceCapsOverride <= 1_000_000_000))
         && (item.weightPerUnit === undefined || (isFiniteNumber(item.weightPerUnit) && item.weightPerUnit >= 0))
         && (item.weightPerBox === undefined || (isFiniteNumber(item.weightPerBox) && item.weightPerBox >= 0))
         && (item.unitsPerBox === undefined || (isFiniteNumber(item.unitsPerBox) && Number.isInteger(item.unitsPerBox) && item.unitsPerBox >= 1))
@@ -1289,6 +1296,7 @@ function isWeaponRecord(value: unknown): value is Weapon {
       || typeof value.combatSoundProfileId === 'string'
         && value.combatSoundProfileId.length > 0 && value.combatSoundProfileId.length <= 128)
     && numericFields.every(field => isFiniteNumber(value[field]))
+    && (value.value === undefined || isFiniteNumber(value.value) && value.value >= 0 && value.value <= 1_000_000_000)
     && typeof value.isDoubleShot === 'boolean'
     && typeof value.isCustom === 'boolean'
     && (value.emp === undefined || typeof value.emp === 'boolean')
@@ -1332,6 +1340,10 @@ export function isBestiaryTemplateRecord(value: unknown): value is BestiaryTempl
     && (value.combatSoundProfileId === undefined
       || typeof value.combatSoundProfileId === 'string'
         && value.combatSoundProfileId.length > 0 && value.combatSoundProfileId.length <= 128)
+    && (value.defaultLootTableId === undefined
+      || value.defaultLootTableId === 'loot-raiders'
+      || value.defaultLootTableId === 'loot-super-mutants'
+      || value.defaultLootTableId === 'loot-ghouls')
     && (value.raceTags === undefined || isStringArray(value.raceTags))
     && hasFiniteNumbers(value.special, SPECIAL_KEYS)
     && hasFiniteNumbers(value.skills, SKILL_KEYS)

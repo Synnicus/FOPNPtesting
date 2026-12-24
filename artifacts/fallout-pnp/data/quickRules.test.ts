@@ -2,11 +2,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 
 import { QUICK_RULES, type QuickRule } from './quickRules.ts';
-import {
-  manualPdfPageFromPrintedPage,
-  manualPdfUrl,
-  resolveManualPrintedPage,
-} from './manualPdf.ts';
+import { resolveManualPrintedPage } from './manualPageReferences.ts';
 import {
   allQuickRules,
   countQuickRuleResults,
@@ -24,7 +20,6 @@ const searchFixtureRule = (id: string, title: string): QuickRule => ({
   details: [],
   manualPages: 'p. 1',
   manualPageNumber: 1,
-  manualPdfPageNumber: 2,
 });
 
 test('manual reference follows the manual parts and major chapter hierarchy', () => {
@@ -83,12 +78,6 @@ test('all reference topics have unique IDs, details, and printed-page citations'
         assert.match(item.manualPages, /\bp{1,2}\.\s*\d+/i, `${item.title} has a printed page reference`);
         assert.ok(Number.isInteger(item.manualPageNumber), `${item.title} has one exact printed-page anchor`);
         assert.ok(item.manualPageNumber >= 1 && item.manualPageNumber <= 156, `${item.title} has a printed page in the PDF`);
-        assert.ok(Number.isInteger(item.manualPdfPageNumber), `${item.title} has one exact PDF-page anchor`);
-        assert.equal(
-          manualPdfPageFromPrintedPage(item.manualPageNumber),
-          item.manualPdfPageNumber,
-          `${item.title} links to the matching physical PDF page`,
-        );
       }
     }
   }
@@ -255,15 +244,10 @@ test('catalog topics remain useful app references without adding lore-only secti
   ), false);
 });
 
-test('manual links use printed page numbers but target the PDF viewer page index', () => {
+test('manual references keep valid printed page numbers', () => {
   assert.equal(resolveManualPrintedPage('pp. 18, 33–34, 54'), 18);
   assert.equal(resolveManualPrintedPage('pp. 18, 33–34, 54', 33), 33);
-  assert.equal(manualPdfPageFromPrintedPage(1), 2);
-  assert.equal(
-    manualPdfUrl(41, 'https://example.test'),
-    'https://example.test/manual/fallout-pnp-2.0.pdf#page=42',
-  );
-  assert.throws(() => manualPdfPageFromPrintedPage(0), RangeError);
+  assert.throws(() => resolveManualPrintedPage('p. 0'), RangeError);
 });
 
 test('radiation and damage quick rules match campaign automation and armor resolution', () => {

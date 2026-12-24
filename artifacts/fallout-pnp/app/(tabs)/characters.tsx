@@ -111,8 +111,11 @@ import { applyImmediateTraitSpecial, calculateHealingRate, calculateSkillPointsP
 import { getWeaponHands, WEAPON_CATEGORY_ORDER, WEAPON_CATEGORY_LABELS } from '@/data/weapons';
 import {
   calculateInventoryWeight,
+  addArmorToCharacterInventory,
+  equipCarriedArmor,
   getInventoryItemQuantity,
   normalizeCharacterInventory,
+  unequipCarriedArmor,
 } from '@/data/inventory';
 import { applyCarriedToolSkillBonuses, BUILT_IN_TOOLS, getCarriedToolDefensiveBuffs, getCarriedToolSkillCheckModifier, getCarriedToolSkillBonuses } from '@/data/tools';
 import { calculateSkillCheckTarget } from '@/data/skillChecks';
@@ -144,7 +147,7 @@ import {
   resolveArmorAwareSheet,
   resolveGasExposureResistances,
 } from '@/data/armorEffects';
-import { wornArmor } from '@/data/armorCondition';
+import { armorHits, wornArmor } from '@/data/armorCondition';
 import { formatActiveEffectModifiers, formatArmorProtection } from '@/data/characterStatusSummary';
 import { clearUnconsciousness, setUnconsciousness } from '@/data/unconsciousness';
 import { QUICK_RULES } from '@/data/quickRules';
@@ -362,6 +365,174 @@ function SelectionModal<T>({ visible, onClose, onSelect, items, keyFn, renderIte
               );
             }}
           />
+        </View>
+      </View>
+    </Modal>
+  );
+}
+
+function ArmorEquipmentPicker({ visible, onClose, character, armorCatalog, slot, onEquip, onAdd, onUnequip }: {
+  visible: boolean;
+  onClose: () => void;
+  character: Character;
+  armorCatalog: Armor[];
+  slot: 'body' | 'helmet';
+  onEquip: (armor: Armor) => void;
+  onAdd: (armor: Armor) => void;
+  onUnequip: () => void;
+}) {
+  const colors = useColors();
+  const insets = useSafeAreaInsets();
+  const { width } = useWindowDimensions();
+  const [showCatalog, setShowCatalog] = useState(false);
+  const desktopWeb = Platform.OS === 'web' && width >= 900;
+  const slotLabel = slot === 'body' ? 'CARRIED ARMOR' : 'CARRIED HELMETS';
+  const title = slot === 'body' ? 'SELECT BODY ARMOR' : 'SELECT HELMET';
+  const addLabel = slot === 'body' ? '+ ADD ARMOR' : '+ ADD HELMET';
+  const equippedId = slot === 'body' ? character.equippedBodyArmorId : character.equippedHelmetId;
+  const normalizedCharacter = useMemo(() => normalizeCharacterInventory(character), [character]);
+  const carriedArmor = useMemo(() => {
+    const carriedIds = normalizedCharacter.inventoryItems
+      ?.filter(item => item.category === 'armor')
+      .map(item => item.itemId) ?? [];
+    return carriedIds
+      .map(id => armorCatalog.find(item => item.id === id))
+      .filter((item): item is Armor => !!item && item.slot === slot);
+  }, [armorCatalog, normalizedCharacter, slot]);
+  const catalogArmor = armorCatalog.filter(item => item.slot === slot);
+  const close = () => {
+    setShowCatalog(false);
+    onClose();
+  };
+
+  return (
+    <Modal visible={visible} transparent animationType="slide" onRequestClose={close}>
+      <View style={{
+        flex: 1,
+        justifyContent: desktopWeb ? 'center' : 'flex-end',
+        alignItems: 'center',
+        padding: desktopWeb ? 24 : 0,
+        backgroundColor: 'rgba(0,0,0,0.8)',
+      }}>
+        <View style={{
+          width: '100%',
+          maxWidth: desktopWeb ? 680 : undefined,
+          maxHeight: desktopWeb ? '82%' : '94%',
+          paddingTop: desktopWeb ? 0 : insets.top,
+          backgroundColor: colors.card,
+          borderTopLeftRadius: 16,
+          borderTopRightRadius: 16,
+          borderRadius: desktopWeb ? 16 : 0,
+          borderWidth: 1,
+          borderColor: colors.border,
+          overflow: 'hidden',
+        }}>
+          <View style={{
+            minHeight: 54,
+            flexDirection: 'row',
+            alignItems: 'center',
+            justifyContent: 'space-between',
+            gap: 12,
+            paddingHorizontal: 16,
+            borderBottomWidth: 1,
+            borderBottomColor: colors.border,
+          }}>
+            <Text style={{ flex: 1, color: colors.primary, fontSize: 13, fontFamily: 'Inter_700Bold', letterSpacing: 1 }}>
+              {showCatalog ? 'ADD FROM CATALOG' : title}
+            </Text>
+            <TouchableOpacity accessibilityRole="button" accessibilityLabel="Close" onPress={close} style={{ minWidth: 40, minHeight: 40, alignItems: 'center', justifyContent: 'center' }}>
+              <Feather name="x" size={20} color={colors.mutedForeground} />
+            </TouchableOpacity>
+          </View>
+          <ScrollView contentContainerStyle={{ padding: 12, gap: 8, paddingBottom: insets.bottom + 16 }}>
+            {showCatalog ? (
+              <>
+                <TouchableOpacity
+                  testID={`character-armor-picker-back-${slot}`}
+                  accessibilityRole="button"
+                  onPress={() => setShowCatalog(false)}
+                  style={{ minHeight: 40, justifyContent: 'center', paddingHorizontal: 10, borderWidth: 1, borderColor: colors.border, borderRadius: 6 }}
+                >
+                  <Text style={{ color: colors.primary, fontSize: 10, fontFamily: 'Inter_700Bold' }}>{slotLabel}</Text>
+                </TouchableOpacity>
+                {catalogArmor.map(item => (
+                  <View
+                    key={item.id}
+                    style={{ flexDirection: 'row', alignItems: 'center', gap: 10, padding: 10, borderWidth: 1, borderColor: colors.border, borderRadius: 7, backgroundColor: colors.secondary }}
+                  >
+                    <View style={{ flex: 1, gap: 3 }}>
+                      <Text style={{ color: colors.foreground, fontSize: 12, fontFamily: 'Inter_600SemiBold' }}>{item.name}</Text>
+                      <Text style={{ color: colors.mutedForeground, fontSize: 9 }}>{item.weight} lb</Text>
+                    </View>
+                    <TouchableOpacity
+                      testID={`character-armor-add-${slot}-${item.id}`}
+                      accessibilityRole="button"
+                      accessibilityLabel="ADD"
+                      onPress={() => {
+                        onAdd(item);
+                        setShowCatalog(false);
+                      }}
+                      style={{ minHeight: 36, justifyContent: 'center', paddingHorizontal: 10, borderWidth: 1, borderColor: colors.primary, borderRadius: 5 }}
+                    >
+                      <Text style={{ color: colors.primary, fontSize: 9, fontFamily: 'Inter_700Bold' }}>ADD</Text>
+                    </TouchableOpacity>
+                  </View>
+                ))}
+              </>
+            ) : (
+              <>
+                <Text style={{ color: colors.primary, fontSize: 10, fontFamily: 'Inter_700Bold', letterSpacing: 1 }}>
+                  {slotLabel}
+                </Text>
+                {carriedArmor.map(item => {
+                  const hits = armorHits(character.armorConditionStates, item.id);
+                  const conditionPercent = Math.max(0, 100 - hits * 2);
+                  const isEquipped = equippedId === item.id;
+                  const quantity = getInventoryItemQuantity(normalizedCharacter.inventoryItems, 'armor', item.id);
+                  return (
+                    <View
+                      key={item.id}
+                      style={{ flexDirection: 'row', alignItems: 'center', gap: 10, padding: 10, borderWidth: 1, borderColor: isEquipped ? colors.primary : colors.border, borderRadius: 7, backgroundColor: colors.secondary }}
+                    >
+                      <View style={{ flex: 1, gap: 4 }}>
+                        <Text style={{ color: isEquipped ? colors.primary : colors.foreground, fontSize: 12, fontFamily: 'Inter_600SemiBold' }}>
+                          {item.name}{quantity > 1 ? ` × ${quantity}` : ''}
+                        </Text>
+                        <Text style={{ color: colors.mutedForeground, fontSize: 9 }}>
+                          <Text>CONDITION</Text>{` ${conditionPercent}% · ${hits}/50 `}
+                          <Text>HITS</Text>
+                        </Text>
+                      </View>
+                      <TouchableOpacity
+                        testID={`character-armor-equip-${slot}-${item.id}`}
+                        accessibilityRole="button"
+                        accessibilityLabel={isEquipped ? 'UNEQUIP' : 'EQUIP'}
+                        onPress={() => {
+                          if (isEquipped) onUnequip();
+                          else onEquip(item);
+                          close();
+                        }}
+                        style={{ minHeight: 38, justifyContent: 'center', paddingHorizontal: 10, borderWidth: 1, borderColor: isEquipped ? colors.border : colors.primary, borderRadius: 5 }}
+                      >
+                        <Text style={{ color: isEquipped ? colors.mutedForeground : colors.primary, fontSize: 9, fontFamily: 'Inter_700Bold' }}>
+                          {isEquipped ? 'UNEQUIP' : 'EQUIP'}
+                        </Text>
+                      </TouchableOpacity>
+                    </View>
+                  );
+                })}
+                <TouchableOpacity
+                  testID={`character-armor-open-catalog-${slot}`}
+                  accessibilityRole="button"
+                  onPress={() => setShowCatalog(true)}
+                  style={{ minHeight: 42, flexDirection: 'row', alignItems: 'center', justifyContent: 'center', gap: 8, borderWidth: 1, borderColor: colors.primary, borderRadius: 6 }}
+                >
+                  <Feather name="plus" size={14} color={colors.primary} />
+                  <Text style={{ color: colors.primary, fontSize: 10, fontFamily: 'Inter_700Bold' }}>{addLabel}</Text>
+                </TouchableOpacity>
+              </>
+            )}
+          </ScrollView>
         </View>
       </View>
     </Modal>
@@ -3587,17 +3758,25 @@ function CharacterFormModal({ character, onSave, onClose, visible, playerEditMod
             </View>
           )}
         />
-        <SelectionModal
-          visible={showBodyPick} onClose={() => setShowBodyPick(false)} title="SELECT BODY ARMOR"
-          items={allArmor.filter(a => a.slot === 'body')} keyFn={a => a.id}
-          onSelect={a => setChar(c => normalizeCharacterInventory({ ...c, equippedBodyArmorId: a?.id ?? undefined }))}
-          renderItem={a => <Text style={{ fontSize: 14, fontFamily: 'Inter_400Regular', color: colors.foreground }}>{a.name}</Text>}
+        <ArmorEquipmentPicker
+          visible={showBodyPick}
+          onClose={() => setShowBodyPick(false)}
+          character={char}
+          armorCatalog={allArmor}
+          slot="body"
+          onEquip={armor => setChar(current => equipCarriedArmor(current, armor))}
+          onAdd={armor => setChar(current => addArmorToCharacterInventory(current, armor.id))}
+          onUnequip={() => setChar(current => unequipCarriedArmor(current, 'body'))}
         />
-        <SelectionModal
-          visible={showHelmetPick} onClose={() => setShowHelmetPick(false)} title="SELECT HELMET"
-          items={allArmor.filter(a => a.slot === 'helmet')} keyFn={a => a.id}
-          onSelect={a => setChar(c => normalizeCharacterInventory({ ...c, equippedHelmetId: a?.id ?? undefined }))}
-          renderItem={a => <Text style={{ fontSize: 14, fontFamily: 'Inter_400Regular', color: colors.foreground }}>{a.name}</Text>}
+        <ArmorEquipmentPicker
+          visible={showHelmetPick}
+          onClose={() => setShowHelmetPick(false)}
+          character={char}
+          armorCatalog={allArmor}
+          slot="helmet"
+          onEquip={armor => setChar(current => equipCarriedArmor(current, armor))}
+          onAdd={armor => setChar(current => addArmorToCharacterInventory(current, armor.id))}
+          onUnequip={() => setChar(current => unequipCarriedArmor(current, 'helmet'))}
         />
 
         {/* Biography editor */}
