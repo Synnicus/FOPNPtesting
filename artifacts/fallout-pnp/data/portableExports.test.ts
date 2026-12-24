@@ -675,7 +675,7 @@ test('item prices and character inventory price overrides survive portable campa
       category: 'ammo',
       itemId: '10mm_jhp',
       quantity: 12,
-      priceCapsOverride: 0.5,
+      priceCapsOverride: 5,
     }],
   };
   const pricedWeapon = { ...customWeapon, value: 950 };
@@ -695,7 +695,7 @@ test('item prices and character inventory price overrides survive portable campa
   assert.equal(restored.customWeapons.find(item => item.id === pricedWeapon.id)?.value, 950);
   assert.equal(restored.customArmor.find(item => item.id === pricedArmor.id)?.value, 375);
   assert.deepEqual(restored.characters[0].inventoryWeaponPriceOverrides, { 'custom-rifle': 420 });
-  assert.equal(restored.characters[0].inventoryItems?.[0]?.priceCapsOverride, 0.5);
+  assert.equal(restored.characters[0].inventoryItems?.[0]?.priceCapsOverride, 5);
 });
 
 test('built-in currency name and conversion overrides survive portable campaign round-trips', () => {

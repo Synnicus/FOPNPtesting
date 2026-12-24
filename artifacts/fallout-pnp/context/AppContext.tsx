@@ -717,7 +717,7 @@ function hasValidCharacterRecord(value: unknown): value is Character {
   if (character.inventoryWeaponPriceOverrides !== undefined
     && (!isRecord(character.inventoryWeaponPriceOverrides)
       || Object.values(character.inventoryWeaponPriceOverrides).some(value =>
-        typeof value !== 'number' || !Number.isFinite(value) || value < 0 || value > 1_000_000_000))) return false;
+        typeof value !== 'number' || !Number.isSafeInteger(value) || value < 0 || value > 1_000_000_000))) return false;
   if (character.inventoryItems !== undefined
     && (!Array.isArray(character.inventoryItems) || character.inventoryItems.some(item => {
       if (!isRecord(item)
@@ -728,7 +728,7 @@ function hasValidCharacterRecord(value: unknown): value is Character {
       if (item.weightPerUnit !== undefined
         && (typeof item.weightPerUnit !== 'number' || !Number.isFinite(item.weightPerUnit) || item.weightPerUnit < 0)) return true;
       if (item.priceCapsOverride !== undefined
-        && (typeof item.priceCapsOverride !== 'number' || !Number.isFinite(item.priceCapsOverride)
+        && (typeof item.priceCapsOverride !== 'number' || !Number.isSafeInteger(item.priceCapsOverride)
           || item.priceCapsOverride < 0 || item.priceCapsOverride > 1_000_000_000)) return true;
       if (item.weightPerBox !== undefined
         && (typeof item.weightPerBox !== 'number' || !Number.isFinite(item.weightPerBox) || item.weightPerBox < 0)) return true;

@@ -205,7 +205,7 @@ export function normalizeCharacterInventory(character: Character): Character {
     ...character,
     inventoryWeaponPriceOverrides: Object.fromEntries(
       Object.entries(character.inventoryWeaponPriceOverrides ?? {}).filter(([id, price]) =>
-        weaponIds.includes(id) && isFiniteNonNegative(price) && price <= 1_000_000_000),
+        weaponIds.includes(id) && Number.isSafeInteger(price) && price >= 0 && price <= 1_000_000_000),
     ),
     inventoryWeaponIds: weaponIds,
     inventoryWeaponCounts: weaponCounts,

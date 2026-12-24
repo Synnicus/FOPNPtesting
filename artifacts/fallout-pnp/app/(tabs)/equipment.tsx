@@ -901,7 +901,7 @@ function WeaponFormModal({ visible, onClose, onSave, editWeapon, initialCategory
   };
   const parsedPrice = priceText.trim() ? Number(priceText) : undefined;
   const validPrice = parsedPrice === undefined
-    || Number.isFinite(parsedPrice) && parsedPrice >= 0 && parsedPrice <= 1_000_000_000;
+    || Number.isSafeInteger(parsedPrice) && parsedPrice >= 0 && parsedPrice <= 1_000_000_000;
   const isValid = name.trim().length > 0 && validPrice
     && (isTrapForm || canSingle || canTarget || (canBurst && burstLimit >= 3) || isDoubleShot)
     && ((dieCount > 0 && dieSides > 0) || !!areaAttackProfileId || customAreaEffects.length > 0)
@@ -1123,7 +1123,7 @@ function WeaponFormModal({ visible, onClose, onSave, editWeapon, initialCategory
                   <TextInput
                     testID="custom-weapon-price-caps"
                     accessibilityLabel="Price (Caps)"
-                    keyboardType="decimal-pad"
+                    keyboardType="number-pad"
                     value={priceText}
                     onChangeText={setPriceText}
                     placeholder="Optional"
@@ -1606,7 +1606,7 @@ function ArmorFormModal({ visible, onClose, onSave, editArmor }: {
 
   const parsedPrice = priceText.trim() ? Number(priceText) : undefined;
   const isValid = name.trim().length > 0
-    && (parsedPrice === undefined || Number.isFinite(parsedPrice) && parsedPrice >= 0 && parsedPrice <= 1_000_000_000);
+    && (parsedPrice === undefined || Number.isSafeInteger(parsedPrice) && parsedPrice >= 0 && parsedPrice <= 1_000_000_000);
 
   const copyFromPreset = (a: Armor) => {
     applyArmorFields(a, `${a.name} (Copy)`);
@@ -1725,7 +1725,7 @@ function ArmorFormModal({ visible, onClose, onSave, editArmor }: {
                   <TextInput
                     testID="custom-armor-price-caps"
                     accessibilityLabel="Price (Caps)"
-                    keyboardType="decimal-pad"
+                    keyboardType="number-pad"
                     value={priceText}
                     onChangeText={setPriceText}
                     placeholder="Optional"
@@ -2045,7 +2045,7 @@ function CustomToolFormModal({ visible, onClose, onSave, editTool, catalog }: {
   const candidate: CustomToolProfile = {
     id: editTool?.id ?? '__new_custom_tool__',
     name: name.trim(),
-    ...(priceText.trim() && Number.isFinite(Number(priceText)) && Number(priceText) >= 0
+    ...(priceText.trim() && Number.isSafeInteger(Number(priceText)) && Number(priceText) >= 0
       ? { value: Number(priceText) }
       : {}),
     weight,
@@ -2058,7 +2058,7 @@ function CustomToolFormModal({ visible, onClose, onSave, editTool, catalog }: {
   };
   const errors = validateCustomTool(candidate, catalog.filter(item => item.id !== editTool?.id));
   const isValid = name.trim().length > 0 && errors.length === 0
-    && (!priceText.trim() || Number.isFinite(Number(priceText)) && Number(priceText) >= 0 && Number(priceText) <= 1_000_000_000);
+    && (!priceText.trim() || Number.isSafeInteger(Number(priceText)) && Number(priceText) >= 0 && Number(priceText) <= 1_000_000_000);
   const save = () => {
     if (!isValid) return;
     Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Medium);
@@ -2102,7 +2102,7 @@ function CustomToolFormModal({ visible, onClose, onSave, editTool, catalog }: {
               <TextInput
                 testID="custom-tool-price-caps"
                 accessibilityLabel="Price (Caps)"
-                keyboardType="decimal-pad"
+                keyboardType="number-pad"
                 value={priceText}
                 onChangeText={setPriceText}
                 placeholder="Optional"
@@ -2447,7 +2447,7 @@ function AmmoFormModal({ visible, onClose, onSave, editAmmo, catalog }: {
               <TextInput
                 testID="custom-ammo-price-caps"
                 accessibilityLabel="Price (Caps)"
-                keyboardType="decimal-pad"
+                keyboardType="number-pad"
                 value={priceText}
                 onChangeText={setPriceText}
                 placeholder="0"

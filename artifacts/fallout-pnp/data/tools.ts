@@ -55,7 +55,7 @@ export function isCustomToolProfile(value: unknown): value is CustomToolProfile 
     || typeof record.weight !== 'number' || !Number.isFinite(record.weight) || record.weight < 0 || record.weight > 1_000_000
     || typeof record.description !== 'string' || record.description.length > 4000
     || (record.value !== undefined
-      && (typeof record.value !== 'number' || !Number.isFinite(record.value) || record.value < 0 || record.value > 1_000_000_000))
+      && (typeof record.value !== 'number' || !Number.isSafeInteger(record.value) || record.value < 0 || record.value > 1_000_000_000))
     || record.isCustom !== true || !record.behavior || typeof record.behavior !== 'object'
     || Array.isArray(record.behavior)
     || !isDefensiveBuffs(record.defensiveBuffs)) return false;

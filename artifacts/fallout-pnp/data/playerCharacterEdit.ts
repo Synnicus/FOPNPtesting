@@ -202,7 +202,7 @@ function validInventory(value: unknown): value is PlayerInventoryEdit {
       && ['armor', 'ammo', 'tool', 'consumable', 'currency'].includes(String(item.category))
       && shortId(item.itemId) && isIntegerIn(item.quantity, 0, 100_000)
       && (item.priceCapsOverride === undefined || typeof item.priceCapsOverride === 'number'
-        && Number.isFinite(item.priceCapsOverride) && item.priceCapsOverride >= 0 && item.priceCapsOverride <= 1_000_000_000)
+        && Number.isSafeInteger(item.priceCapsOverride) && item.priceCapsOverride >= 0 && item.priceCapsOverride <= 1_000_000_000)
       && (item.toolUsesRemaining === undefined || isIntegerIn(item.toolUsesRemaining, 0, 100_000))
       && (item.weightPerUnit === undefined || typeof item.weightPerUnit === 'number' && Number.isFinite(item.weightPerUnit) && item.weightPerUnit >= 0 && item.weightPerUnit <= 100_000)
       && (item.ammoWeightMode === undefined || item.ammoWeightMode === 'round' || item.ammoWeightMode === 'box')

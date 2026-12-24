@@ -1286,7 +1286,7 @@ export default function CampaignToolsPanel({
   const addMerchantShop = () => {
     const shop: CampaignMerchantShop = {
       id: id(),
-      name: 'New Merchant',
+      name: translateText('New Merchant'),
       ownerName: '',
       barterSkill: 0,
       capsReserve: 0,
@@ -1825,7 +1825,7 @@ export default function CampaignToolsPanel({
                             ...current,
                             stock: current.stock.map(item => item.id === stock.id ? { ...item, price: Number(value) } : item),
                           }))}
-                          keyboardType="decimal-pad"
+                          keyboardType="number-pad"
                           style={inputStyle}
                         />
                         </View>
@@ -1857,6 +1857,7 @@ export default function CampaignToolsPanel({
                         </View>
                       </View>
                       <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: 5 }}>
+                        <Text style={{ width: '100%', color: colors.mutedForeground, fontSize: 8, fontFamily: 'Inter_700Bold' }}>Price Currency</Text>
                         {getCampaignCurrencies(customCurrencies).map(currency => (
                           <TouchableOpacity
                             key={currency.id}

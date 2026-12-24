@@ -1198,7 +1198,6 @@ function isCharacterRecord(value: unknown): value is Character {
     && hasValidFactionReputationData(value)
     && (value.caps === undefined || isValidCharacterCaps(value.caps))
     && numericFields.every(field => isFiniteNumber(value[field]))
-    && (value.value === undefined || isFiniteNumber(value.value) && value.value >= 0 && value.value <= 1_000_000_000)
     && (value.accumulatedRadiation === undefined
       || (isFiniteNumber(value.accumulatedRadiation)
         && Number.isInteger(value.accumulatedRadiation)
@@ -1260,7 +1259,7 @@ function isCharacterRecord(value: unknown): value is Character {
     && (value.inventoryWeaponPriceOverrides === undefined || (isRecord(value.inventoryWeaponPriceOverrides)
       && Object.entries(value.inventoryWeaponPriceOverrides).every(([weaponId, price]) =>
         typeof weaponId === 'string' && weaponId.length > 0
-        && isFiniteNumber(price) && price >= 0 && price <= 1_000_000_000)))
+        && Number.isSafeInteger(price) && (price as number) >= 0 && (price as number) <= 1_000_000_000)))
     && (value.inventoryItems === undefined || (Array.isArray(value.inventoryItems)
       && value.inventoryItems.every(item => isRecord(item)
         && ['armor', 'ammo', 'tool', 'consumable', 'currency'].includes(String(item.category))
@@ -1268,7 +1267,8 @@ function isCharacterRecord(value: unknown): value is Character {
         && isFiniteNumber(item.quantity) && Number.isInteger(item.quantity)
         && item.quantity >= 1 && item.quantity <= 1_000_000
          && (item.priceCapsOverride === undefined
-           || (isFiniteNumber(item.priceCapsOverride) && item.priceCapsOverride >= 0 && item.priceCapsOverride <= 1_000_000_000))
+            || (isFiniteNumber(item.priceCapsOverride) && Number.isSafeInteger(item.priceCapsOverride)
+              && item.priceCapsOverride >= 0 && item.priceCapsOverride <= 1_000_000_000))
         && (item.weightPerUnit === undefined || (isFiniteNumber(item.weightPerUnit) && item.weightPerUnit >= 0))
         && (item.weightPerBox === undefined || (isFiniteNumber(item.weightPerBox) && item.weightPerBox >= 0))
         && (item.unitsPerBox === undefined || (isFiniteNumber(item.unitsPerBox) && Number.isInteger(item.unitsPerBox) && item.unitsPerBox >= 1))
@@ -1296,7 +1296,8 @@ function isWeaponRecord(value: unknown): value is Weapon {
       || typeof value.combatSoundProfileId === 'string'
         && value.combatSoundProfileId.length > 0 && value.combatSoundProfileId.length <= 128)
     && numericFields.every(field => isFiniteNumber(value[field]))
-    && (value.value === undefined || isFiniteNumber(value.value) && value.value >= 0 && value.value <= 1_000_000_000)
+    && (value.value === undefined || isFiniteNumber(value.value) && Number.isSafeInteger(value.value)
+      && value.value >= 0 && value.value <= 1_000_000_000)
     && typeof value.isDoubleShot === 'boolean'
     && typeof value.isCustom === 'boolean'
     && (value.emp === undefined || typeof value.emp === 'boolean')
@@ -1326,6 +1327,8 @@ function isArmorRecord(value: unknown): value is Armor {
     && typeof value.name === 'string'
     && (value.slot === 'body' || value.slot === 'helmet')
     && numericFields.every(field => isFiniteNumber(value[field]))
+    && (value.value === undefined || isFiniteNumber(value.value) && Number.isSafeInteger(value.value)
+      && value.value >= 0 && value.value <= 1_000_000_000)
     && typeof value.isCustom === 'boolean'
     && (value.tags === undefined || isStringArray(value.tags))
     && (value.tagLabels === undefined || isTagLabelRecord(value.tagLabels));

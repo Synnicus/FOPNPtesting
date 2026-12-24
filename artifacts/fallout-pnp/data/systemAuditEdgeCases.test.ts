@@ -36,6 +36,7 @@ import {
 import { BUILT_IN_WEAPONS } from './weapons.ts';
 import { MANUAL_ARMOR_PRICES, MANUAL_WEAPON_PRICES } from './manualItemPrices.ts';
 import { BUILT_IN_BESTIARY } from './bestiary.ts';
+import { createSpreadsheetCsv, createSpreadsheetRow } from './spreadsheetExport.ts';
 import { BUILT_IN_TOOLS } from './tools.ts';
 import { AMMO_TYPES, getAttackAmmoCost, spendLoadedAmmo } from './ammo.ts';
 import { applyProtection, BUILT_IN_ARMOR, computeCombinedProtection } from './armor.ts';
@@ -1653,6 +1654,8 @@ test('built-in currency names and conversion rates can be customized and reset',
     { id: 'caps', name: 'Trade Tokens', capsPerUnit: 1 },
     { id: 'ncr-dollar', name: 'Republic Credit', capsPerUnit: 0.75 },
     { id: 'legion-denarius', name: 'Denarius', capsPerUnit: 5 },
+    { id: 'ring-pull', name: 'Ring Pull Token', capsPerUnit: 2.5 },
+    { id: 'pre-war-money', name: 'Old Bill', capsPerUnit: 8 },
     { id: 'custom-chip', name: 'Chip', capsPerUnit: 2.5 },
   ]);
   const visible = getCampaignCurrencies(edited);
@@ -1664,8 +1667,12 @@ test('built-in currency names and conversion rates can be customized and reset',
   });
   assert.equal(currencyToCaps(4, 'ncr-dollar', edited), 3);
   assert.equal(currencyToCaps(2, 'legion-denarius', edited), 10);
+  assert.equal(currencyToCaps(3, 'ring-pull', edited), 7.5);
+  assert.equal(currencyToCaps(2, 'pre-war-money', edited), 16);
   assert.equal(getCampaignCurrencies(normalizeCampaignCurrencies([]))
     .find(currency => currency.id === 'ncr-dollar')?.capsPerUnit, 0.4);
+  assert.equal(getCampaignCurrencies(normalizeCampaignCurrencies([]))
+    .find(currency => currency.id === 'ring-pull')?.capsPerUnit, 0.1);
 });
 
 test('Bestiary loot assignment honors explicit links before archetype name patterns', () => {
@@ -1710,6 +1717,29 @@ test('Bestiary loot assignment honors explicit links before archetype name patte
       `${template.name} resolves to the same table when loot is rolled`,
     );
   }
+  const raiderTemplate = BUILT_IN_BESTIARY.find(item => item.defaultLootTableId === BUILT_IN_ENEMY_LOOT_TABLE_IDS.raiders);
+  assert.ok(raiderTemplate);
+  const raider = {
+    ...createDefaultPlayerCharacter('raider-loot-test'),
+    type: 'npc' as const,
+    name: raiderTemplate.name,
+    bestiaryTemplateId: raiderTemplate.id,
+  };
+  const raiderTable = resolveEnemyLootTable(
+    raider.name,
+    tables,
+    raider.bestiaryTemplateId,
+    raiderTemplate.defaultLootTableId,
+  );
+  assert.ok(raiderTable);
+  const actualDrops = rollEnemyLoot(
+    raider,
+    { ...raiderTable, lootSettings: { ...raiderTable.lootSettings, capsMin: 1, capsMax: 1 } },
+    catalog,
+    () => 0,
+    () => 'raider-loot-drop',
+  );
+  assert.ok(actualDrops.some(drop => drop.itemType === 'caps' && drop.quantity === 1));
   const linked = {
     id: 'custom-archetype-loot',
     name: 'Custom',
@@ -1736,6 +1766,54 @@ test('manual catalog prices populate built-in weapon and armor profiles without 
   assert.equal(armorById.get('clothing')?.value, undefined);
   assert.ok(AMMO_TYPES.every(item => Number.isFinite(item.value) && item.value >= 0));
   assert.ok(CHEMS.every(item => typeof item.value === 'number' && Number.isFinite(item.value)));
+});
+
+test('item prices persist through portable campaigns and export as Price (Caps)', () => {
+  const weapon = { ...BUILT_IN_WEAPONS[0], id: 'priced-test-weapon', name: 'Priced Test Weapon', value: 777, isCustom: true };
+  const armor = { ...BUILT_IN_ARMOR[0], id: 'priced-test-armor', name: 'Priced Test Armor', value: 333, isCustom: true };
+  const character = {
+    ...createDefaultPlayerCharacter('priced-portable-character'),
+    inventoryWeaponIds: [weapon.id],
+    inventoryWeaponCounts: { [weapon.id]: 1 },
+    inventoryWeaponPriceOverrides: { [weapon.id]: 555 },
+    inventoryItems: [{ category: 'armor' as const, itemId: armor.id, quantity: 1, priceCapsOverride: 222 }],
+  };
+  const bundle = createCampaignBundle({
+    characters: [character],
+    customWeapons: [weapon],
+    customArmor: [armor],
+    customBestiaryTemplates: [],
+    initiativeEntries: [],
+    currentRound: 1,
+    combatActive: false,
+    activeEntryId: null,
+  }, []);
+  const parsed = parseCampaignFile(JSON.stringify(bundle));
+  assert.equal(parsed.ok, true);
+  if (!parsed.ok || parsed.source !== 'portable') {
+    assert.fail('Expected price-bearing items to survive a portable campaign export.');
+  }
+  assert.equal(parsed.bundle.state.customWeapons[0]?.value, 777);
+  assert.equal(parsed.bundle.state.customArmor[0]?.value, 333);
+  assert.equal(parsed.bundle.state.characters[0]?.inventoryWeaponPriceOverrides?.[weapon.id], 555);
+  assert.equal(parsed.bundle.state.characters[0]?.inventoryItems?.[0]?.priceCapsOverride, 222);
+
+  const csv = createSpreadsheetCsv([
+    createSpreadsheetRow('Campaign custom', {
+      id: parsed.bundle.state.customWeapons[0]!.id,
+      name: parsed.bundle.state.customWeapons[0]!.name,
+      value: parsed.bundle.state.customWeapons[0]!.value,
+    }, true),
+    createSpreadsheetRow('Campaign custom', {
+      id: parsed.bundle.state.customArmor[0]!.id,
+      name: parsed.bundle.state.customArmor[0]!.name,
+      value: parsed.bundle.state.customArmor[0]!.value,
+    }, true),
+  ]);
+  assert.ok(csv.includes('Price (Caps)'));
+  assert.equal(csv.includes(',value'), false);
+  assert.ok(csv.includes('Priced Test Weapon,777'));
+  assert.ok(csv.includes('Priced Test Armor,333'));
 });
 
 test('enemy loot rolls only valid catalog entries and keeps weighted results in range', () => {
@@ -2258,7 +2336,8 @@ test('every supported locale has a complete non-empty base catalog and translate
       screenUiData.keys.includes(source)
         || characterArtData.keys.includes(source)
         || trapArtUiData.keys.includes(source)
-        || armorInventoryUiData.keys.includes(source),
+        || armorInventoryUiData.keys.includes(source)
+        || priceShopUiData.keys.includes(source),
       `screen UI has a translation key for “${source}”`,
     );
   }

@@ -522,11 +522,11 @@ export function CharacterInventoryPanel({
                   <TextInput
                     testID={`inventory-weapon-price-${weapon.id}`}
                     accessibilityLabel={`Price (Caps) for ${weapon.name}`}
-                    keyboardType="decimal-pad"
+                    keyboardType="number-pad"
                     value={String(normalizedCharacter.inventoryWeaponPriceOverrides?.[weapon.id] ?? weapon.value ?? 0)}
                     onChangeText={text => {
                       const value = Number(text);
-                      if (!Number.isFinite(value) || value < 0 || value > 1_000_000_000) return;
+                      if (!Number.isSafeInteger(value) || value < 0 || value > 1_000_000_000) return;
                       setCharacter(current => ({
                         ...current,
                         inventoryWeaponPriceOverrides: {
@@ -610,11 +610,11 @@ export function CharacterInventoryPanel({
                           <TextInput
                             testID={`inventory-price-${item.category}-${item.itemId}`}
                             accessibilityLabel={`Price (Caps) for ${getItemName(item)}`}
-                            keyboardType="decimal-pad"
+                            keyboardType="number-pad"
                             value={String(currentPrice)}
                             onChangeText={text => {
                               const value = Number(text);
-                              if (!Number.isFinite(value) || value < 0 || value > 1_000_000_000) return;
+                              if (!Number.isSafeInteger(value) || value < 0 || value > 1_000_000_000) return;
                               updateStack(item, { priceCapsOverride: value });
                             }}
                             style={{ width: 78, paddingHorizontal: 7, paddingVertical: 5, borderWidth: 1, borderColor: colors.border, borderRadius: colors.radius, color: colors.foreground, backgroundColor: colors.secondary, fontSize: 10 }}
