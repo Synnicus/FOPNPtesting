@@ -8,7 +8,7 @@ import {
   pyramidRoofTriangles,
   sampleBuildingCornerBeamColor,
 } from './buildingGeometry.ts';
-import { createBuildingDefinition } from './tacticalBoard.ts';
+import { createBuildingDefinition, isObstacleLibrary } from './tacticalBoard.ts';
 
 const closeTo = (actual: number, expected: number) => assert.ok(
   Math.abs(actual - expected) < 1e-6,
@@ -85,4 +85,66 @@ test('corner beams default to the most common supported wall-texture color', () 
 
   assert.equal(building.cornerBeams, true);
   assert.match(sampleBuildingCornerBeamColor(building) ?? '', /^#[0-9a-f]{6}$/i);
+});
+
+test('building prop placements persist only when their reusable library asset exists', () => {
+  const building = createBuildingDefinition();
+  building.gridLayout = {
+    width: 1,
+    depth: 1,
+    levels: 1,
+    levelHeight: 2.6,
+    walls: [],
+    floors: [],
+    parts: [],
+    materials: [],
+    props: [{
+      id: 'placed-barrel',
+      libraryItemId: 'barrel',
+      x: 0,
+      z: 0,
+      level: 0,
+      rotation: 45,
+      scale: 1,
+    }],
+  };
+  const library = {
+    removedPresetIds: [],
+    items: [
+      {
+        id: 'test-building',
+        name: 'Test building',
+        width: 1,
+        length: 1,
+        displayMode: 'building' as const,
+        building,
+      },
+      { id: 'barrel', name: 'Barrel', width: 1, length: 1, fo3ModelPath: 'meshes/props/barrel.nif' },
+    ],
+  };
+
+  assert.equal(isObstacleLibrary(library), true);
+  assert.equal(isObstacleLibrary({ ...library, items: [library.items[0]] }), false);
+  const perimeterBuilding = {
+    ...library.items[0],
+    building: {
+      ...building,
+      gridLayout: {
+        ...building.gridLayout!,
+        props: [{ ...building.gridLayout!.props![0], x: -1, z: 1 }],
+      },
+    },
+  };
+  assert.equal(isObstacleLibrary({ ...library, items: [perimeterBuilding, library.items[1]] }), true);
+  const outsideLimitBuilding = {
+    ...perimeterBuilding,
+    building: {
+      ...perimeterBuilding.building,
+      gridLayout: {
+        ...perimeterBuilding.building.gridLayout!,
+        props: [{ ...perimeterBuilding.building.gridLayout!.props![0], x: -2 }],
+      },
+    },
+  };
+  assert.equal(isObstacleLibrary({ ...library, items: [outsideLimitBuilding, library.items[1]] }), false);
 });

@@ -17,10 +17,10 @@ import { pickBoardImage, readBoardAssetBase64 } from './boardAssets';
 import { pickBoardModel } from './modelAssetPicker';
 import ObstacleLibraryItemEditor from './ObstacleLibraryItemEditor';
 import ObstacleLibraryModelEditor from './ObstacleLibraryModelEditor';
-import BuildingLibraryItemEditor from './BuildingLibraryItemEditor';
 import Fo3ObjectBrowser from './Fo3ObjectBrowser';
 import { useFo3Assets } from '@/hooks/useFo3Assets';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
+import { useBuildingWorkshop } from '@/context/BuildingWorkshopContext';
 
 export const DEFAULT_OBSTACLE_PRESETS = [
   { id: 'preset-cracked-boulder', name: 'Cracked boulder', image: require('../../assets/images/obstacle-rock-boulder.png'), width: 2, length: 2, blocksMovement: false, blocksSight: true, providesCover: true, difficultTerrain: true },
@@ -114,10 +114,10 @@ export function ObstacleLibraryManager(props: {
   const [message, setMessage] = useState('');
   const [editingItem, setEditingItem] = useState<ObstacleLibraryItem | null>(null);
   const [editingModelItem, setEditingModelItem] = useState<ObstacleLibraryItem | null>(null);
-  const [editingBuildingItem, setEditingBuildingItem] = useState<ObstacleLibraryItem | null>(null);
   const [newObstaclePrompt, setNewObstaclePrompt] = useState(false);
   const [fo3BrowserOpen, setFo3BrowserOpen] = useState(false);
   const fo3Active = useFo3Assets();
+  const { openBuildingWorkshop } = useBuildingWorkshop();
   const hidden = new Set(props.library.removedPresetIds);
   const hiddenCustom = new Set(props.library.removedItemIds ?? []);
   const presetIds = new Set<string>(DEFAULT_OBSTACLE_PRESETS.map(preset => preset.id));
@@ -229,6 +229,12 @@ export function ObstacleLibraryManager(props: {
     }
   };
 
+  const closeLibrary = () => {
+    setEditingItem(null);
+    setEditingModelItem(null);
+    props.onClose();
+  };
+
   const openDefaults = async (item: ObstacleLibraryItem | undefined, preset?: ObstaclePreset) => {
     try {
       const source = item ?? (preset ? await materializeObstaclePreset(preset) : undefined);
@@ -237,8 +243,14 @@ export function ObstacleLibraryManager(props: {
         setMessage('Could not load this obstacle preview.');
         return;
       }
-      if (resolved.displayMode === 'building') setEditingBuildingItem(resolved);
-      else setEditingItem(resolved);
+      if (resolved.displayMode === 'building') {
+        openBuildingWorkshop({
+          item: resolved,
+          availableProps: props.library.items,
+          onSave: saveLibraryItem,
+          onReturn: closeLibrary,
+        });
+      } else setEditingItem(resolved);
       setMessage('');
     } catch (error) {
       setMessage(error instanceof Error ? error.message : 'Could not load this obstacle preview.');
@@ -264,19 +276,6 @@ export function ObstacleLibraryManager(props: {
     const error = saveLibraryItem(updatedItem);
     if (!error) setEditingItem(null);
     return error;
-  };
-
-  const saveBuilding = (updatedItem: ObstacleLibraryItem) => {
-    const error = saveLibraryItem(updatedItem);
-    if (!error) setEditingBuildingItem(null);
-    return error;
-  };
-
-  const closeLibrary = () => {
-    setEditingItem(null);
-    setEditingBuildingItem(null);
-    setEditingModelItem(null);
-    props.onClose();
   };
 
   const copyObstacle = async (item: ObstacleLibraryItem | undefined, preset?: ObstaclePreset) => {
@@ -383,7 +382,7 @@ export function ObstacleLibraryManager(props: {
 
   return (
     <>
-      <Modal visible={props.visible && !editingItem && !editingModelItem && !editingBuildingItem && !newObstaclePrompt}
+      <Modal visible={props.visible && !editingItem && !editingModelItem && !newObstaclePrompt}
       transparent={!props.fullScreen} presentationStyle={props.fullScreen ? 'fullScreen' : 'overFullScreen'}
       animationType={props.fullScreen ? 'slide' : 'fade'} onRequestClose={closeLibrary}>
       <View style={{
@@ -419,7 +418,15 @@ export function ObstacleLibraryManager(props: {
               <Btn icon="plus" label="NEW OBSTACLE" testID="obstacle-library-new"
                 onPress={() => { setMessage(''); setNewObstaclePrompt(true); }} />
               <Btn icon="home" label="NEW BUILDING" testID="building-library-new"
-                onPress={() => { setEditingBuildingItem(newBuildingDefaults()); setMessage(''); }} />
+                onPress={() => {
+                  setMessage('');
+                  openBuildingWorkshop({
+                    item: newBuildingDefaults(),
+                    availableProps: props.library.items,
+                    onSave: saveLibraryItem,
+                    onReturn: closeLibrary,
+                  });
+                }} />
               {fo3Active ? (
                 <Btn icon="download" label="IMPORT GAME BUILDING / OBJECT" testID="fo3-object-import"
                   onPress={() => { setMessage(''); setFo3BrowserOpen(true); }} />
@@ -500,16 +507,13 @@ export function ObstacleLibraryManager(props: {
         fullScreen={props.fullScreen}
         onOpenBuildingEditor={draft => {
           setEditingItem(null);
-          setEditingBuildingItem(draft);
+          openBuildingWorkshop({
+            item: draft,
+            availableProps: props.library.items,
+            onSave: saveLibraryItem,
+            onReturn: closeLibrary,
+          });
         }}
-      />
-    ) : null}
-    {editingBuildingItem ? (
-      <BuildingLibraryItemEditor
-        item={editingBuildingItem}
-        onClose={() => setEditingBuildingItem(null)}
-        onSave={saveBuilding}
-        fullScreen={props.fullScreen}
       />
     ) : null}
     {editingModelItem ? (

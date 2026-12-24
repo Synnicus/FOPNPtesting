@@ -1312,6 +1312,23 @@ const BoardCanvas = forwardRef<BoardCanvasHandle, Props>(function BoardCanvas(pr
                         {part.kind === 'stairs' ? '↗' : part.kind === 'bridge' ? 'B' : part.kind === 'overhang' ? 'O' : 'R'}
                       </SvgText>
                     ))}
+                    {(layout.props ?? []).filter(placedProp => placedProp.level === 0).map(placedProp => {
+                      const propItem = props.obstacleLibrary.items.find(candidate => candidate.id === placedProp.libraryItemId);
+                      const imageUri = propItem?.imageDataUri ?? propItem?.modelPreviewDataUri;
+                      const x = bounds.left + (placedProp.x + 0.18) * cellWidth;
+                      const y = bounds.top + (placedProp.z + 0.18) * cellDepth;
+                      const size = Math.min(cellWidth, cellDepth) * 0.64;
+                      return imageUri ? (
+                        <RecoverableSvgImage key={placedProp.id} reloadKey={assetReloadKey} href={imageUri}
+                          x={x} y={y} width={size} height={size} preserveAspectRatio="xMidYMid meet" />
+                      ) : (
+                        <SvgText key={placedProp.id}
+                          x={bounds.left + (placedProp.x + 0.5) * cellWidth}
+                          y={bounds.top + (placedProp.z + 0.5) * cellDepth}
+                          fill={c.primary} fontSize={Math.min(cellWidth, cellDepth) * 0.5}
+                          fontWeight="bold" textAnchor="middle" alignmentBaseline="central">P</SvgText>
+                      );
+                    })}
                     <Path d={`M${bounds.left} ${bounds.top}h${width}v${depth}h${-width}z`}
                       stroke={selected ? c.primary : c.border} strokeWidth={selected ? 2 : 1} fill="none" />
                   </G>

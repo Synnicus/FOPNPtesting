@@ -2387,6 +2387,7 @@ function addGridBuildingWalls(
   board: TacticalBoard,
   obstacle: BoardObstacle,
   building: BuildingDefinition,
+  obstacleLibrary: ObstacleLibrary,
   generation: number,
   tint: string,
 ) {
@@ -2509,6 +2510,57 @@ function addGridBuildingWalls(
       parent.add(rail);
     }
   }
+  for (const placement of layout.props ?? []) {
+    const item = obstacleLibrary.items.find(candidate => candidate.id === placement.libraryItemId);
+    if (!item || item.displayMode === 'building') continue;
+    const child = new THREE.Group();
+    child.position.set(
+      -width / 2 + (placement.x + 0.5) * cellWidth,
+      placement.level * levelHeight,
+      -depth / 2 + (placement.z + 0.5) * cellDepth,
+    );
+    child.rotation.y = -placement.rotation * Math.PI / 180;
+    child.scale.setScalar(placement.scale);
+    const childWidth = item.width * cellWidth;
+    const childDepth = item.length * cellDepth;
+    const childHeight = (item.defaultExtrusionHeight ?? 1.25) / board.metersPerCell * CELL;
+    if (item.modelDataUri && item.modelFormat) {
+      addBuildingModel(
+        child, runtime, board, item.modelDataUri, item.modelFormat, generation, tint,
+        childWidth, childHeight, childDepth, undefined, 0,
+        () => addObstacleArtworkExtrusion(
+          child, runtime, board, {
+            id: `building-prop-${placement.id}`,
+            name: item.name,
+            q: 0,
+            r: 0,
+            width: childWidth,
+            length: childDepth,
+            facing: 0,
+          } as BoardObstacle, item.imageDataUri, generation, tint,
+        ),
+      );
+    } else if (item.fo3ModelPath && isFo3RenderingActive()) {
+      void buildFo3Object(item.fo3ModelPath, CELL / board.metersPerCell).then(object => {
+        if (!runtime.running || runtime.generation !== generation || !object) return;
+        child.add(object.root);
+      }).catch(() => undefined);
+    } else if (item.imageDataUri) {
+      addObstacleArtworkExtrusion(
+        child, runtime, board, {
+          id: `building-prop-${placement.id}`,
+          name: item.name,
+          q: 0,
+          r: 0,
+          width: childWidth,
+          length: childDepth,
+          facing: 0,
+          extrusionHeight: item.defaultExtrusionHeight,
+        } as BoardObstacle, item.imageDataUri, generation, tint,
+      );
+    }
+    parent.add(child);
+  }
 }
 
 function addBuildingWalls(
@@ -2517,6 +2569,7 @@ function addBuildingWalls(
   board: TacticalBoard,
   obstacle: BoardObstacle,
   building: BuildingDefinition,
+  obstacleLibrary: ObstacleLibrary,
   generation: number,
   tint: string,
 ) {
@@ -2525,7 +2578,7 @@ function addBuildingWalls(
   const height = (obstacle.height ?? DEFAULT_OBSTACLE_EXTRUSION_HEIGHT_METERS)
     / board.metersPerCell * CELL;
   if (building.gridLayout) {
-    addGridBuildingWalls(parent, runtime, board, obstacle, building, generation, tint);
+    addGridBuildingWalls(parent, runtime, board, obstacle, building, obstacleLibrary, generation, tint);
     return;
   }
   const thickness = Math.max(0.025, DEFAULT_OBSTACLE_THICKNESS_METERS / board.metersPerCell * CELL * 0.5);
@@ -4129,10 +4182,12 @@ function appendScene(runtime: Runtime, props: Props, color: ReturnType<typeof us
           obstacleGroup, runtime, board, libraryItem.modelDataUri, libraryItem.modelFormat,
           generation, color.muted, obstacle.width * CELL, wallHeight, obstacle.length * CELL,
           undefined, 0,
-          () => addBuildingWalls(obstacleGroup, runtime, board, obstacle, building, generation, color.muted),
+          () => addBuildingWalls(obstacleGroup, runtime, board, obstacle, building,
+            props.obstacleLibrary, generation, color.muted),
         );
       } else {
-        addBuildingWalls(obstacleGroup, runtime, board, obstacle, building, generation, color.muted);
+        addBuildingWalls(obstacleGroup, runtime, board, obstacle, building,
+          props.obstacleLibrary, generation, color.muted);
       }
       if (!board.roofsHidden && building.roofStyle !== 'none') {
         addBuildingRoof(obstacleGroup, runtime, board, obstacle, building, generation, color.muted);

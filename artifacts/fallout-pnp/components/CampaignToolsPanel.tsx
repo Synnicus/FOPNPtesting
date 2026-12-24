@@ -194,6 +194,11 @@ export default function CampaignToolsPanel({
     ...app.tacticalBoard.obstacles,
     ...app.tacticalMaps.flatMap(map => map.board?.obstacles ?? []),
   ].map(obstacle => obstacle.libraryItemId).filter((itemId): itemId is string => !!itemId));
+  for (const item of app.obstacleLibrary.items) {
+    for (const prop of item.building?.gridLayout?.props ?? []) {
+      referencedObstacleItemIds.add(prop.libraryItemId);
+    }
+  }
 
   const tablesFor = (kind: 'loot' | 'encounters') => kind === 'loot' ? lootTables : encounterTables;
   const openToolSection = (kind: 'loot' | 'encounters' | 'encounterPresets' | 'characterArt' | 'maps' | 'currencies' | 'shops' | 'spreadsheets') => {

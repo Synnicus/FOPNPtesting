@@ -256,6 +256,16 @@ export interface BuildingGridMaterial {
   builtinId?: BuildingMaterialId;
   textureDataUri?: string;
 }
+export interface BuildingGridProp {
+  id: string;
+  libraryItemId: string;
+  /** Prop coordinates may use the one-cell perimeter around the floor plan. */
+  x: number;
+  z: number;
+  level: number;
+  rotation: number;
+  scale: number;
+}
 export interface BuildingGridLayout {
   width: number;
   depth: number;
@@ -265,6 +275,8 @@ export interface BuildingGridLayout {
   floors: BuildingGridFloor[];
   parts: BuildingGridPart[];
   materials: BuildingGridMaterial[];
+  /** Decorative library models placed relative to this structure. */
+  props?: BuildingGridProp[];
 }
 export interface BuildingWallTexture {
   textureDataUri?: string;
@@ -866,6 +878,15 @@ export function isBuildingDefinition(value: unknown): value is BuildingDefinitio
     && Array.isArray(layout.floors) && layout.floors.length <= 3200
     && Array.isArray(layout.parts) && layout.parts.length <= 1600
     && Array.isArray(layout.materials) && layout.materials.length <= 32
+    && (layout.props === undefined || (Array.isArray(layout.props) && layout.props.length <= 256
+      && layout.props.every(prop => prop && typeof prop.id === 'string' && prop.id.length > 0 && prop.id.length <= 80
+        && typeof prop.libraryItemId === 'string' && prop.libraryItemId.length > 0 && prop.libraryItemId.length <= 128
+        && Number.isInteger(prop.x) && finite(prop.x, -1, layout.width)
+        && Number.isInteger(prop.z) && finite(prop.z, -1, layout.depth)
+        && Number.isInteger(prop.level) && finite(prop.level, 0, layout.levels - 1)
+        && finite(prop.rotation, -3600, 3600)
+        && finite(prop.scale, 0.1, 10))
+      && new Set(layout.props.map(prop => prop.id)).size === layout.props.length))
     && layout.materials.every(material => material && typeof material.id === 'string'
       && material.id.length > 0 && material.id.length <= 80
       && typeof material.name === 'string' && material.name.length > 0 && material.name.length <= 60
@@ -978,7 +999,11 @@ export function isObstacleLibrary(value: unknown): value is ObstacleLibrary {
          && isBoardModel(item.modelDataUri, item.modelFormat))
      && (item.modelName === undefined || typeof item.modelName === 'string' && item.modelName.length <= 60);
   })) return false;
-  return new Set(library.items.map(item => item.id)).size === library.items.length
+  const itemIds = new Set(library.items.map(item => item.id));
+  if (library.items.some(item => (item.building?.gridLayout?.props ?? [])
+    .some(prop => !itemIds.has(prop.libraryItemId)
+      || library.items.some(candidate => candidate.id === prop.libraryItemId && candidate.displayMode === 'building')))) return false;
+  return itemIds.size === library.items.length
     && (library.removedItemIds ?? []).every(id => library.items.some(item => item.id === id))
     && library.items.reduce((total, item) => total + obstacleLibraryItemAssetBytes(item), 0) <= MAX_OBSTACLE_LIBRARY_TOTAL_ASSETS;
 }

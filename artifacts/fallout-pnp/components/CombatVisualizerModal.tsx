@@ -766,6 +766,8 @@ function LocalCombatVisualizerModal(p: CombatVisualizerModalProps) {
     ...board.obstacles.map(obstacle => obstacle.libraryItemId).filter((id): id is string => !!id),
     ...app.tacticalMaps.flatMap(map => map.board.obstacles
       .map(obstacle => obstacle.libraryItemId).filter((id): id is string => !!id)),
+    ...app.obstacleLibrary.items.flatMap(item => (item.building?.gridLayout?.props ?? [])
+      .map(prop => prop.libraryItemId)),
   ]);
   const hasRoofedBuildings = board.obstacles.some(obstacle => {
     if (obstacle.displayMode !== 'building') return false;

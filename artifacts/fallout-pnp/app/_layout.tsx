@@ -24,6 +24,7 @@ import { VaultRadioProvider } from '@/context/VaultRadioContext';
 import { MultiplayerProvider } from '@/context/MultiplayerContext';
 import { PipBoyDialogProvider } from '@/context/PipBoyDialogContext';
 import { AppTourProvider } from '@/context/AppTourContext';
+import { BuildingWorkshopProvider } from '@/context/BuildingWorkshopContext';
 import AppTourOverlay from '@/components/AppTourOverlay';
 import CampaignSaveWarning from '@/components/CampaignSaveWarning';
 import CampaignBarterModal from '@/components/CampaignBarterModal';
@@ -145,7 +146,9 @@ export default function RootLayout() {
                       <GestureHandlerRootView style={{ flex: 1, backgroundColor: '#170E02' }}>
                         <KeyboardProvider>
                           <PipBoyDialogProvider>
-                            <RootLayoutNav />
+                            <BuildingWorkshopProvider>
+                              <RootLayoutNav />
+                            </BuildingWorkshopProvider>
                           </PipBoyDialogProvider>
                         </KeyboardProvider>
                       </GestureHandlerRootView>
