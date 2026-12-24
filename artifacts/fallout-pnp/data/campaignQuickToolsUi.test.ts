@@ -23,13 +23,17 @@ test('Manage Campaign Tags opens from inside the Campaign Tool Chest', () => {
   assert.match(campaignToolsPanel, /section="campaign-tags"/);
 });
 
-test('GM Quick Tools award, deduct, and split Caps through logged wallet actions', () => {
+test('GM Quick Tools applies signed Caps through character, party, and split modes', () => {
   assert.match(campaignScreen, /testID="campaign-caps-award"/);
   assert.match(campaignScreen, /testID="campaign-caps-award-amount"/);
   assert.match(campaignScreen, /testID=\{`campaign-caps-award-\$\{character\.id\}`\}/);
-  assert.match(campaignScreen, /adjustCharacterCaps\(character\.id, delta, 'GM Quick Tools'\)/);
+  assert.match(campaignScreen, /applyCapsWalletAdjustment\(mode, amount, characterId, 'GM Quick Tools'\)/);
+  assert.match(campaignScreen, /normalizeCapsAmountInput\(value\)/);
   assert.match(campaignScreen, /testID=\{`campaign-caps-mode-\$\{mode\}`\}/);
-  assert.match(campaignScreen, /awardCapsToParty\(amount\)/);
+  assert.match(campaignScreen, /\['character', 'CHARACTER'\]/);
+  assert.match(campaignScreen, /\['party', 'PARTY'\]/);
+  assert.match(campaignScreen, /\['split', 'SPLIT PARTY'\]/);
+  assert.match(campaignScreen, /signedCapsAmount/);
   assert.match(campaignScreen, /Every change is recorded in the campaign and combat logs/);
   assert.match(campaignScreen, /setShowQuickTools\(false\)/);
 });

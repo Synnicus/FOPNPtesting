@@ -41,8 +41,14 @@ import {
   startWithdrawalForAddiction,
   syncRadiationTimeEvents,
 } from '@/data/campaignTime';
-import { isValidCharacterCaps } from '@/data/campaignCaps';
-import { awardCharacterCaps, changeCharacterCaps, splitCapsEvenly } from '@/data/campaignCaps';
+import {
+  applyCapsWalletAdjustment as calculateCapsWalletAdjustment,
+  awardCharacterCaps,
+  changeCharacterCaps,
+  isValidCharacterCaps,
+  splitCapsEvenly,
+  type CapsWalletMode,
+} from '@/data/campaignCaps';
 import { BUILT_IN_CURRENCIES, normalizeCampaignCurrencies } from '@/data/currencies';
 import { createDefaultEnemyLootTables, rollEnemyLoot, resolveEnemyLootTable, type CampaignLootCatalog } from '@/data/campaignLoot';
 import { applyBarterDeal, isValidCampaignMerchantShops, normalizeCampaignMerchantShops } from '@/data/campaignCommerce';
@@ -1578,6 +1584,12 @@ interface AppContextValue extends AppState {
   saveCampaignMerchantShops: (shops: CampaignMerchantShop[]) => void;
   adjustCharacterCaps: (characterId: string, change: number, reason?: string) => boolean;
   awardCapsToParty: (amount: number, reason?: string) => boolean;
+  applyCapsWalletAdjustment: (
+    mode: CapsWalletMode,
+    amount: number,
+    selectedCharacterId?: string,
+    reason?: string,
+  ) => boolean;
   generateDefeatedEnemyLoot: (enemyIds?: string[]) => number;
   claimLootDrop: (characterId: string, dropId: string) => boolean;
   purchaseMerchantStock: (characterId: string, shopId: string, stockId: string, quantity?: number) => boolean;
@@ -5285,6 +5297,49 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
     });
     return true;
   }, []);
+  const applyCapsWalletAdjustment = useCallback((
+    mode: CapsWalletMode,
+    amount: number,
+    selectedCharacterId?: string,
+    reason = 'GM Quick Tools',
+  ) => {
+    const preview = calculateCapsWalletAdjustment(
+      latestState.current.characters,
+      mode,
+      amount,
+      selectedCharacterId,
+    );
+    if (!preview || preview.changes.length === 0) return false;
+
+    const detail = reason.trim().slice(0, 160);
+    setState(s => {
+      const adjusted = calculateCapsWalletAdjustment(
+        s.characters,
+        mode,
+        amount,
+        selectedCharacterId,
+      );
+      if (!adjusted || adjusted.changes.length === 0) return s;
+      const summary = adjusted.changes.map(change => {
+        const character = s.characters.find(item => item.id === change.characterId);
+        const sign = change.appliedChange > 0 ? '+' : '';
+        return `${character?.name ?? 'Character'} ${sign}${change.appliedChange.toLocaleString()} Caps (balance ${change.balance.toLocaleString()})`;
+      }).join('; ');
+      const entry: CombatLogEntry = {
+        id: genId(),
+        createdAt: Date.now(),
+        text: `GM adjusted Caps (${mode}): ${summary}${detail ? ` · ${detail}` : ''}.`,
+        kind: 'action',
+        ...(mode === 'character' && selectedCharacterId ? { attackerId: selectedCharacterId } : {}),
+      };
+      return {
+        ...s,
+        characters: adjusted.characters,
+        combatLogEntries: [...s.combatLogEntries, entry].slice(-2_000),
+      };
+    });
+    return true;
+  }, [setState]);
   const awardCapsToParty = useCallback((amount: number, reason = 'Party award') => {
     const current = latestState.current;
     const party = current.characters.filter(character =>
@@ -6292,7 +6347,8 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
        saveBuiltInBestiaryOverride, removeBuiltInBestiaryTemplate, restoreBuiltInBestiaryDefaults,
       setBestiaryPortrait, setVehicleCatalogPortrait,
        exportCampaign, importCampaign, saveCampaignTools, saveCampaignCurrencies, saveCampaignMerchantShops,
-        adjustCharacterCaps, awardCapsToParty, generateDefeatedEnemyLoot, claimLootDrop, purchaseMerchantStock, completeBarterDeal,
+        adjustCharacterCaps, awardCapsToParty, applyCapsWalletAdjustment,
+        generateDefeatedEnemyLoot, claimLootDrop, purchaseMerchantStock, completeBarterDeal,
        saveCustomRules, saveCustomCombatVoiceProfiles, saveCustomCombatWeaponSoundProfiles, saveCustomRaces, saveCampaignRaceTags, saveCampaignStatuses, saveCampaignChemTags,
       saveEncounterPreset, storeEncounterPreset, removeEncounterPreset, loadEncounterPreset,
       updateTacticalBoard, updateObstacleLibrary, createTacticalMap, renameTacticalMap, duplicateTacticalMap,

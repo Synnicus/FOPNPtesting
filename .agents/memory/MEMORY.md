@@ -82,3 +82,4 @@
 - [Online player character creation](fallout-pnp-online-character-creation.md) — an unassigned online player creates and is assigned their own character immediately by the GM host.
 - [Expo Metro memory budget](fallout-pnp-metro-memory.md) — keep Metro at one worker to avoid memory kills during cold web bundles in this workspace.
 - [Follow-up task policy](fallout-pnp-follow-up-tasks.md) — user does not want follow-up task drafts or suggestions for this project.
+- [Caps wallet destination](fallout-pnp-caps-wallet.md) — GM Caps awards go to individual character balances.

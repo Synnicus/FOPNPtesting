@@ -15,7 +15,14 @@ import { AP_COSTS, AP_COST_LIST, equipWeaponApCost } from './apCosts.ts';
 import { advanceCampaignClock, scheduleActiveEffect, scheduleRadAway, startInjuryRestRecovery, syncRadiationTimeEvents } from './campaignTime.ts';
 import { calculateSkillPointsPerLevel, calculateTotalSkillPointPool } from './effectiveRules.ts';
 import { createDefaultPlayerCharacter } from './playerCharacterEdit.ts';
-import { changeCharacterCaps, awardCharacterCaps, splitCapsEvenly } from './campaignCaps.ts';
+import {
+  applyCapsWalletAdjustment,
+  changeCharacterCaps,
+  awardCharacterCaps,
+  normalizeCapsAmountInput,
+  parseSignedCapsAmount,
+  splitCapsEvenly,
+} from './campaignCaps.ts';
 import { currencyToCaps, getCampaignCurrencies } from './currencies.ts';
 import { applyBarterDeal } from './campaignCommerce.ts';
 import { calculateBarterUnitPrice, effectiveBarterSkill, reconcileCapsDifference } from './barter.ts';
@@ -1696,6 +1703,47 @@ test('Caps adjustments reject overdrafts and party splitting conserves the award
   assert.equal(splitCapsEvenly(-1, 3), null);
 });
 
+test('Caps Wallet applies positive and negative character, party, and split adjustments safely', () => {
+  const members = [
+    { ...createDefaultPlayerCharacter('wallet-one'), name: 'Needlepoint', caps: 25 },
+    { ...createDefaultPlayerCharacter('wallet-two'), name: 'Harry', caps: 80 },
+    { ...createDefaultPlayerCharacter('wallet-three'), name: 'Third PC', caps: 100 },
+  ];
+  const stored = { ...createDefaultPlayerCharacter('wallet-stored'), caps: 500, inStorage: true };
+  const party = [...members, stored];
+
+  assert.equal(normalizeCapsAmountInput('+100'), '+100');
+  assert.equal(normalizeCapsAmountInput('-50'), '-50');
+  assert.equal(parseSignedCapsAmount('+100'), 100);
+  assert.equal(parseSignedCapsAmount('-50'), -50);
+  assert.equal(parseSignedCapsAmount('-'), null);
+
+  const characterAward = applyCapsWalletAdjustment(party, 'character', 100, members[0].id);
+  assert.equal(characterAward?.characters[0].caps, 125);
+  assert.equal(characterAward?.characters[1].caps, 80);
+  assert.equal(characterAward?.changes[0].appliedChange, 100);
+
+  const characterDeduction = applyCapsWalletAdjustment(party, 'character', -50, members[0].id);
+  assert.equal(characterDeduction?.characters[0].caps, 0, 'single-character deduction clamps at zero');
+  assert.equal(characterDeduction?.changes[0].appliedChange, -25);
+
+  const partyAward = applyCapsWalletAdjustment(party, 'party', 50);
+  assert.deepEqual(partyAward?.characters.slice(0, 3).map(character => character.caps), [75, 130, 150]);
+  assert.equal(partyAward?.characters[3].caps, 500, 'stored characters are excluded');
+
+  const partyDeduction = applyCapsWalletAdjustment(party, 'party', -100);
+  assert.deepEqual(partyDeduction?.characters.slice(0, 3).map(character => character.caps), [0, 0, 0]);
+  assert.deepEqual(partyDeduction?.changes.map(change => change.appliedChange), [-25, -80, -100]);
+
+  const splitAward = applyCapsWalletAdjustment(party, 'split', 60);
+  assert.deepEqual(splitAward?.characters.slice(0, 3).map(character => character.caps), [45, 100, 120]);
+  assert.deepEqual(splitAward?.changes.map(change => change.appliedChange), [20, 20, 20]);
+
+  const splitDeduction = applyCapsWalletAdjustment(party, 'split', -60);
+  assert.deepEqual(splitDeduction?.characters.slice(0, 3).map(character => character.caps), [5, 60, 80]);
+  assert.deepEqual(splitDeduction?.changes.map(change => change.appliedChange), [-20, -20, -20]);
+});
+
 function barterTestCharacter(id: string, overrides: Partial<Character> = {}): Character {
   return { ...createDefaultPlayerCharacter(id), ...overrides };
 }
@@ -1831,6 +1879,9 @@ test('every supported locale has a complete non-empty base catalog and translate
   const weatherPresetData = JSON.parse(
     readFileSync(new URL('weather-presets-ui.json', localeDirectory), 'utf8'),
   ) as { keys: string[] } & Record<string, string[]>;
+  const capsWalletUiData = JSON.parse(
+    readFileSync(new URL('caps-wallet-ui.json', localeDirectory), 'utf8'),
+  ) as { keys: string[] } & Record<string, string[]>;
   const expectedCapsTerms: Record<string, string> = {
     fr: 'Capsules',
     it: 'Tappi',
@@ -1846,6 +1897,7 @@ test('every supported locale has a complete non-empty base catalog and translate
   };
 
   assert.equal(new Set(featureData.keys).size, featureData.keys.length, 'feature translation keys are unique');
+  assert.deepEqual(capsWalletUiData.keys.slice(0, 4), ['CHARACTER', 'PARTY', 'SPLIT PARTY', 'APPLY']);
   for (const locale of locales) {
     const translations = JSON.parse(
       readFileSync(new URL(`${locale}.json`, localeDirectory), 'utf8'),
@@ -1880,6 +1932,7 @@ test('every supported locale has a complete non-empty base catalog and translate
       ['character art UI', characterArtData],
       ['movement mode UI', movementModeData],
       ['weather preset UI', weatherPresetData],
+      ['Caps Wallet UI', capsWalletUiData],
     ] as const) {
       const values = catalog[locale];
       assert.ok(values, `${locale} has the ${catalogName} translations`);
@@ -1887,6 +1940,9 @@ test('every supported locale has a complete non-empty base catalog and translate
       catalog.keys.forEach((source, index) => {
         const translated = values[index];
         assert.ok(translated?.trim(), `${locale} translates ${catalogName} label “${source}”`);
+        if (catalogName === 'Caps Wallet UI') {
+          assert.notEqual(translated, source, `${locale} translates Caps Wallet label “${source}”`);
+        }
         if (catalogName === 'weather preset UI') {
           assert.notEqual(translated, source, `${locale} translates weather preset “${source}”`);
         }

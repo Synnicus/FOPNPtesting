@@ -33,6 +33,7 @@ import QuickRulesReference from '@/components/ManualQuickRulesReference';
 import type { Armor, Character, VehicleProfile, Weapon } from '@/context/types';
 import type { CampaignAutoBackup } from '@/data/campaignPersistence';
 import type { ObstacleLibraryItem } from '@/data/tacticalBoard';
+import { normalizeCapsAmountInput, parseSignedCapsAmount } from '@/data/campaignCaps';
 import {
   isCustomCombatWeaponSoundProfileCollection,
   mergeImportedCombatWeaponSoundProfile,
@@ -324,8 +325,7 @@ export default function CampaignScreen() {
     listCampaignAutoBackups,
     restoreCampaignAutoBackup,
     characters,
-    adjustCharacterCaps,
-    awardCapsToParty,
+    applyCapsWalletAdjustment,
     customWeapons,
     customArmor,
     customVehicles,
@@ -379,7 +379,7 @@ export default function CampaignScreen() {
   const [showCampaignToolChest, setShowCampaignToolChest] = useState(false);
   const [showQuickTools, setShowQuickTools] = useState(false);
   const [capsAwardInput, setCapsAwardInput] = useState('');
-  const [capsActionMode, setCapsActionMode] = useState<'award' | 'deduct' | 'split'>('award');
+  const [capsActionMode, setCapsActionMode] = useState<'character' | 'party' | 'split'>('character');
   const [capsAwardMessage, setCapsAwardMessage] = useState<{ type: 'success' | 'error'; text: string } | null>(null);
   const [showAutoBackupModal, setShowAutoBackupModal] = useState(false);
   const [autoBackups, setAutoBackups] = useState<CampaignAutoBackup[]>([]);
@@ -398,6 +398,12 @@ export default function CampaignScreen() {
   } | null>(null);
 
   const pcs = characters.filter(c => c.type === 'pc' && !c.vehicle);
+  const activePcs = pcs.filter(character => !character.inStorage);
+  const parsedCapsAmount = parseSignedCapsAmount(capsAwardInput);
+  const hasCapsAmount = parsedCapsAmount !== null && parsedCapsAmount !== 0;
+  const signedCapsAmount = hasCapsAmount && parsedCapsAmount !== null
+    ? `${parsedCapsAmount > 0 ? '+' : ''}${parsedCapsAmount.toLocaleString()}`
+    : null;
   const vehicleCharacters = characters.filter(c => !!c.vehicle);
   const npcs = characters.filter(c => c.type === 'npc' && !c.vehicle);
   const customPropBuildingItems = obstacleLibrary.items.filter(item => !item.id.startsWith('preset-'));
@@ -409,38 +415,18 @@ export default function CampaignScreen() {
     setTimeout(() => setStatus(null), durationMs);
   };
 
-  const adjustCapsForCharacter = (character: Character) => {
-    const amount = Number.parseInt(capsAwardInput, 10);
-    if (!Number.isSafeInteger(amount) || amount < 1) {
-      setCapsAwardMessage({ type: 'error', text: 'Enter a whole Caps amount greater than zero.' });
+  const applyCapsWalletChange = (mode: 'character' | 'party' | 'split', characterId?: string) => {
+    const amount = parseSignedCapsAmount(capsAwardInput);
+    if (amount === null || amount === 0) {
+      setCapsAwardMessage({ type: 'error', text: 'Enter a non-zero whole Caps amount.' });
       return;
     }
-    const delta = capsActionMode === 'deduct' ? -amount : amount;
-    if (!adjustCharacterCaps(character.id, delta, 'GM Quick Tools')) {
-      setCapsAwardMessage({ type: 'error', text: capsActionMode === 'deduct'
-        ? `${character.name} does not have enough Caps for that deduction.`
-        : 'That award would exceed the maximum Caps balance.' });
+    if (!applyCapsWalletAdjustment(mode, amount, characterId, 'GM Quick Tools')) {
+      setCapsAwardMessage({ type: 'error', text: 'Caps adjustment could not be applied.' });
       return;
     }
     setCapsAwardInput('');
-    setCapsAwardMessage({
-      type: 'success',
-      text: `${amount.toLocaleString()} Caps ${capsActionMode === 'deduct' ? 'deducted from' : 'awarded to'} ${character.name}.`,
-    });
-  };
-
-  const splitCapsAcrossParty = () => {
-    const amount = Number.parseInt(capsAwardInput, 10);
-    if (!Number.isSafeInteger(amount) || amount < 1) {
-      setCapsAwardMessage({ type: 'error', text: 'Enter a whole Caps amount greater than zero.' });
-      return;
-    }
-    if (!awardCapsToParty(amount)) {
-      setCapsAwardMessage({ type: 'error', text: 'Caps could not be split across the active party.' });
-      return;
-    }
-    setCapsAwardInput('');
-    setCapsAwardMessage({ type: 'success', text: `${amount.toLocaleString()} Caps split evenly across active player characters.` });
+    setCapsAwardMessage({ type: 'success', text: 'Caps balances updated.' });
   };
 
   const openAutoBackupModal = async () => {
@@ -1721,12 +1707,12 @@ export default function CampaignScreen() {
                 </Text>
               </View>
               <Text style={{ fontSize: 10, fontFamily: 'Inter_400Regular', color: colors.mutedForeground, lineHeight: 15 }}>
-                Adjust one character's balance or split an award evenly across active player characters. Every change is recorded in the campaign and combat logs.
+                Apply a signed Caps adjustment to one character, each active party member, or split it evenly. Balances never drop below zero. Every change is recorded in the campaign and combat logs.
               </Text>
               <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: 6 }}>
                 {([
-                  ['award', 'AWARD ONE'],
-                  ['deduct', 'DEDUCT ONE'],
+                  ['character', 'CHARACTER'],
+                  ['party', 'PARTY'],
                   ['split', 'SPLIT PARTY'],
                 ] as const).map(([mode, label]) => (
                   <TouchableOpacity
@@ -1756,11 +1742,12 @@ export default function CampaignScreen() {
               </View>
               <TextInput
                 testID="campaign-caps-award-amount"
-                accessibilityLabel="Caps amount"
+                accessibilityLabel="Amount (+/-)"
                 value={capsAwardInput}
-                onChangeText={value => setCapsAwardInput(value.replace(/[^0-9]/g, '').slice(0, 16))}
-                keyboardType="number-pad"
-                placeholder={capsActionMode === 'deduct' ? 'Amount to deduct' : 'Amount'}
+                onChangeText={value => setCapsAwardInput(normalizeCapsAmountInput(value))}
+                keyboardType={Platform.OS === 'ios' ? 'numbers-and-punctuation' : 'default'}
+                placeholder="Amount (+/-)"
+                maxLength={17}
                 placeholderTextColor={colors.mutedForeground}
                 style={{
                   minHeight: 44,
@@ -1785,15 +1772,17 @@ export default function CampaignScreen() {
                   {capsAwardMessage.text}
                 </Text>
               ) : null}
-              {capsActionMode === 'split' ? (
+              {activePcs.length === 0 ? (
+                <Text style={{ fontSize: 10, color: colors.mutedForeground }}>
+                  No active player characters are available for a Caps adjustment.
+                </Text>
+              ) : capsActionMode !== 'character' ? (
                 <TouchableOpacity
-                  testID="campaign-caps-split-party"
+                  testID={capsActionMode === 'party' ? 'campaign-caps-apply-party' : 'campaign-caps-split-party'}
                   accessibilityRole="button"
-                  accessibilityLabel={`Split ${capsAwardInput || 'Caps'} evenly across the active party`}
-                  disabled={!Number.isSafeInteger(Number.parseInt(capsAwardInput, 10))
-                    || Number.parseInt(capsAwardInput, 10) < 1
-                    || pcs.filter(character => !character.inStorage).length === 0}
-                  onPress={splitCapsAcrossParty}
+                  accessibilityLabel={`${capsActionMode === 'party' ? 'Apply' : 'Split'} ${signedCapsAmount ?? 'Caps'} ${capsActionMode === 'party' ? 'to each active player character' : 'evenly across the active party'}`}
+                  disabled={!hasCapsAmount}
+                  onPress={() => applyCapsWalletChange(capsActionMode)}
                   style={{
                     minHeight: 48,
                     alignItems: 'center',
@@ -1803,33 +1792,27 @@ export default function CampaignScreen() {
                     borderWidth: 1,
                     borderColor: colors.primary + '77',
                     backgroundColor: colors.background,
-                    opacity: !Number.isSafeInteger(Number.parseInt(capsAwardInput, 10))
-                      || Number.parseInt(capsAwardInput, 10) < 1
-                      || pcs.filter(character => !character.inStorage).length === 0 ? 0.5 : 1,
+                    opacity: !hasCapsAmount ? 0.5 : 1,
                   }}
                 >
-                  <Text style={{ color: colors.primary, fontFamily: 'Inter_700Bold', fontSize: 10 }}>
-                    SPLIT EVENLY ACROSS ACTIVE PARTY
+                  <Text style={{ color: colors.primary, fontFamily: 'Inter_700Bold', fontSize: 10, textAlign: 'center' }}>
+                    <Text>APPLY</Text>
+                    {signedCapsAmount ? ` ${signedCapsAmount} ` : ''}
+                    {signedCapsAmount ? <Text>Caps</Text> : null}
                   </Text>
                 </TouchableOpacity>
-              ) : pcs.length === 0 ? (
-                <Text style={{ fontSize: 10, color: colors.mutedForeground }}>
-                  No player characters are available for a Caps award.
-                </Text>
               ) : (
                 <View style={{ gap: 6 }}>
-                  {pcs.map(character => {
-                    const amount = Number.parseInt(capsAwardInput, 10);
-                    const disabled = !Number.isSafeInteger(amount) || amount < 1
-                      || (capsActionMode === 'deduct' && amount > (character.caps ?? 0));
+                  {activePcs.map(character => {
+                    const disabled = !hasCapsAmount;
                     return (
                       <TouchableOpacity
                         key={character.id}
                         testID={`campaign-caps-award-${character.id}`}
                         accessibilityRole="button"
-                        accessibilityLabel={`${capsActionMode === 'deduct' ? 'Deduct' : 'Award'} ${capsAwardInput || 'Caps'} ${capsActionMode === 'deduct' ? 'from' : 'to'} ${character.name}`}
+                        accessibilityLabel={`Apply ${signedCapsAmount ?? 'Caps'} to ${character.name}`}
                         disabled={disabled}
-                        onPress={() => adjustCapsForCharacter(character)}
+                        onPress={() => applyCapsWalletChange('character', character.id)}
                         style={{
                           minHeight: 48,
                           flexDirection: 'row',
@@ -1845,16 +1828,17 @@ export default function CampaignScreen() {
                       >
                         <View style={{ flex: 1 }}>
                           <Text style={{ color: colors.foreground, fontFamily: 'Inter_600SemiBold', fontSize: 11 }}>
-                            {character.name || 'Unnamed character'}{character.inStorage ? ' · IN STORAGE' : ''}
+                            {character.name || 'Unnamed character'}
                           </Text>
                           <Text style={{ color: colors.mutedForeground, fontSize: 9 }}>
-                            Balance: {(character.caps ?? 0).toLocaleString()} Caps
+                            Balance: {(character.caps ?? 0).toLocaleString()} <Text>Caps</Text>
                           </Text>
                         </View>
                         <View style={{ flexDirection: 'row', alignItems: 'center', gap: 5 }}>
-                          <Feather name={capsActionMode === 'deduct' ? 'minus-circle' : 'plus-circle'} size={15} color={disabled ? colors.mutedForeground : colors.primary} />
+                          <Feather name={parsedCapsAmount !== null && parsedCapsAmount < 0 ? 'minus-circle' : 'plus-circle'} size={15} color={disabled ? colors.mutedForeground : colors.primary} />
                           <Text style={{ color: disabled ? colors.mutedForeground : colors.primary, fontFamily: 'Inter_700Bold', fontSize: 9 }}>
-                            {capsActionMode === 'deduct' ? 'DEDUCT' : 'AWARD'}
+                            {signedCapsAmount ?? <Text>APPLY</Text>}
+                            {signedCapsAmount ? <> <Text>Caps</Text></> : null}
                           </Text>
                         </View>
                       </TouchableOpacity>

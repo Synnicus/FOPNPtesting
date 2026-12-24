@@ -55,6 +55,7 @@ import lightingAtmosphereUi from './locales/lighting-atmosphere-ui.json';
 import characterArtUi from './locales/character-art-ui.json';
 import movementModeUi from './locales/movement-mode-ui.json';
 import weatherPresetsUi from './locales/weather-presets-ui.json';
+import capsWalletUi from './locales/caps-wallet-ui.json';
 
 export const APP_LANGUAGES = [
   { locale: 'en', label: 'English' },
@@ -751,6 +752,9 @@ const obstacleLibraryEditorTranslationData = obstacleLibraryEditorUi as {
 const featureUiTranslationData = featureUi as {
   keys: string[];
 } & Partial<Record<AppLocale, string[]>>;
+const capsWalletUiTranslationData = capsWalletUi as {
+  keys: string[];
+} & Partial<Record<AppLocale, string[]>>;
 const screenUiTranslationData = screenUi as {
   keys: string[];
 } & Partial<Record<AppLocale, string[]>>;
@@ -827,6 +831,7 @@ const lightingAtmosphereTranslations = mapLocaleArraysToRecords(lightingAtmosphe
 const characterArtTranslations = mapLocaleArraysToRecords(characterArtTranslationData, 'character art UI');
 const movementModeUiTranslations = mapLocaleArraysToRecords(movementModeUi, 'movement mode UI');
 const weatherPresetsUiTranslations = mapLocaleArraysToRecords(weatherPresetsUi, 'weather presets UI');
+const capsWalletUiTranslations = mapLocaleArraysToRecords(capsWalletUiTranslationData, 'Caps Wallet UI');
 const appTourUiTranslations = Object.fromEntries(
   APP_LANGUAGES
     .filter(({ locale }) => locale !== 'en')
@@ -851,6 +856,7 @@ const uiSupplementalTranslations = Object.fromEntries(
       ...(characterArtTranslations[locale] ?? {}),
       ...(movementModeUiTranslations[locale] ?? {}),
       ...(weatherPresetsUiTranslations[locale] ?? {}),
+      ...(capsWalletUiTranslations[locale] ?? {}),
       ...(uiSupplementalBase[locale] ?? {}),
       ...(factionReputationUiTranslations[locale] ?? {}),
       ...(factionReputationHelpUiTranslations[locale] ?? {}),
