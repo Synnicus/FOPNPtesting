@@ -78,6 +78,7 @@ import {
   isTacticalBoard,
   isTacticalMapCollection,
   makeBoardToken,
+  cellPoint,
   previewFreeWalking,
   resolveImmediateDriverVehicleMovement,
   tokenObstacleSupportElevation,
@@ -129,7 +130,8 @@ import {
 import { createCampaignBundle, parseCampaignFile } from './portableExports.ts';
 import {
   accumulateFogBrushCells, clearFogBrushStrokeBuffer, computeBoardFogState, createFogBrushStrokeBuffer,
-  fogBrushFootprint, fogCellKey, paintFogCells, perceptionVisionBonus, takeFogBrushBatch,
+  fogBrushFootprint, fogCellKey, paintFogCells, perceptionVisionBonus, rasterizeFogBrushPolyline,
+  takeFogBrushBatch,
 } from './fogOfWar.ts';
 import { advanceAppTourStep, prepareAppTourNextStep, APP_TOUR_TOPICS } from './appTour.ts';
 import { createVehicleInitiativeEntry, syncVehicleInitiativeEntries } from './initiativeSync.ts';
@@ -1768,6 +1770,36 @@ test('Fog brush sizes expand to square and hex neighborhoods, including continuo
   assert.equal(fogBrushFootprint(hexBoard, hexCenter, 5).length, 19);
   assert.equal(fogBrushFootprint(hexBoard, hexCenter, 3, true).length, 7);
   assert.equal(fogBrushFootprint(hexBoard, hexCenter, 5, true).length, 19);
+});
+
+test('Fog brush polyline rasterization fills fast intermediate segments for every brush size', () => {
+  const board = {
+    ...createTacticalBoard(),
+    grid: 'hex' as const,
+    columns: 20,
+    rows: 14,
+    metersPerCell: 1,
+  };
+  const points = [
+    cellPoint({ q: 1, r: 6 }, board.grid, 32),
+    cellPoint({ q: 13, r: 6 }, board.grid, 32),
+    cellPoint({ q: 13, r: 10 }, board.grid, 32),
+  ];
+  const centerline = [
+    ...Array.from({ length: 13 }, (_, index) => ({ q: index + 1, r: 6 })),
+    ...Array.from({ length: 4 }, (_, index) => ({ q: 13, r: index + 7 })),
+  ];
+
+  for (const size of [1, 3, 5] as const) {
+    const rasterized = rasterizeFogBrushPolyline(board, points, size, 32);
+    const keys = new Set(rasterized.map(fogCellKey));
+    for (const cell of centerline) {
+      assert.equal(keys.has(fogCellKey(cell)), true,
+        `${size}x brush must cover intermediate fast-swipe cell ${fogCellKey(cell)}`);
+    }
+    assert.equal(keys.size, rasterized.length, `${size}x stroke cells are deduplicated`);
+    if (size > 1) assert.ok(rasterized.length > centerline.length, `${size}x brush covers its wider footprint`);
+  }
 });
 
 test('Fog brush strokes deduplicate local cells and apply one complete batch', () => {

@@ -1,6 +1,7 @@
 import type { Character } from '../context/types.ts';
 import {
   boardSightline,
+  boardPositionFromWorld,
   cellDistance,
   cellPoint,
   pointCell,
@@ -13,6 +14,9 @@ import {
 export type FogBrushMode = 'reveal' | 'hide';
 export type FogBrushSize = 1 | 3 | 5;
 export type FogCellState = 'visible' | 'explored' | 'unexplored';
+export interface FogBrushWorldPoint { x: number; y: number }
+
+export const FOG_BRUSH_POLYLINE_STEP_RATIO = 0.35;
 
 export interface FogBrushStrokeBuffer {
   strokeCells: Map<string, BoardCell>;
@@ -139,6 +143,54 @@ export function fogBrushFootprint(
     }
   }
   return cells;
+}
+
+/**
+ * Rasterize a freehand board-world polyline only after the gesture ends.
+ * Sampling at 0.35 cells keeps fast straight swipes from jumping over cells.
+ */
+export function rasterizeFogBrushPolyline(
+  board: TacticalBoard,
+  points: readonly FogBrushWorldPoint[],
+  size: FogBrushSize,
+  cellSize: number,
+  continuous = false,
+): BoardCell[] {
+  if (points.length === 0 || !Number.isFinite(cellSize) || cellSize <= 0) return [];
+  const cells = new Map<string, BoardCell>();
+  const addAt = (x: number, y: number) => {
+    const center = continuous
+      ? boardPositionFromWorld(x, y, board.grid, cellSize)
+      : pointCell(x, y, board.grid, cellSize);
+    for (const cell of fogBrushFootprint(board, center, size, continuous)) {
+      cells.set(fogCellKey(cell), cell);
+    }
+  };
+
+  if (Number.isFinite(points[0].x) && Number.isFinite(points[0].y)) {
+    addAt(points[0].x, points[0].y);
+  }
+  if (points.length === 1) {
+    return [...cells.values()];
+  }
+
+  const maximumStep = cellSize * FOG_BRUSH_POLYLINE_STEP_RATIO;
+  for (let index = 1; index < points.length; index++) {
+    const start = points[index - 1];
+    const end = points[index];
+    if (![start.x, start.y, end.x, end.y].every(Number.isFinite)) continue;
+    const distance = Math.hypot(end.x - start.x, end.y - start.y);
+    const steps = Math.max(1, Math.ceil(distance / maximumStep));
+    for (let step = 0; step <= steps; step++) {
+      const t = step / steps;
+      addAt(start.x + (end.x - start.x) * t, start.y + (end.y - start.y) * t);
+    }
+  }
+  if (points.length > 1 && cells.size === 0) {
+    const last = points[points.length - 1];
+    if (Number.isFinite(last.x) && Number.isFinite(last.y)) addAt(last.x, last.y);
+  }
+  return [...cells.values()];
 }
 
 export function computeBoardFogState(

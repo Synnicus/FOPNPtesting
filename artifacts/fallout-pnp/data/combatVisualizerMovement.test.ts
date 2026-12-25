@@ -311,9 +311,9 @@ test('landscape visualizer tools wrap into two-button rows while portrait stays 
   assert.match(visualizer, /label=\{mobileLandscape \|\| narrow \? '' : tr\(threeD \? '2D' : '3D'\)\}/);
 });
 
-test('3D middle mouse uses the opposite camera mode without replacing the mode buttons', () => {
+test('3D fog painting and middle mouse retain pointer input without replacing camera mode buttons', () => {
   assert.match(board3d, /onStartShouldSetPanResponder: event => \(event\.nativeEvent as \{ button\?: number \}\)\.button !== 1/);
-  assert.match(board3d, /onPointerDown: \(event: any\) => \{\s*const pointer = event\.nativeEvent;\s*if \(pointer\.button !== 1\) return;\s*event\.preventDefault\?\.\(\);/);
+  assert.match(board3d, /onPointerDown: \(event: any\) => \{\s*const pointer = event\.nativeEvent;\s*if \(pointer\.button !== 1\) \{[\s\S]*?beginFogBrushStroke\(runtime, x, y\)[\s\S]*?return;\s*\}\s*event\.preventDefault\?\.\(\);/);
   assert.match(board3d, /panMode: !propsRef\.current\.panMode/);
   assert.match(board3d, /applyCameraDrag\(\s*poseRef\.current,\s*middleDrag\.start,[\s\S]*?middleDrag\.panMode/);
   assert.match(board3d, /onPointerUp: \(event: any\) => \{[\s\S]*?middleMouseRef\.current = null/);
