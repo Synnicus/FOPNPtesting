@@ -75,7 +75,11 @@ import {
   type BoardBurstCone, type BoardCell, type BoardObstacle, type BoardToken, type BuildingDefinition,
   type BuildingWallSide, type ObstacleLibrary, type TacticalBoard,
 } from '@/data/tacticalBoard';
-import { allTacticalBoardCells, computeBoardFogState, fogCellKey, fogCellState, type FogBrushMode } from '@/data/fogOfWar';
+import {
+  accumulateFogBrushCells, allTacticalBoardCells, clearFogBrushStrokeBuffer, computeBoardFogState,
+  createFogBrushStrokeBuffer, fogBrushFootprint, fogCellKey, fogCellState, takeFogBrushBatch,
+  type FogBrushMode, type FogBrushSize,
+} from '@/data/fogOfWar';
 import { useColors } from '@/hooks/useColors';
 import {
   applyBuiltInTerrainToSkirt,
@@ -139,7 +143,8 @@ interface Props {
   blastPlacementActive?: boolean;
   fogPlayerView?: boolean;
   fogBrushMode?: FogBrushMode | null;
-  onFogBrushCell?: (cell: BoardCell, mode: FogBrushMode) => void;
+  fogBrushSize?: FogBrushSize;
+  onFogBrushStroke?: (cells: readonly BoardCell[], mode: FogBrushMode) => void;
   sightlineCells?: BoardCell[] | null;
   /** Overrides the attacker/defender the sightline is drawn between (another player's aim). */
   sightAttackerId?: string | null;
@@ -321,6 +326,7 @@ interface Runtime {
   content: THREE.Group;
   environment: THREE.Group;
   aimOverlayGroup: THREE.Group;
+  fogBrushOverlayGroup: THREE.Group;
   visibleArtBounds: Map<string, { bottom: number; top: number }>;
   floor: THREE.Mesh;
   background: THREE.Mesh;
@@ -1185,6 +1191,42 @@ function addCells(
   return mesh;
 }
 
+function syncFogBrushOverlay(
+  group: THREE.Group,
+  cells: readonly BoardCell[],
+  grid: TacticalBoard['grid'],
+  mode: FogBrushMode | null,
+  colors: ReturnType<typeof useColors>,
+): void {
+  for (const child of [...group.children]) {
+    child.removeFromParent();
+    disposeObject(child);
+  }
+  if (!mode || !cells.length) return;
+  const tint = mode === 'hide' ? colors.destructive : colors.primary;
+  addCells(group, cells, grid, tint, 0.23);
+  const positions: number[] = [];
+  for (const cell of cells) {
+    const corners = cellVertices(cell, grid);
+    for (let index = 0; index < corners.length; index++) {
+      const start = corners[index];
+      const end = corners[(index + 1) % corners.length];
+      positions.push(start.x, start.y, start.z, end.x, end.y, end.z);
+    }
+  }
+  const geometry = new THREE.BufferGeometry();
+  geometry.setAttribute('position', new THREE.Float32BufferAttribute(positions, 3));
+  const outline = new THREE.LineSegments(geometry, new THREE.LineBasicMaterial({
+    color: tint,
+    transparent: true,
+    opacity: 1,
+    depthTest: false,
+  }));
+  outline.position.y = 0.06;
+  outline.renderOrder = 5;
+  group.add(outline);
+}
+
 function addFilledCells(
   parent: THREE.Group,
   cells: readonly BoardCell[],
@@ -1539,6 +1581,63 @@ function addBoardGrid(parent: THREE.Group, board: TacticalBoard, fallbackColor: 
   // Render the translucent floor grid before transparent standee sprites.
   gridLines.renderOrder = -1;
   parent.add(gridLines);
+}
+
+function addBoardBoundary(parent: THREE.Group, board: TacticalBoard, fallbackColor: string) {
+  const edges = new Map<string, { start: THREE.Vector3; end: THREE.Vector3; count: number }>();
+  const pointKey = (point: THREE.Vector3) => `${point.x.toFixed(4)},${point.z.toFixed(4)}`;
+  for (let row = 0; row < board.rows; row++) {
+    const rowOffset = board.grid === 'hex' ? Math.floor(row / 2) : 0;
+    for (let column = 0; column < board.columns; column++) {
+      const cell = { q: column - rowOffset, r: row };
+      const corners = cellVertices(cell, board.grid);
+      for (let index = 0; index < corners.length; index++) {
+        const start = corners[index];
+        const end = corners[(index + 1) % corners.length];
+        const a = pointKey(start);
+        const b = pointKey(end);
+        const key = a < b ? `${a}|${b}` : `${b}|${a}`;
+        const existing = edges.get(key);
+        if (existing) existing.count++;
+        else edges.set(key, { start, end, count: 1 });
+      }
+    }
+  }
+
+  const boundaryEdges = [...edges.values()].filter(edge => edge.count === 1);
+  if (!boundaryEdges.length) return;
+  const halfThickness = Math.max(
+    0.0125,
+    ((board.gridLineWidth ?? DEFAULT_TACTICAL_GRID_LINE_WIDTH) * 0.02) / 2,
+  );
+  const positions: number[] = [];
+  for (const { start, end } of boundaryEdges) {
+    const dx = end.x - start.x;
+    const dz = end.z - start.z;
+    const length = Math.hypot(dx, dz) || 1;
+    const px = dz / length * halfThickness;
+    const pz = -dx / length * halfThickness;
+    const y = 0.02;
+    positions.push(
+      start.x + px, y, start.z + pz,
+      start.x - px, y, start.z - pz,
+      end.x + px, y, end.z + pz,
+      end.x + px, y, end.z + pz,
+      start.x - px, y, start.z - pz,
+      end.x - px, y, end.z - pz,
+    );
+  }
+  const geometry = new THREE.BufferGeometry();
+  geometry.setAttribute('position', new THREE.Float32BufferAttribute(positions, 3));
+  const boundary = new THREE.Mesh(geometry, new THREE.MeshBasicMaterial({
+    color: board.gridLineColor ?? fallbackColor,
+    transparent: true,
+    opacity: 0.78,
+    depthWrite: false,
+    side: THREE.DoubleSide,
+  }));
+  boundary.renderOrder = 1;
+  parent.add(boundary);
 }
 
 function makeVehicleSideSilhouette(parent: THREE.Group, character: Character | undefined, tint: THREE.Color, token: BoardToken) {
@@ -3217,7 +3316,8 @@ function appendScene(runtime: Runtime, props: Props, color: ReturnType<typeof us
     }
   });
 
-  addBoardGrid(runtime.content, board, color.text);
+  if (board.movementMode === 'free') addBoardBoundary(runtime.content, board, color.text);
+  else addBoardGrid(runtime.content, board, color.text);
   for (const obstacle of board.obstacles) {
     const cells = obstacleOccupiedCells(obstacle, board.grid);
     if (obstacle.blocksMovement) addCells(runtime.content, cells, board.grid, color.destructive, 0.2);
@@ -4368,8 +4468,12 @@ const Board3DCanvas = forwardRef<BoardCanvasHandle, Props>(function Board3DCanva
     sx: 0, sy: 0, start: { theta: 0.65, phi: 0.78, distance: 18, x: 5, z: 5 } as CameraPose,
     moved: false, freeMoveStarted: false, startDistance: 0, startMid: null as null | { x: number; y: number }, pinchActive: false, touchCount: 0,
     hit: null as BoardHit | null,
-    fogBrushActive: false, lastFogCellKey: null as string | null,
+    fogBrushActive: false, fogStrokeMode: null as FogBrushMode | null, lastFogCellKey: null as string | null,
   });
+  const fogBrushBufferRef = useRef(createFogBrushStrokeBuffer());
+  const fogFlushTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const fogHoverCellsRef = useRef<BoardCell[]>([]);
+  const fogHoverPositionRef = useRef<{ x: number; y: number } | null>(null);
   const middleMouseRef = useRef<{
     pointerId: number;
     x: number;
@@ -4497,6 +4601,7 @@ const Board3DCanvas = forwardRef<BoardCanvasHandle, Props>(function Board3DCanva
     // Reattach the current transient shots after appendScene clears old meshes.
     appendShotAnimations(runtime, sceneProps);
     syncAimOverlay(runtime, current, colorsRef.current);
+    syncFogBrushPreview();
   };
 
   useEffect(() => {
@@ -4539,6 +4644,7 @@ const Board3DCanvas = forwardRef<BoardCanvasHandle, Props>(function Board3DCanva
       const environment = new THREE.Group(); scene.add(environment);
       const content = new THREE.Group(); scene.add(content);
       const aimOverlayGroup = new THREE.Group(); scene.add(aimOverlayGroup);
+      const fogBrushOverlayGroup = new THREE.Group(); scene.add(fogBrushOverlayGroup);
       const floor = new THREE.Mesh(new THREE.PlaneGeometry(1, 1),
         new THREE.MeshStandardMaterial({ color: colorsRef.current.card, roughness: 1, metalness: 0 }));
       floor.rotation.x = -Math.PI / 2; floor.position.y = -0.02; scene.add(floor);
@@ -4554,7 +4660,7 @@ const Board3DCanvas = forwardRef<BoardCanvasHandle, Props>(function Board3DCanva
         }));
       background.rotation.x = -Math.PI / 2; background.position.y = 0; scene.add(background);
       const runtime: Runtime = {
-        gl, renderer, scene, camera, content, environment, aimOverlayGroup, visibleArtBounds: new Map(),
+        gl, renderer, scene, camera, content, environment, aimOverlayGroup, fogBrushOverlayGroup, visibleArtBounds: new Map(),
         floor, background,
         ambientLight, keyLight: sun, fillLight: fill,
         environmentSkirt: null, weatherParticles: null,
@@ -4933,6 +5039,7 @@ const Board3DCanvas = forwardRef<BoardCanvasHandle, Props>(function Board3DCanva
     for (const child of runtime.content.children) disposeObject(child);
     for (const child of runtime.environment.children) disposeObject(child);
     for (const child of runtime.aimOverlayGroup.children) disposeObject(child);
+    for (const child of runtime.fogBrushOverlayGroup.children) disposeObject(child);
     disposeCachedModels(runtime);
     runtime.animatedGifTextures.clear();
     runtime.animatedGifDataCache.clear();
@@ -4983,17 +5090,119 @@ const Board3DCanvas = forwardRef<BoardCanvasHandle, Props>(function Board3DCanva
     return () => window.removeEventListener('resize', handleWindowResize);
   }, []);
 
+  const syncFogBrushPreview = () => {
+    const runtime = runtimeRef.current;
+    if (!runtime?.running) return;
+    const state = gestureRef.current;
+    const current = propsRef.current;
+    const mode = state.fogBrushActive ? state.fogStrokeMode : current.fogBrushMode;
+    const cells = new Map(fogBrushBufferRef.current.strokeCells);
+    for (const cell of fogHoverCellsRef.current) cells.set(fogCellKey(cell), cell);
+    syncFogBrushOverlay(
+      runtime.fogBrushOverlayGroup, [...cells.values()], current.board.grid, mode ?? null, colorsRef.current,
+    );
+  };
+  const fogBrushCellsAt = (runtime: Runtime, x: number, y: number) => {
+    const current = propsRef.current;
+    const picked = pickAt(runtime, x, y, current.board, current.selectedId);
+    const continuous = current.board.movementMode === 'free';
+    return fogBrushFootprint(
+      current.board,
+      continuous ? picked.position : picked.cell,
+      current.fogBrushSize ?? 1,
+      continuous,
+    );
+  };
+  const flushFogBrushBatch = (mode: FogBrushMode | null = gestureRef.current.fogStrokeMode ?? null) => {
+    const cells = takeFogBrushBatch(fogBrushBufferRef.current);
+    if (cells.length && mode) propsRef.current.onFogBrushStroke?.(cells, mode);
+  };
+  const scheduleFogBrushFlush = () => {
+    if (fogFlushTimerRef.current !== null) return;
+    fogFlushTimerRef.current = setTimeout(() => {
+      fogFlushTimerRef.current = null;
+      flushFogBrushBatch();
+    }, 250);
+  };
   const paintFogAt = (runtime: Runtime, x: number, y: number) => {
     const current = propsRef.current;
-    const mode = current.fogBrushMode;
-    if (!mode || current.board.fogOfWarEnabled !== true) return false;
-    const cell = pickAt(runtime, x, y, current.board, current.selectedId).cell;
-    const key = fogCellKey(cell);
     const state = gestureRef.current;
-    if (key !== state.lastFogCellKey) current.onFogBrushCell?.(cell, mode);
-    state.lastFogCellKey = key;
+    const mode = state.fogBrushActive ? state.fogStrokeMode : current.fogBrushMode;
+    if (!mode || current.board.fogOfWarEnabled !== true) return false;
+    const cells = fogBrushCellsAt(runtime, x, y);
+    fogHoverCellsRef.current = cells;
+    fogHoverPositionRef.current = { x, y };
+    if (state.fogBrushActive) {
+      const added = accumulateFogBrushCells(fogBrushBufferRef.current, cells);
+      if (added.length) {
+        state.lastFogCellKey = cells[0] ? fogCellKey(cells[0]) : null;
+        syncFogBrushPreview();
+        scheduleFogBrushFlush();
+      }
+    } else {
+      syncFogBrushPreview();
+    }
     return true;
   };
+  const updateFogBrushHover = (runtime: Runtime, x: number, y: number) => {
+    const current = propsRef.current;
+    if (gestureRef.current.fogBrushActive) return;
+    fogHoverPositionRef.current = { x, y };
+    if (!current.fogBrushMode || current.board.fogOfWarEnabled !== true) {
+      fogHoverCellsRef.current = [];
+      syncFogBrushPreview();
+      return;
+    }
+    fogHoverCellsRef.current = fogBrushCellsAt(runtime, x, y);
+    syncFogBrushPreview();
+  };
+  const beginFogBrushStroke = (runtime: Runtime, x: number, y: number) => {
+    const current = propsRef.current;
+    if (!current.fogBrushMode || current.board.fogOfWarEnabled !== true) return false;
+    if (fogFlushTimerRef.current !== null) clearTimeout(fogFlushTimerRef.current);
+    fogFlushTimerRef.current = null;
+    clearFogBrushStrokeBuffer(fogBrushBufferRef.current);
+    gestureRef.current.fogBrushActive = true;
+    gestureRef.current.fogStrokeMode = current.fogBrushMode;
+    gestureRef.current.lastFogCellKey = null;
+    paintFogAt(runtime, x, y);
+    return true;
+  };
+  const finishFogBrushStroke = (runtime?: Runtime | null, x?: number, y?: number) => {
+    const state = gestureRef.current;
+    if (!state.fogBrushActive) return;
+    if (runtime && x !== undefined && y !== undefined) paintFogAt(runtime, x, y);
+    if (fogFlushTimerRef.current !== null) clearTimeout(fogFlushTimerRef.current);
+    fogFlushTimerRef.current = null;
+    const mode = state.fogStrokeMode;
+    flushFogBrushBatch(mode);
+    state.fogBrushActive = false;
+    state.fogStrokeMode = null;
+    state.lastFogCellKey = null;
+    clearFogBrushStrokeBuffer(fogBrushBufferRef.current);
+    const hover = fogHoverPositionRef.current;
+    if (runtime && propsRef.current.fogBrushMode && propsRef.current.board.fogOfWarEnabled === true && hover) {
+      fogHoverCellsRef.current = fogBrushCellsAt(runtime, hover.x, hover.y);
+    } else if (!propsRef.current.fogBrushMode || propsRef.current.board.fogOfWarEnabled !== true) {
+      fogHoverCellsRef.current = [];
+    }
+    syncFogBrushPreview();
+  };
+  useEffect(() => {
+    const hover = fogHoverPositionRef.current;
+    const runtime = runtimeRef.current;
+    if (runtime && hover && !gestureRef.current.fogBrushActive) updateFogBrushHover(runtime, hover.x, hover.y);
+    else syncFogBrushPreview();
+  }, [
+    props.fogBrushMode, props.fogBrushSize, props.board.grid, props.board.movementMode,
+    props.board.fogOfWarEnabled, colors.primary, colors.destructive,
+  ]);
+  useEffect(() => () => {
+    if (fogFlushTimerRef.current !== null) clearTimeout(fogFlushTimerRef.current);
+    const mode = gestureRef.current.fogStrokeMode;
+    const cells = takeFogBrushBatch(fogBrushBufferRef.current);
+    if (cells.length && mode) propsRef.current.onFogBrushStroke?.(cells, mode);
+  }, []);
 
   const responder = useRef(PanResponder.create({
     onStartShouldSetPanResponder: event => (event.nativeEvent as { button?: number }).button !== 1,
@@ -5011,9 +5220,8 @@ const Board3DCanvas = forwardRef<BoardCanvasHandle, Props>(function Board3DCanva
       state.pinchActive = touches.length >= 2;
       state.touchCount = touches.length;
       const runtime = runtimeRef.current;
-      state.fogBrushActive = !!(runtime && paintFogAt(runtime, state.sx, state.sy));
-      if (state.fogBrushActive) state.lastFogCellKey = fogCellKey(pickAt(runtime!, state.sx, state.sy, propsRef.current.board, propsRef.current.selectedId).cell);
-      else state.lastFogCellKey = null;
+      state.fogBrushActive = !!(runtime && beginFogBrushStroke(runtime, state.sx, state.sy));
+      if (!state.fogBrushActive) state.lastFogCellKey = null;
       state.hit = runtime && !state.fogBrushActive
         ? pickAt(runtime, state.sx, state.sy, propsRef.current.board, propsRef.current.selectedId).hit : null;
       state.startDistance = touches.length >= 2 ? Math.hypot(touches[0].pageX - touches[1].pageX, touches[0].pageY - touches[1].pageY) : 0;
@@ -5083,10 +5291,9 @@ const Board3DCanvas = forwardRef<BoardCanvasHandle, Props>(function Board3DCanva
     onPanResponderRelease: (event, gesture) => {
       const state = gestureRef.current, runtime = runtimeRef.current;
       if (runtime && state.fogBrushActive) {
-        paintFogAt(runtime, state.sx + gesture.dx, state.sy + gesture.dy);
+        finishFogBrushStroke(runtime, state.sx + gesture.dx, state.sy + gesture.dy);
         state.moved = false; state.freeMoveStarted = false; state.startDistance = 0; state.startMid = null;
         state.pinchActive = false; state.touchCount = 0; state.hit = null;
-        state.fogBrushActive = false; state.lastFogCellKey = null;
         return;
       }
       if (!cinematicSequenceRef.current) propsRef.current.onCameraPoseChange?.({ ...poseRef.current });
@@ -5103,11 +5310,12 @@ const Board3DCanvas = forwardRef<BoardCanvasHandle, Props>(function Board3DCanva
         else propsRef.current.onDrop(state.hit.id, cell);
       }
       state.moved = false; state.freeMoveStarted = false; state.startDistance = 0; state.startMid = null; state.pinchActive = false; state.touchCount = 0; state.hit = null;
-      state.fogBrushActive = false; state.lastFogCellKey = null;
+       state.fogBrushActive = false; state.fogStrokeMode = null; state.lastFogCellKey = null;
     },
     onPanResponderTerminate: () => {
       const state = gestureRef.current;
       if (!cinematicSequenceRef.current) propsRef.current.onCameraPoseChange?.({ ...poseRef.current });
+      finishFogBrushStroke();
       state.moved = false;
       state.freeMoveStarted = false;
       state.startDistance = 0;
@@ -5116,6 +5324,7 @@ const Board3DCanvas = forwardRef<BoardCanvasHandle, Props>(function Board3DCanva
       state.touchCount = 0;
       state.hit = null;
       state.fogBrushActive = false;
+      state.fogStrokeMode = null;
       state.lastFogCellKey = null;
     },
   })).current;
@@ -5147,6 +5356,10 @@ const Board3DCanvas = forwardRef<BoardCanvasHandle, Props>(function Board3DCanva
         if (runtime) paintFogAt(runtime, pointer.locationX ?? pointer.offsetX, pointer.locationY ?? pointer.offsetY);
         return;
       }
+      const hoverRuntime = runtimeRef.current;
+      const hoverX = pointer.locationX ?? pointer.offsetX;
+      const hoverY = pointer.locationY ?? pointer.offsetY;
+      if (hoverRuntime && hoverX !== undefined && hoverY !== undefined) updateFogBrushHover(hoverRuntime, hoverX, hoverY);
       const middleDrag = middleMouseRef.current;
       if (middleDrag && pointer.pointerId === middleDrag.pointerId) {
         event.preventDefault?.();
@@ -5177,10 +5390,10 @@ const Board3DCanvas = forwardRef<BoardCanvasHandle, Props>(function Board3DCanva
       const state = gestureRef.current;
       if (state.fogBrushActive) {
         const runtime = runtimeRef.current;
-        if (runtime) paintFogAt(runtime, pointer.locationX ?? pointer.offsetX, pointer.locationY ?? pointer.offsetY);
         event.preventDefault?.();
-        state.fogBrushActive = false;
-        state.lastFogCellKey = null;
+        const x = pointer.locationX ?? pointer.offsetX;
+        const y = pointer.locationY ?? pointer.offsetY;
+        finishFogBrushStroke(runtime, x, y);
         return;
       }
       if (middleMouseRef.current?.pointerId !== pointer.pointerId) return;
@@ -5192,13 +5405,18 @@ const Board3DCanvas = forwardRef<BoardCanvasHandle, Props>(function Board3DCanva
       const pointer = event.nativeEvent;
       const state = gestureRef.current;
       if (state.fogBrushActive) {
-        state.fogBrushActive = false;
-        state.lastFogCellKey = null;
+        finishFogBrushStroke();
         return;
       }
       if (middleMouseRef.current?.pointerId !== pointer.pointerId) return;
       middleMouseRef.current = null;
       if (!cinematicSequenceRef.current) propsRef.current.onCameraPoseChange?.({ ...poseRef.current });
+    },
+    onPointerLeave: () => {
+      if (gestureRef.current.fogBrushActive) return;
+      fogHoverPositionRef.current = null;
+      fogHoverCellsRef.current = [];
+      syncFogBrushPreview();
     },
     onAuxClick: (event: any) => {
       if (event.nativeEvent.button === 1) event.preventDefault?.();

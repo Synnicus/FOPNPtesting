@@ -15,7 +15,7 @@ import {
   MIN_TACTICAL_GRID_LINE_WIDTH, type TacticalBoard, withTacticalBoardMovementMode,
 } from '@/data/tacticalBoard';
 import { DEFAULT_PILOT_TERRAIN_ID } from '@/data/vehicles';
-import type { FogBrushMode } from '@/data/fogOfWar';
+import type { FogBrushMode, FogBrushSize } from '@/data/fogOfWar';
 import { Btn, Label, Note, NumInput, Row, Section, Stepper } from './ui';
 import { tr } from './i18n';
 import { boardImageAssetTotal, pickBoardImage } from './boardAssets';
@@ -24,8 +24,9 @@ import MovementModeToggle from './MovementModeToggle';
 
 export default function SettingsPanel(props: {
   board: TacticalBoard; update: (fn: (b: TacticalBoard) => TacticalBoard) => void;
-  isGM?: boolean; fogBrushMode?: FogBrushMode | null;
+  isGM?: boolean; fogBrushMode?: FogBrushMode | null; fogBrushSize?: FogBrushSize;
   onFogBrushModeChange?: (mode: FogBrushMode | null) => void;
+  onFogBrushSizeChange?: (size: FogBrushSize) => void;
   onResetFog?: () => void; onRevealAllFog?: () => void;
 }) {
   const c = useColors();
@@ -127,13 +128,25 @@ export default function SettingsPanel(props: {
             />
           </Row>
           <Row>
+            {([1, 3, 5] as const).map(size => (
+              <Btn
+                key={size}
+                compact
+                label={`${size}×`}
+                active={(props.fogBrushSize ?? 1) === size}
+                testID={`combat-fog-brush-size-${size}`}
+                onPress={() => props.onFogBrushSizeChange?.(size)}
+              />
+            ))}
+          </Row>
+          <Row>
             <Btn compact label="RESET FOG" testID="combat-fog-reset" onPress={() => props.onResetFog?.()} />
             <Btn compact label="REVEAL ALL" testID="combat-fog-reveal-all" onPress={() => props.onRevealAllFog?.()} />
           </Row>
           {props.fogBrushMode && <Note>Tap or drag across board cells to {props.fogBrushMode} them. Select the active brush again to stop.</Note>}
         </>}
       </Section>}
-      <Section title="GRID">
+      {board.movementMode !== 'free' && <Section title="GRID">
         <Row>
           <Btn label="HEX" active={board.grid === 'hex'} onPress={() => set({ grid: 'hex' })} />
           <Btn label="SQUARE" active={board.grid === 'square'} onPress={() => set({ grid: 'square' })} />
@@ -177,7 +190,7 @@ export default function SettingsPanel(props: {
         <Label>DIFFICULT TERRAIN (AP MULTIPLIER)</Label>
         <Row>{([1, 2, 3] as const).map(t => <Btn key={t} compact label={`x${t}`} active={board.movementTerrain === t} onPress={() => set({ movementTerrain: t })} />)}</Row>
         <Note>{board.grid === 'square' ? 'Square grids count diagonal steps as one cell (Chebyshev distance).' : 'Hex distance counts cells center to center; range uses the nearest footprint cells.'}</Note>
-      </Section>
+      </Section>}
       <Section title={tr('LIGHTING & ATMOSPHERE')}>
         <View style={{ gap: 6 }}>
           <Btn

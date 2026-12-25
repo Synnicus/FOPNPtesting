@@ -400,6 +400,7 @@ export function MultiplayerProvider({ children }: { children: React.ReactNode })
   const [assetVersion, setAssetVersion] = useState(0);
   const [characterArtwork, setCharacterArtwork] = useState<CharacterArtworkSnapshot>([]);
   const boardSyncRef = useRef<BoardSyncController | null>(null);
+  const lastFogBoardSyncRef = useRef<{ signature: string; at: number } | null>(null);
   const radioSyncStateRef = useRef<import('@/context/chunkedState').ChunkedState<VaultRadioBroadcastState | null> | null>(null);
   const characterArtworkStateRef = useRef<import('@/context/chunkedState').ChunkedState<CharacterArtworkSnapshot> | null>(null);
   const lastCharacterArtworkRef = useRef<CharacterArtworkSnapshot>([]);
@@ -2998,10 +2999,21 @@ export function MultiplayerProvider({ children }: { children: React.ReactNode })
 
   useEffect(() => {
     if (role !== 'host' || status !== 'hosting' || !app.loaded) return undefined;
+    const map = app.tacticalMaps.find(item => item.id === app.activeTacticalMapId);
+    const fogSyncSignature = map ? JSON.stringify({
+      mapId: map.id,
+      enabled: map.board.fogOfWarEnabled === true,
+      explored: map.board.exploredCells ?? [],
+      revealed: map.board.fogRevealedCells ?? [],
+      hidden: map.board.fogHiddenCells ?? [],
+    }) : 'no-active-map';
+    const lastFogSync = lastFogBoardSyncRef.current;
+    const fogThrottleDelay = lastFogSync && lastFogSync.signature !== fogSyncSignature
+      ? Math.max(0, 250 - (Date.now() - lastFogSync.at))
+      : 0;
     const timer = setTimeout(() => {
       const sync = boardSyncRef.current;
       if (!sync) return;
-      const map = app.tacticalMaps.find(item => item.id === app.activeTacticalMapId);
       const visibleTokenIds = map?.board.fogOfWarEnabled === true
         ? computeBoardFogState(map.board, app.characters).visibleTokenIds
         : null;
@@ -3023,7 +3035,8 @@ export function MultiplayerProvider({ children }: { children: React.ReactNode })
         })),
       };
       sync.push(map ? { map, library: app.obstacleLibrary.items, characters: app.characters } : null, observation);
-    }, 80);
+      lastFogBoardSyncRef.current = { signature: fogSyncSignature, at: Date.now() };
+    }, Math.max(80, fogThrottleDelay));
     return () => clearTimeout(timer);
   }, [
     role, status, app.loaded, app.tacticalMaps, app.activeTacticalMapId, app.obstacleLibrary,

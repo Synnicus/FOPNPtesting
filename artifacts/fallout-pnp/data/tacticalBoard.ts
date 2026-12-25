@@ -489,25 +489,95 @@ export interface TacticalBoard {
   /** Allows the combat visualizer to hide roof surfaces while keeping their walls. */
   roofsHidden?: boolean;
 }
+
+function gridCellKey(cell: BoardCell): string {
+  return `${cell.q}:${cell.r}`;
+}
+
+function gridCellWithinBoard(cell: BoardCell, board: TacticalBoard): boolean {
+  if (!Number.isInteger(cell.q) || !Number.isInteger(cell.r) || cell.r < 0 || cell.r >= board.rows) return false;
+  const column = board.grid === 'hex' ? cell.q + Math.floor(cell.r / 2) : cell.q;
+  return column >= 0 && column < board.columns;
+}
+
+function nearestGridCell(position: BoardCell, board: TacticalBoard): BoardCell {
+  const world = cellPoint(position, board.grid);
+  return pointCell(world.x, world.y, board.grid);
+}
+
+function nearestUnoccupiedGridCell(
+  position: BoardCell,
+  board: TacticalBoard,
+  occupied: ReadonlySet<string>,
+): BoardCell | undefined {
+  const target = cellPoint(position, board.grid);
+  let nearest: BoardCell | undefined;
+  let nearestDistance = Infinity;
+  for (let r = 0; r < board.rows; r++) {
+    const rowOffset = board.grid === 'hex' ? Math.floor(r / 2) : 0;
+    for (let column = 0; column < board.columns; column++) {
+      const cell = { q: column - rowOffset, r };
+      if (occupied.has(gridCellKey(cell))) continue;
+      const center = cellPoint(cell, board.grid);
+      const distance = Math.hypot(center.x - target.x, center.y - target.y);
+      if (distance < nearestDistance) {
+        nearest = cell;
+        nearestDistance = distance;
+      }
+    }
+  }
+  return nearest;
+}
+
 export function withTacticalBoardMovementMode(
   board: TacticalBoard,
   movementMode: BoardMovementMode,
 ): TacticalBoard {
   if ((board.movementMode ?? 'grid-snap') === movementMode) return board;
+  let tokens = board.tokens;
+  if (movementMode === 'grid-snap') {
+    const blockedCells = new Set(board.obstacles
+      .filter(obstacle => obstacle.blocksMovement === true
+        && obstacle.climbable !== true
+        && obstacle.displayMode !== 'vertical'
+        && obstacle.displayMode !== 'building')
+      .flatMap(obstacle => obstacleOccupiedCells(obstacle, board.grid).map(gridCellKey)));
+    const occupied = new Set(blockedCells);
+    const snapped = new Map<number, BoardCell>();
+
+    // Keep tokens already on distinct, usable grid cells in place before assigning
+    // destinations to off-grid tokens, so they cannot be displaced by array order.
+    board.tokens.forEach((token, index) => {
+      if (gridCellWithinBoard(token, board) && !occupied.has(gridCellKey(token))) {
+        occupied.add(gridCellKey(token));
+        snapped.set(index, { q: token.q, r: token.r });
+      }
+    });
+    board.tokens.forEach((token, index) => {
+      if (snapped.has(index)) return;
+      const nearest = nearestGridCell(token, board);
+      const target = gridCellWithinBoard(nearest, board) && !occupied.has(gridCellKey(nearest))
+        ? nearest
+        : nearestUnoccupiedGridCell(token, board, occupied);
+      if (target) {
+        snapped.set(index, target);
+        occupied.add(gridCellKey(target));
+        return;
+      }
+
+      // A board can contain more tokens than available cells. Keep the mode change
+      // valid and grid-aligned in that impossible-to-separate overflow case.
+      const r = Math.max(0, Math.min(board.rows - 1, nearest.r));
+      const rowOffset = board.grid === 'hex' ? Math.floor(r / 2) : 0;
+      const column = Math.max(0, Math.min(board.columns - 1, nearest.q + rowOffset));
+      snapped.set(index, { q: column - rowOffset, r });
+    });
+    tokens = board.tokens.map((token, index) => ({ ...token, ...snapped.get(index)! }));
+  }
   return {
     ...board,
     movementMode,
-    tokens: movementMode === 'grid-snap'
-      ? board.tokens.map(token => {
-        const r = Math.max(0, Math.min(board.rows - 1, Math.round(token.r)));
-        if (board.grid === 'square') {
-          return { ...token, q: Math.max(0, Math.min(board.columns - 1, Math.round(token.q))), r };
-        }
-        const rowOffset = Math.floor(r / 2);
-        const column = Math.max(0, Math.min(board.columns - 1, Math.round(token.q) + rowOffset));
-        return { ...token, q: column - rowOffset, r };
-      })
-      : board.tokens,
+    tokens,
   };
 }
 export interface TacticalMap {
@@ -2138,7 +2208,7 @@ export function previewFreeWalking(
     const bEnd = cellPoint(b.points[b.points.length - 1] ?? start, board.grid, board.metersPerCell);
     const aGap = Math.hypot(targetWorld.x - aEnd.x, targetWorld.y - aEnd.y);
     const bGap = Math.hypot(targetWorld.x - bEnd.x, targetWorld.y - bEnd.y);
-    return aGap - bGap || freeRouteDistance(b.points, board) - freeRouteDistance(a.points, board);
+    return aGap - bGap || freeRouteDistance(a.points, board) - freeRouteDistance(b.points, board);
   })[0] ?? { points: [start] };
   let points = chosen.points;
   const sameTurn = token.movementTurn === turn;

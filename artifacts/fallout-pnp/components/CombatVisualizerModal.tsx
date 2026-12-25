@@ -70,7 +70,10 @@ import CampaignLootModal from './CampaignLootModal';
 import { MultiplayerStatusPill } from '@/components/MultiplayerLobby';
 import EncounterPresetControls from './EncounterPresetControls';
 import { createBoardRangedMotionAnimationsFromEvents } from '@/data/combatShotVisuals';
-import { paintFogCell, resetBoardFog, revealAllBoardFog, type FogBrushMode } from '@/data/fogOfWar';
+import {
+  paintFogCells, resetBoardFog, revealAllBoardFog,
+  type FogBrushMode, type FogBrushSize,
+} from '@/data/fogOfWar';
 import type {
   BoardCombatMotionFrame,
   BoardMeleeAnimation,
@@ -336,6 +339,7 @@ function LocalCombatVisualizerModal(p: CombatVisualizerModalProps) {
   const autoOpenedDriverTurnRef = useRef<string | null>(null);
   const [tab, setTab] = useState<Tab>(null);
   const [fogBrushMode, setFogBrushMode] = useState<FogBrushMode | null>(null);
+  const [fogBrushSize, setFogBrushSize] = useState<FogBrushSize>(1);
   const [drivePanelOpen, setDrivePanelOpen] = useState(false);
   const [cinematicCameraActive, setCinematicCameraActive] = useState(false);
   const [vehicleMovementActive, setVehicleMovementActive] = useState(false);
@@ -541,7 +545,11 @@ function LocalCombatVisualizerModal(p: CombatVisualizerModalProps) {
   const statusPanelHeight = Math.min(300, Math.max(150, Math.round(winH * 0.24)));
   const update = (fn: (b: TacticalBoard) => TacticalBoard) => { try { app.updateTacticalBoard(fn); setNotice(''); } catch (e) { setNotice(e instanceof Error ? e.message : 'Board update rejected.'); } };
   const isFogGM = multiplayerCtx?.role !== 'player';
-  const paintFogBoardCell = (cell: BoardCell, mode: FogBrushMode) => update(current => paintFogCell(current, cell, mode));
+  const paintFogBoardCells = (cells: readonly BoardCell[], mode: FogBrushMode) => {
+    if (!cells.length) return;
+    const nextBoard = paintFogCells(board, cells, mode);
+    if (nextBoard !== board) update(() => nextBoard);
+  };
   const resetFogBoard = () => {
     setFogBrushMode(null);
     update(resetBoardFog);
@@ -938,6 +946,9 @@ function LocalCombatVisualizerModal(p: CombatVisualizerModalProps) {
       error,
     };
   }, [movementMode, movementActor, movementToken, movementTarget, gm, board, chars, hudCurrentAP, app.currentRound, initiativeOrderActive, activeId, outOfTurnApprovedId]);
+  const movementGridPathCells = movementMode
+    ? board.movementMode === 'free' ? null : movementPreview?.cells ?? null
+    : visibleDrivePathCells;
   const movementRangeId = selectedId ?? activeId;
   const movementRangeCharacter = movementRangeId ? chars.find(character => character.id === movementRangeId) : undefined;
   const movementRangeToken = movementRangeId
@@ -2324,7 +2335,9 @@ function LocalCombatVisualizerModal(p: CombatVisualizerModalProps) {
                 board={board}
                 isGM={isFogGM}
                 fogBrushMode={fogBrushMode}
+                fogBrushSize={fogBrushSize}
                 onFogBrushModeChange={setFogBrushMode}
+                onFogBrushSizeChange={setFogBrushSize}
                 onResetFog={resetFogBoard}
                 onRevealAllFog={revealAllFog}
                 update={fn => {
@@ -2721,7 +2734,7 @@ function LocalCombatVisualizerModal(p: CombatVisualizerModalProps) {
               onVehicleMovementActive={setVehicleMovementActive}
               showFacingIndicator
               activeId={activeId} movementRangeCells={movementRangeCells}
-              pathCells={movementMode ? movementPreview?.cells ?? null : visibleDrivePathCells}
+              pathCells={movementGridPathCells}
               movementPoints={board.movementMode === 'free' && movementMode ? movementPreview?.points ?? null : null}
               pathColor={movementMode ? (movementPreview?.error ? c.destructive : '#39c96a') : visibleDrivePathBlocked ? c.destructive : undefined}
               sightlineCells={sightline?.cells} sightlineColor={sightline?.clear ? c.primary : c.destructive}
@@ -2737,7 +2750,8 @@ function LocalCombatVisualizerModal(p: CombatVisualizerModalProps) {
               blastPlacementActive={tab === 'blast' && !pendingTrapPlacementId}
               fogPlayerView={multiplayerCtx?.role === 'player'}
               fogBrushMode={isFogGM ? fogBrushMode : null}
-              onFogBrushCell={paintFogBoardCell}
+              fogBrushSize={fogBrushSize}
+              onFogBrushStroke={paintFogBoardCells}
               dragTokenId={pendingPlacement?.characterId ?? (movementMode ? movementCharacterId ?? movementActor?.id : selectedId)} onTap={onTap}
               onFreeMoveStart={beginFreeDragMovement}
               onHover={movementMode ? (cell, _hit, position) => {
@@ -2764,7 +2778,7 @@ function LocalCombatVisualizerModal(p: CombatVisualizerModalProps) {
               onVehicleMovementActive={setVehicleMovementActive}
               showFacingIndicator
               activeId={activeId} movementRangeCells={movementRangeCells}
-              pathCells={movementMode ? movementPreview?.cells ?? null : visibleDrivePathCells}
+              pathCells={movementGridPathCells}
               movementPoints={board.movementMode === 'free' && movementMode ? movementPreview?.points ?? null : null}
               pathColor={movementMode ? (movementPreview?.error ? c.destructive : '#39c96a') : visibleDrivePathBlocked ? c.destructive : undefined}
               sightlineCells={sightline?.cells} sightlineColor={sightline?.clear ? c.primary : c.destructive}
@@ -2778,7 +2792,8 @@ function LocalCombatVisualizerModal(p: CombatVisualizerModalProps) {
               blastPlacementActive={tab === 'blast' && !pendingTrapPlacementId}
               fogPlayerView={multiplayerCtx?.role === 'player'}
               fogBrushMode={isFogGM ? fogBrushMode : null}
-              onFogBrushCell={paintFogBoardCell}
+              fogBrushSize={fogBrushSize}
+              onFogBrushStroke={paintFogBoardCells}
               onFreeMoveStart={beginFreeDragMovement}
               cameraControlsEnabled={cameraControlsEnabled} centerRef={centerRef} onTap={onTap}
               onHover={movementMode ? (cell, _hit, position) => {

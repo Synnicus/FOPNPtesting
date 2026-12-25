@@ -111,7 +111,10 @@ import {
   applyValidatedDelta, buildSyncBoardView, diffBoardView, isSyncBoardView,
 } from './multiplayerSync.ts';
 import { createCampaignBundle, parseCampaignFile } from './portableExports.ts';
-import { computeBoardFogState, fogCellKey, perceptionVisionBonus } from './fogOfWar.ts';
+import {
+  accumulateFogBrushCells, clearFogBrushStrokeBuffer, computeBoardFogState, createFogBrushStrokeBuffer,
+  fogBrushFootprint, fogCellKey, paintFogCells, perceptionVisionBonus, takeFogBrushBatch,
+} from './fogOfWar.ts';
 import { advanceAppTourStep, APP_TOUR_TOPICS } from './appTour.ts';
 import { createVehicleInitiativeEntry, syncVehicleInitiativeEntries } from './initiativeSync.ts';
 import { normalizeCampaignOptions } from './campaignOptions.ts';
@@ -1143,6 +1146,30 @@ test('free movement accumulates fractional AP progress until a full meter thresh
   assert.ok(isTacticalBoard({ ...board, tokens: [third.token] }), 'free mode accepts continuous token coordinates');
 });
 
+test('free movement preserves sub-tile endpoints and Euclidean travel in every direction', () => {
+  const character = { ...createDefaultPlayerCharacter('free-360'), name: 'Runner', currentAP: 7 };
+  const board = { ...createTacticalBoard(), grid: 'square' as const, movementMode: 'free' as const };
+  const start = makeBoardToken(character.id, { q: 40, r: 30 });
+  const directions = [
+    { q: 0.37, r: 0.65 },
+    { q: -0.37, r: 0.65 },
+    { q: -0.37, r: -0.65 },
+    { q: 0.37, r: -0.65 },
+  ];
+
+  for (const delta of directions) {
+    const target = { q: start.q + delta.q, r: start.r + delta.r };
+    const preview = previewFreeWalking(character, start, target, board, '1:free-360');
+    assert.equal(preview.error, null);
+    assert.equal(preview.cappedByAp, false, 'the test character has AP available for the path');
+    assert.ok(Math.abs(preview.distanceMeters - Math.hypot(delta.q, delta.r)) < 1e-6);
+    assert.ok(Math.abs(preview.token.q - target.q) < 1e-9);
+    assert.ok(Math.abs(preview.token.r - target.r) < 1e-9);
+    assert.ok(Math.abs(preview.points.at(-1)!.q - target.q) < 1e-9);
+    assert.ok(Math.abs(preview.points.at(-1)!.r - target.r) < 1e-9);
+  }
+});
+
 test('free movement stops at Block Movement obstacles and vehicle hulls', () => {
   const character = { ...createDefaultPlayerCharacter('free-blocked'), name: 'Runner', currentAP: 7 };
   const start = makeBoardToken(character.id, { q: 5, r: 5 });
@@ -1418,10 +1445,18 @@ test('new TacticalBoard atmosphere defaults survive JSON and multiplayer board s
   assert.equal(applied?.board.weatherPresetId, 'rad_storm');
 });
 
-test('movement mode is shared on the tactical board and snaps existing tokens when returning to grid', () => {
+test('movement mode is shared and grid mode snaps tokens to nearest free in-bounds cells', () => {
   const board = {
     ...createTacticalBoard(),
-    tokens: [makeBoardToken('mode-test', { q: 2.4, r: 2.6 })],
+    grid: 'hex' as const,
+    columns: 12,
+    rows: 10,
+    tokens: [
+      makeBoardToken('mode-test-a', { q: 2.4, r: 2.6 }),
+      makeBoardToken('mode-test-b', { q: 2.4, r: 2.6 }),
+      makeBoardToken('mode-test-aligned', { q: 5, r: 5 }),
+      makeBoardToken('mode-test-edge', { q: 100.8, r: -3.4 }),
+    ],
   };
   const freeBoard = withTacticalBoardMovementMode(board, 'free');
   assert.equal(freeBoard.movementMode, 'free');
@@ -1431,6 +1466,15 @@ test('movement mode is shared on the tactical board and snaps existing tokens wh
   const gridBoard = withTacticalBoardMovementMode(freeBoard, 'grid-snap');
   assert.equal(gridBoard.movementMode, 'grid-snap');
   assert.deepEqual([gridBoard.tokens[0].q, gridBoard.tokens[0].r], [2, 3]);
+  assert.deepEqual([gridBoard.tokens[2].q, gridBoard.tokens[2].r], [5, 5], 'already aligned tokens stay put');
+  const snappedCells = gridBoard.tokens.map(token => `${token.q}:${token.r}`);
+  assert.equal(new Set(snappedCells).size, snappedCells.length, 'tokens occupy distinct grid cells');
+  for (const token of gridBoard.tokens) {
+    assert.ok(Number.isInteger(token.q) && Number.isInteger(token.r));
+    assert.ok(token.r >= 0 && token.r < gridBoard.rows);
+    const column = token.q + Math.floor(token.r / 2);
+    assert.ok(column >= 0 && column < gridBoard.columns);
+  }
 
   const baseView = buildSyncBoardView({
     map: { id: 'movement-map', name: 'Movement Map', board: freeBoard },
@@ -1490,6 +1534,73 @@ test('fog vision uses Perception bonuses and blocks sight at solid movement wall
   assert.equal(lowPerception.visibleTokenIds.has(enemy.id), false);
   assert.equal(highPerception.visibleTokenIds.has(enemy.id), true,
     'PER 9 adds two cells beyond the base vision range');
+});
+
+test('Fog brush sizes expand to square and hex neighborhoods, including continuous circles', () => {
+  const squareBoard = { ...createTacticalBoard(), grid: 'square' as const, columns: 12, rows: 12, metersPerCell: 1 };
+  const squareCenter = { q: 5, r: 5 };
+  assert.equal(fogBrushFootprint(squareBoard, squareCenter, 1).length, 1);
+  assert.equal(fogBrushFootprint(squareBoard, squareCenter, 3).length, 9);
+  assert.equal(fogBrushFootprint(squareBoard, squareCenter, 5).length, 25);
+  assert.equal(fogBrushFootprint(squareBoard, { q: 5.35, r: 5.15 }, 1, true).length, 1);
+  assert.equal(fogBrushFootprint(squareBoard, squareCenter, 3, true).length, 5);
+  assert.equal(fogBrushFootprint(squareBoard, squareCenter, 5, true).length, 13);
+
+  const hexBoard = { ...createTacticalBoard(), grid: 'hex' as const, columns: 12, rows: 12, metersPerCell: 1 };
+  const hexCenter = { q: 3, r: 6 };
+  assert.equal(fogBrushFootprint(hexBoard, hexCenter, 1).length, 1);
+  assert.equal(fogBrushFootprint(hexBoard, hexCenter, 3).length, 7);
+  assert.equal(fogBrushFootprint(hexBoard, hexCenter, 5).length, 19);
+  assert.equal(fogBrushFootprint(hexBoard, hexCenter, 3, true).length, 7);
+  assert.equal(fogBrushFootprint(hexBoard, hexCenter, 5, true).length, 19);
+});
+
+test('Fog brush strokes deduplicate local cells and apply one complete batch', () => {
+  const buffer = createFogBrushStrokeBuffer();
+  const first = accumulateFogBrushCells(buffer, [{ q: 2, r: 2 }, { q: 3, r: 2 }]);
+  const second = accumulateFogBrushCells(buffer, [{ q: 3, r: 2 }, { q: 4, r: 2 }]);
+  assert.equal(first.length, 2);
+  assert.deepEqual(second, [{ q: 4, r: 2 }]);
+  assert.deepEqual(takeFogBrushBatch(buffer), [
+    { q: 2, r: 2 }, { q: 3, r: 2 }, { q: 4, r: 2 },
+  ]);
+  assert.deepEqual(takeFogBrushBatch(buffer), [], 'committed cells are not emitted twice');
+  assert.equal(buffer.strokeCells.size, 3, 'the local visual stroke still retains its footprint');
+
+  const board = {
+    ...createTacticalBoard(),
+    columns: 10,
+    rows: 10,
+    fogOfWarEnabled: true,
+    fogRevealedCells: [],
+    fogHiddenCells: [],
+    exploredCells: [],
+  };
+  const batch = [...buffer.strokeCells.values()];
+  const painted = paintFogCells(board, batch, 'reveal');
+  assert.deepEqual(painted.fogRevealedCells, batch);
+  assert.deepEqual(painted.exploredCells, batch);
+  assert.deepEqual(board.fogRevealedCells, [], 'the original campaign board remains unchanged');
+  assert.equal(paintFogCells(painted, batch, 'reveal'), painted, 'reapplying the same batch is a no-op');
+  const beforeSync = buildSyncBoardView({
+    map: { id: 'fog-batch-map', name: 'Fog Batch', board },
+    library: [],
+    characters: [],
+  }).view;
+  const afterSync = buildSyncBoardView({
+    map: { id: 'fog-batch-map', name: 'Fog Batch', board: painted },
+    library: [],
+    characters: [],
+  }).view;
+  const delta = diffBoardView(beforeSync, afterSync, 1);
+  const synced = delta ? applyValidatedDelta(beforeSync, delta) : null;
+  assert.deepEqual(synced?.board.fogRevealedCells, batch,
+    'one board delta carries the full locally buffered stroke');
+  const hidden = paintFogCells(painted, batch.slice(1), 'hide');
+  assert.deepEqual(hidden.fogRevealedCells, [{ q: 2, r: 2 }]);
+  assert.deepEqual(hidden.fogHiddenCells, [{ q: 3, r: 2 }, { q: 4, r: 2 }]);
+  clearFogBrushStrokeBuffer(buffer);
+  assert.equal(buffer.strokeCells.size, 0);
 });
 
 test('fog-hidden enemy tokens are removed before multiplayer full views and deltas', () => {

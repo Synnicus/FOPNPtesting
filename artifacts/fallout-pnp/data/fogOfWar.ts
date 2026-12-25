@@ -2,13 +2,22 @@ import type { Character } from '../context/types.ts';
 import {
   boardSightline,
   cellDistance,
+  cellPoint,
+  pointCell,
   type BoardCell,
+  type BoardGrid,
   type BoardToken,
   type TacticalBoard,
 } from './tacticalBoard.ts';
 
 export type FogBrushMode = 'reveal' | 'hide';
+export type FogBrushSize = 1 | 3 | 5;
 export type FogCellState = 'visible' | 'explored' | 'unexplored';
+
+export interface FogBrushStrokeBuffer {
+  strokeCells: Map<string, BoardCell>;
+  pendingCells: Map<string, BoardCell>;
+}
 
 export interface BoardFogState {
   visibleCellKeys: ReadonlySet<string>;
@@ -19,6 +28,37 @@ export interface BoardFogState {
 
 export function fogCellKey(cell: BoardCell): string {
   return `${cell.q}:${cell.r}`;
+}
+
+export function createFogBrushStrokeBuffer(): FogBrushStrokeBuffer {
+  return { strokeCells: new Map(), pendingCells: new Map() };
+}
+
+export function accumulateFogBrushCells(
+  buffer: FogBrushStrokeBuffer,
+  cells: readonly BoardCell[],
+): BoardCell[] {
+  const added: BoardCell[] = [];
+  for (const cell of cells) {
+    const key = fogCellKey(cell);
+    if (buffer.strokeCells.has(key)) continue;
+    const copy = { q: cell.q, r: cell.r };
+    buffer.strokeCells.set(key, copy);
+    buffer.pendingCells.set(key, copy);
+    added.push(copy);
+  }
+  return added;
+}
+
+export function takeFogBrushBatch(buffer: FogBrushStrokeBuffer): BoardCell[] {
+  const batch = [...buffer.pendingCells.values()];
+  buffer.pendingCells.clear();
+  return batch;
+}
+
+export function clearFogBrushStrokeBuffer(buffer: FogBrushStrokeBuffer): void {
+  buffer.strokeCells.clear();
+  buffer.pendingCells.clear();
 }
 
 export function perceptionVisionBonus(perception: number): number {
@@ -56,6 +96,46 @@ export function allTacticalBoardCells(board: TacticalBoard): BoardCell[] {
     const rowOffset = board.grid === 'hex' ? Math.floor(r / 2) : 0;
     for (let column = 0; column < board.columns; column++) {
       cells.push({ q: column - rowOffset, r });
+    }
+  }
+  return cells;
+}
+
+export function fogBrushFootprint(
+  board: TacticalBoard,
+  center: BoardCell,
+  size: FogBrushSize = 1,
+  continuous = false,
+): BoardCell[] {
+  const radius = (size - 1) / 2;
+  const origin = cellPoint(center, board.grid, 1);
+  const nearest = pointCell(origin.x, origin.y, board.grid, 1);
+  if (radius === 0) {
+    return cellIsOnBoard(board, nearest) ? [nearest] : [];
+  }
+  if (!continuous) {
+    const cells: BoardCell[] = [];
+    for (let r = nearest.r - radius; r <= nearest.r + radius; r++) {
+      for (let q = nearest.q - radius; q <= nearest.q + radius; q++) {
+        const cell = { q, r };
+        if (cellIsOnBoard(board, cell) && cellDistance(cell, nearest, board.grid) <= radius) cells.push(cell);
+      }
+    }
+    return cells;
+  }
+
+  const radiusMeters = radius * board.metersPerCell;
+  const radiusSquared = radiusMeters * radiusMeters + 1e-8;
+  const searchRadius = Math.ceil(radius * 2 + 1);
+  const cells: BoardCell[] = [];
+  for (let r = Math.floor(center.r - searchRadius); r <= Math.ceil(center.r + searchRadius); r++) {
+    for (let q = Math.floor(center.q - searchRadius); q <= Math.ceil(center.q + searchRadius); q++) {
+      const cell = { q, r };
+      if (!cellIsOnBoard(board, cell)) continue;
+      const point = cellPoint(cell, board.grid, 1);
+      const dx = (point.x - origin.x) * board.metersPerCell;
+      const dy = (point.y - origin.y) * board.metersPerCell;
+      if (dx * dx + dy * dy <= radiusSquared) cells.push(cell);
     }
   }
   return cells;
@@ -143,30 +223,47 @@ export function updateExploredFogCells(
   return { ...board, exploredCells: next };
 }
 
-export function paintFogCell(
+export function paintFogCells(
   board: TacticalBoard,
-  cell: BoardCell,
+  cells: readonly BoardCell[],
   mode: FogBrushMode,
 ): TacticalBoard {
-  if (board.fogOfWarEnabled !== true || !cellIsOnBoard(board, cell)) return board;
-  const key = fogCellKey(cell);
+  if (board.fogOfWarEnabled !== true || cells.length === 0) return board;
   const revealed = new Map((board.fogRevealedCells ?? []).map(item => [fogCellKey(item), item]));
   const hidden = new Map((board.fogHiddenCells ?? []).map(item => [fogCellKey(item), item]));
   const explored = new Map((board.exploredCells ?? []).map(item => [fogCellKey(item), item]));
-  if (mode === 'reveal') {
-    revealed.set(key, { q: cell.q, r: cell.r });
-    hidden.delete(key);
-    explored.set(key, { q: cell.q, r: cell.r });
-  } else {
-    revealed.delete(key);
-    hidden.set(key, { q: cell.q, r: cell.r });
+  let changed = false;
+  const uniqueCells = new Map<string, BoardCell>();
+  for (const cell of cells) {
+    if (cellIsOnBoard(board, cell)) uniqueCells.set(fogCellKey(cell), cell);
   }
+  for (const [key, cell] of uniqueCells) {
+    if (mode === 'reveal') {
+      if (!revealed.has(key) || hidden.has(key) || !explored.has(key)) changed = true;
+      revealed.set(key, { q: cell.q, r: cell.r });
+      hidden.delete(key);
+      explored.set(key, { q: cell.q, r: cell.r });
+    } else {
+      if (revealed.has(key) || !hidden.has(key)) changed = true;
+      revealed.delete(key);
+      hidden.set(key, { q: cell.q, r: cell.r });
+    }
+  }
+  if (!changed) return board;
   return {
     ...board,
     fogRevealedCells: [...revealed.values()],
     fogHiddenCells: [...hidden.values()],
     exploredCells: [...explored.values()],
   };
+}
+
+export function paintFogCell(
+  board: TacticalBoard,
+  cell: BoardCell,
+  mode: FogBrushMode,
+): TacticalBoard {
+  return paintFogCells(board, [cell], mode);
 }
 
 export function resetBoardFog(board: TacticalBoard): TacticalBoard {

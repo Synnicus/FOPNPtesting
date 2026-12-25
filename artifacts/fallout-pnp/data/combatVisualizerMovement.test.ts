@@ -48,6 +48,12 @@ test('visualizer movement previews hover/tap paths in both board renderers and c
   assert.match(visualizer, /faceTokenToward\(attackerId, characterId\)/);
 });
 
+test('free movement hides grid lines and grid settings while retaining the playable boundary', () => {
+  assert.match(board2d, /board\.movementMode === 'free' \? \([\s\S]*?tactical-board-playable-boundary[\s\S]*?\) : \([\s\S]*?tactical-board-grid-lines/);
+  assert.match(board3d, /if \(board\.movementMode === 'free'\) addBoardBoundary\(runtime\.content, board, color\.text\);\s*else addBoardGrid\(runtime\.content, board, color\.text\);/);
+  assert.match(settings, /board\.movementMode !== 'free' && <Section title="GRID">/);
+});
+
 test('movement confirmation keeps route details centered and action buttons side by side', () => {
   const panelStart = visualizer.indexOf('testID="movement-confirmation-panel"');
   const panelEnd = visualizer.indexOf('!calc && gmTokenMoveId', panelStart);
@@ -99,7 +105,8 @@ test('vehicle Drive replaces Move and opens a floating route planner with a pre-
   assert.match(visualizer, /const hudVehicleCharacter = hudCharacter\?\.vehicle[\s\S]*?vehicleCrew\?\.pilotCharacterId/);
   assert.match(visualizer, /drivePanelMode === 'plan'[\s\S]*?<DrivingPanel/);
   assert.match(visualizer, /<PilotCheckPanel[\s\S]*?queueVehiclePilotCrash/);
-  assert.match(visualizer, /pathCells=\{movementMode \? movementPreview\?\.cells \?\? null : visibleDrivePathCells\}/);
+  assert.match(visualizer, /const movementGridPathCells = movementMode[\s\S]*?board\.movementMode === 'free' \? null : movementPreview\?\.cells \?\? null/);
+  assert.equal((visualizer.match(/pathCells=\{movementGridPathCells\}/g) ?? []).length, 2);
   assert.match(visualizer, /drivePanelAvailableHeight[\s\S]*?Math\.floor\(drivePanelAvailableHeight \/ 3\)/);
   assert.match(visualizer, /canEndTurn=\{app\.initiativeEntries\.length > 0 && hudCharacter\?\.id === activeId\}/);
   assert.doesNotMatch(tacticalBoard, /moving vehicle needs a queued path/);
