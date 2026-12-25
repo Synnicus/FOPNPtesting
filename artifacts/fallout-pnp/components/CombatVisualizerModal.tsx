@@ -88,6 +88,11 @@ import {
   ENCOUNTER_SETTINGS_MIN_HEIGHT,
 } from '@/data/encounterSettingsPanel';
 import { DEFAULT_TACTICAL_NORTH_DIRECTION } from '@/data/combatLighting';
+import {
+  atmosphericSoundProfileForPreset,
+  startAtmosphericLightning,
+  startAtmosphericWeatherAudio,
+} from './tactical/weatherAudio';
 
 type Tab = 'token' | 'crew' | 'vehicleStatus' | 'characterStatus' | 'blast' | 'spawn' | 'place' | 'obstacles' | null;
 const EMPTY_AREA_RINGS: { radius: number; color: string }[] = [];
@@ -288,6 +293,38 @@ function LocalCombatVisualizerModal(p: CombatVisualizerModalProps) {
   }, [app.allWeapons]);
   useFo3CombatEvents(fo3Active, app.characters, p.attackerId, p.defenderId, fo3IsMelee);
   const board: TacticalBoard = app.tacticalBoard;
+  useEffect(() => {
+    if (!p.visible || board.weatherLightingEnabled === false) return;
+    const profile = atmosphericSoundProfileForPreset(
+      board.weatherPresetId,
+      board.lightingCondition,
+      board.timeOfDay,
+      board.moonPhase,
+    );
+    const stopLightning = startAtmosphericLightning(profile);
+    const soundAllowed = board.atmosphericSoundEnabled !== false
+      && app.systemSoundsEnabled
+      && app.combatSoundsEnabled
+      && app.combatEffectsVolume > 0;
+    const stopAudio = soundAllowed
+      ? startAtmosphericWeatherAudio(profile, app.combatEffectsVolume)
+      : () => undefined;
+    return () => {
+      stopAudio();
+      stopLightning();
+    };
+  }, [
+    p.visible,
+    board.weatherLightingEnabled,
+    board.atmosphericSoundEnabled,
+    board.weatherPresetId,
+    board.lightingCondition,
+    board.timeOfDay,
+    board.moonPhase,
+    app.systemSoundsEnabled,
+    app.combatSoundsEnabled,
+    app.combatEffectsVolume,
+  ]);
   const liveBoardCharacters = multiplayerCtx?.role === 'player'
     ? multiplayerCtx.syncedBoard?.characters ?? EMPTY_LIVE_BOARD_CHARACTERS
     : EMPTY_LIVE_BOARD_CHARACTERS;

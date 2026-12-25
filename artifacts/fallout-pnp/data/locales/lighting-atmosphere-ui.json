@@ -6,7 +6,9 @@
     "Day",
     "Sunset",
     "Dusk",
-    "Night"
+    "Night",
+    "ATMOSPHERIC SOUND",
+    "Procedural weather audio follows the selected weather and respects sound settings."
   ],
   "fr": [
     "ÉCLAIRAGE ET ATMOSPHÈRE",
@@ -15,7 +17,9 @@
     "Jour",
     "Coucher du soleil",
     "Crépuscule",
-    "Nuit"
+    "Nuit",
+    "SON AMBIANT",
+    "L’audio météo procédural suit la météo choisie et respecte les réglages de son."
   ],
   "it": [
     "ILLUMINAZIONE E ATMOSFERA",
@@ -24,7 +28,9 @@
     "Giorno",
     "Tramonto",
     "Crepuscolo",
-    "Notte"
+    "Notte",
+    "AUDIO AMBIENTALE",
+    "L’audio meteorologico procedurale segue il meteo selezionato e rispetta le impostazioni audio."
   ],
   "de": [
     "LICHT & ATMOSPHÄRE",
@@ -33,7 +39,9 @@
     "Tag",
     "Sonnenuntergang",
     "Dämmerung",
-    "Nacht"
+    "Nacht",
+    "ATMOSPHÄRISCHER TON",
+    "Prozedurale Wettergeräusche folgen dem ausgewählten Wetter und den Audioeinstellungen."
   ],
   "es-ES": [
     "ILUMINACIÓN Y ATMÓSFERA",
@@ -42,7 +50,9 @@
     "Día",
     "Atardecer",
     "Anochecer",
-    "Noche"
+    "Noche",
+    "SONIDO AMBIENTAL",
+    "El audio meteorológico procedural sigue el clima elegido y respeta los ajustes de sonido."
   ],
   "es-MX": [
     "ILUMINACIÓN Y ATMÓSFERA",
@@ -51,7 +61,9 @@
     "Día",
     "Atardecer",
     "Anochecer",
-    "Noche"
+    "Noche",
+    "SONIDO AMBIENTAL",
+    "El audio meteorológico procedural sigue el clima elegido y respeta los ajustes de sonido."
   ],
   "ja": [
     "照明と雰囲気",
@@ -60,7 +72,9 @@
     "昼",
     "日没",
     "夕暮れ",
-    "夜"
+    "夜",
+    "環境音",
+    "天候に合わせた環境音を再生し、音声設定に従います。"
   ],
   "pl": [
     "OŚWIETLENIE I ATMOSFERA",
@@ -69,7 +83,9 @@
     "Dzień",
     "Zachód słońca",
     "Zmierzch",
-    "Noc"
+    "Noc",
+    "DŹWIĘK OTOCZENIA",
+    "Proceduralne dźwięki pogody dopasowują się do wybranych warunków i ustawień dźwięku."
   ],
   "pt-BR": [
     "ILUMINAÇÃO E ATMOSFERA",
@@ -78,7 +94,9 @@
     "Dia",
     "Pôr do sol",
     "Crepúsculo",
-    "Noite"
+    "Noite",
+    "SOM AMBIENTE",
+    "O áudio procedural do clima acompanha a condição selecionada e respeita as configurações de som."
   ],
   "ru": [
     "ОСВЕЩЕНИЕ И АТМОСФЕРА",
@@ -87,7 +105,9 @@
     "День",
     "Закат",
     "Сумерки",
-    "Ночь"
+    "Ночь",
+    "АТМОСФЕРНЫЙ ЗВУК",
+    "Процедурные звуки погоды соответствуют выбранным условиям и настройкам звука."
   ],
   "zh-Hans": [
     "光照与氛围",
@@ -96,7 +116,9 @@
     "白天",
     "日落",
     "黄昏",
-    "夜晚"
+    "夜晚",
+    "环境音效",
+    "程序生成的天气音效会匹配所选天气并遵循声音设置。"
   ],
   "zh-Hant": [
     "光照與氛圍",
@@ -105,6 +127,8 @@
     "白天",
     "日落",
     "黃昏",
-    "夜晚"
+    "夜晚",
+    "環境音效",
+    "程序產生的天氣音效會配合所選天氣並遵循音效設定。"
   ]
 }

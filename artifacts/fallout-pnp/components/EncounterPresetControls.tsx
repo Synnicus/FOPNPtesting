@@ -20,6 +20,7 @@ import {
   type EncounterPresetLoadMode,
 } from '@/data/encounterPresets';
 import { BUILT_IN_BATTLEFIELD_TERRAIN_PRESETS } from '@/data/battlefieldTerrainPresets';
+import { defaultBackgroundSceneryForTerrain } from '@/data/backgroundScenery';
 import { BUILT_IN_ENCOUNTER_PRESETS } from '@/data/builtInEncounterPresets';
 
 function uniqueId() {
@@ -322,6 +323,7 @@ export default function EncounterPresetControls({
         backgroundTextureColumns: board.columns,
         backgroundTextureRows: board.rows,
         terrainPresetId: preset.id,
+        backgroundSceneryId: defaultBackgroundSceneryForTerrain(preset.id),
       }));
       onLoaded?.();
     } catch (error) {

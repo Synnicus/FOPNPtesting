@@ -1,6 +1,11 @@
 import type { Character, CharacterBoardAppearance, VehicleProfile } from '../context/types.ts';
 import type { TrapArtworkOverride } from './trapArtwork.ts';
 import {
+  DEFAULT_BACKGROUND_SCENERY_ID,
+  isBackgroundSceneryId,
+  type BackgroundSceneryId,
+} from './backgroundScenery.ts';
+import {
   DEFAULT_PILOT_TERRAIN_ID, PILOT_TERRAINS, resolveVehiclePerformance, vehicleSystemStatus,
   type PilotTerrainId,
 } from './vehicles.ts';
@@ -476,7 +481,11 @@ export interface TacticalBoard {
   moonPhase?: TacticalMoonPhase;
   /** Local 3D environment toggles; false avoids sky/horizon or weather/solar costs. */
   skyboxEnabled?: boolean;
+  /** Procedural 3D horizon scenery. Older boards infer a sensible scenery from terrainPresetId. */
+  backgroundSceneryId?: BackgroundSceneryId;
   weatherLightingEnabled?: boolean;
+  /** Campaign-synced procedural weather audio; local sound mutes still take precedence. */
+  atmosphericSoundEnabled?: boolean;
   timeOfDay?: TacticalTimeOfDay;
   /** Clockwise compass bearing of map north, in degrees. */
   northDirection?: number;
@@ -702,7 +711,9 @@ export const createTacticalBoard = (): TacticalBoard => ({
   weatherPresetId: DEFAULT_TACTICAL_WEATHER_PRESET_ID,
   moonPhase: DEFAULT_TACTICAL_MOON_PHASE,
   skyboxEnabled: true,
+  backgroundSceneryId: DEFAULT_BACKGROUND_SCENERY_ID,
   weatherLightingEnabled: true,
+  atmosphericSoundEnabled: true,
   timeOfDay: DEFAULT_TACTICAL_TIME_OF_DAY,
   northDirection: DEFAULT_TACTICAL_NORTH_DIRECTION,
   removeBases: false,
@@ -811,7 +822,9 @@ export function isTacticalBoard(value: unknown): value is TacticalBoard {
     || (b.weatherPresetId !== undefined && !isTacticalWeatherPresetId(b.weatherPresetId))
     || (b.moonPhase !== undefined && !isTacticalMoonPhase(b.moonPhase))
     || (b.skyboxEnabled !== undefined && typeof b.skyboxEnabled !== 'boolean')
+    || (b.backgroundSceneryId !== undefined && !isBackgroundSceneryId(b.backgroundSceneryId))
     || (b.weatherLightingEnabled !== undefined && typeof b.weatherLightingEnabled !== 'boolean')
+    || (b.atmosphericSoundEnabled !== undefined && typeof b.atmosphericSoundEnabled !== 'boolean')
     || (b.timeOfDay !== undefined && !isTacticalTimeOfDay(b.timeOfDay))
     || (b.northDirection !== undefined && !isTacticalNorthDirection(b.northDirection))
     || (b.pilotTerrainId !== undefined && !PILOT_TERRAINS.some(terrain => terrain.id === b.pilotTerrainId))

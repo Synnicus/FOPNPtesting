@@ -677,7 +677,7 @@ test('Campaign & Tabs and section-transition copy is translated with matching pl
   }
 });
 
-test('guided tours require user clicks, preserve route targets, and transition between sections', () => {
+test('guided tours preserve route targets and invoke highlighted control actions from Next', () => {
   const startHere = APP_TOUR_TOPICS.find(topic => topic.id === 'start-here');
   assert.ok(startHere, 'Campaign & Tabs tutorial exists');
   assert.equal(startHere.steps[0]?.target, 'main.continue');
@@ -692,7 +692,7 @@ test('guided tours require user clicks, preserve route targets, and transition b
   }
   assert.deepEqual(
     startHere.steps.filter(step => step.target?.startsWith('navigation.')).map(step => step.target),
-    ['navigation.combat', 'navigation.characters', 'navigation.bestiary', 'navigation.equipment', 'navigation.campaign'],
+    ['navigation.combat', 'navigation.characters', 'navigation.bestiary', 'navigation.equipment', 'navigation.campaign', 'navigation.multiplayer'],
   );
   assert.equal(APP_TOUR_TOPICS[1]?.title, 'Character Creation & Combat');
   assert.ok(startHere.steps.some(step => step.targets?.includes('campaign-library.load')));
@@ -700,14 +700,30 @@ test('guided tours require user clicks, preserve route targets, and transition b
   const overlay = readFileSync(new URL('../components/AppTourOverlay.tsx', import.meta.url), 'utf8');
   const target = readFileSync(new URL('../components/AppTourTarget.tsx', import.meta.url), 'utf8');
   const provider = readFileSync(new URL('../context/AppTourContext.tsx', import.meta.url), 'utf8');
-  assert.ok(!overlay.includes('activateTarget'));
-  assert.ok(!overlay.includes('autoClick'));
   assert.ok(!target.includes('onTourPress'));
-  assert.ok(overlay.includes('onPress={nextStep}'), 'Next remains available on every step');
+  assert.ok(overlay.includes('nextStep(displayedTargetIds[0])'), 'Next invokes the current highlighted target action');
+  assert.ok(target.includes('findPressHandler'), 'interactive wrapped controls expose their existing press handler');
+  assert.ok(provider.includes('targetActions.current[id]'), 'the tutorial provider invokes registered target actions');
   assert.ok(provider.includes("setScreen('section-complete')"), 'finishing a topic shows its transition screen');
   assert.ok(overlay.includes('onMoveShouldSetPanResponderCapture'), 'the tutorial panel can be dragged from its content');
   assert.ok(overlay.includes('bottom: panelBottomOffset'), 'the tutorial panel defaults above the bottom tab bar');
   assert.ok(!overlay.includes('Drag tutorial tips') && !overlay.includes('name="move"'), 'the dedicated drag handle is removed');
+});
+
+test('multiplayer tutorial copy is translated and wired in every supported locale', () => {
+  const catalog = JSON.parse(
+    readFileSync(new URL('app-tour-multiplayer.json', localeDirectory), 'utf8'),
+  ) as { keys: string[] } & Record<string, string[]>;
+  for (const locale of localeIds) {
+    const translations = catalog[locale];
+    assert.equal(translations?.length, catalog.keys.length, `${locale} includes every multiplayer tutorial key`);
+    catalog.keys.forEach((key, index) => {
+      assert.ok(translations[index]?.trim(), `${locale} has a non-empty translation for ${key}`);
+      assert.notEqual(translations[index], key, `${locale} does not fall back to English for ${key}`);
+    });
+  }
+  assert.ok(localizationSource.includes("import appTourMultiplayerUi from './locales/app-tour-multiplayer.json'"));
+  assert.ok(localizationSource.includes('...(appTourMultiplayerUiTranslations[locale] ?? {})'));
 });
 
 test('3D combat-board controls and upload messages are translated for every supported locale', () => {

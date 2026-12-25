@@ -197,7 +197,7 @@ export default function AppTourOverlay() {
                   </TouchableOpacity>
                   <TouchableOpacity
                     accessibilityRole="button"
-                    onPress={nextStep}
+                    onPress={() => nextStep(currentStep?.target ?? currentStep?.targets?.[0])}
                     style={{ flex: 1, minHeight: 40, alignItems: 'center', justifyContent: 'center', borderRadius: colors.radius, backgroundColor: colors.primary }}
                   >
                     <Text style={{ color: colors.primaryForeground, fontFamily: 'Inter_700Bold', fontSize: 10, letterSpacing: 0.8 }}>
@@ -489,7 +489,7 @@ export function AppTourGuideLayer({
           <TouchableOpacity
             accessibilityRole="button"
             testID="app-tour-next"
-            onPress={nextStep}
+            onPress={() => nextStep(displayedTargetIds[0])}
             style={{ minHeight: 36, paddingHorizontal: 14, alignItems: 'center', justifyContent: 'center', borderRadius: colors.radius, backgroundColor: colors.primary }}
           >
             <Text style={{ color: colors.primaryForeground, fontFamily: 'Inter_700Bold', fontSize: 9, letterSpacing: 0.7 }}>

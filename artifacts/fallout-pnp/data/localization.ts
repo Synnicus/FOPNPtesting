@@ -22,6 +22,7 @@ import catalogImagesUi from './locales/catalog-images.json';
 import consumablesUi from './locales/consumables-ui.json';
 import campaignToolChestUi from './locales/campaign-tool-chest.json';
 import appTourUi from './locales/app-tour.json';
+import appTourMultiplayerUi from './locales/app-tour-multiplayer.json';
 import radioStationsUi from './locales/radio-stations.json';
 import gasMaskUi from './locales/gas-mask.json';
 import automaticInventoryUi from './locales/automatic-inventory.json';
@@ -55,6 +56,7 @@ import lightingAtmosphereUi from './locales/lighting-atmosphere-ui.json';
 import characterArtUi from './locales/character-art-ui.json';
 import movementModeUi from './locales/movement-mode-ui.json';
 import weatherPresetsUi from './locales/weather-presets-ui.json';
+import backgroundSceneryUi from './locales/background-scenery-ui.json';
 import capsWalletUi from './locales/caps-wallet-ui.json';
 import trapArtUi from './locales/trap-art-ui.json';
 import armorInventoryUi from './locales/armor-inventory-ui.json';
@@ -740,6 +742,7 @@ const campaignToolChestTranslationData = campaignToolChestUi as {
   keys: string[];
 } & Partial<Record<AppLocale, string[]>>;
 const appTourTranslationData = appTourUi as { keys: string[] } & Partial<Record<AppLocale, string[]>>;
+const appTourMultiplayerTranslationData = appTourMultiplayerUi as { keys: string[] } & Partial<Record<AppLocale, string[]>>;
 const radioStationsUiTranslations = radioStationsUi as Partial<Record<AppLocale, Record<string, string>>>;
 const gasMaskUiTranslations = gasMaskUi as Partial<Record<AppLocale, Record<string, string>>>;
 const automaticInventoryUiTranslations = automaticInventoryUi as Partial<Record<AppLocale, Record<string, string>>>;
@@ -841,8 +844,13 @@ const spreadsheetUiTranslations = mapLocaleArraysToRecords(spreadsheetUiTranslat
 const vehicleTurnOptionTranslations = mapLocaleArraysToRecords(vehicleTurnOptionTranslationData, 'vehicle turn option');
 const lightingAtmosphereTranslations = mapLocaleArraysToRecords(lightingAtmosphereTranslationData, 'lighting and atmosphere UI');
 const characterArtTranslations = mapLocaleArraysToRecords(characterArtTranslationData, 'character art UI');
+const appTourMultiplayerUiTranslations = mapLocaleArraysToRecords(
+  appTourMultiplayerTranslationData,
+  'multiplayer tutorial UI',
+);
 const movementModeUiTranslations = mapLocaleArraysToRecords(movementModeUi, 'movement mode UI');
 const weatherPresetsUiTranslations = mapLocaleArraysToRecords(weatherPresetsUi, 'weather presets UI');
+const backgroundSceneryUiTranslations = mapLocaleArraysToRecords(backgroundSceneryUi, 'background scenery UI');
 const capsWalletUiTranslations = mapLocaleArraysToRecords(capsWalletUiTranslationData, 'Caps Wallet UI');
 const trapArtUiTranslations = mapLocaleArraysToRecords(trapArtUiTranslationData, 'trap artwork UI');
 const armorInventoryUiTranslations = mapLocaleArraysToRecords(armorInventoryUiTranslationData, 'armor inventory UI');
@@ -871,6 +879,7 @@ const uiSupplementalTranslations = Object.fromEntries(
       ...(characterArtTranslations[locale] ?? {}),
       ...(movementModeUiTranslations[locale] ?? {}),
       ...(weatherPresetsUiTranslations[locale] ?? {}),
+      ...(backgroundSceneryUiTranslations[locale] ?? {}),
       ...(capsWalletUiTranslations[locale] ?? {}),
       ...(trapArtUiTranslations[locale] ?? {}),
       ...(armorInventoryUiTranslations[locale] ?? {}),
@@ -887,6 +896,7 @@ const uiSupplementalTranslations = Object.fromEntries(
       ...(consumablesUiTranslations[locale] ?? {}),
       ...(campaignToolChestUiTranslations[locale] ?? {}),
       ...(appTourUiTranslations[locale] ?? {}),
+      ...(appTourMultiplayerUiTranslations[locale] ?? {}),
       ...(radioStationsUiTranslations[locale] ?? {}),
       ...(gasMaskUiTranslations[locale] ?? {}),
       ...(automaticInventoryUiTranslations[locale] ?? {}),

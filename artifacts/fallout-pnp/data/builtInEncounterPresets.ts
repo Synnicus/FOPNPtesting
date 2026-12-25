@@ -8,6 +8,7 @@ import {
   type ObstacleLibrary,
   type TacticalMap,
 } from './tacticalBoard.ts';
+import { defaultBackgroundSceneryForTerrain } from './backgroundScenery.ts';
 import { BUILT_IN_BATTLEFIELD_TERRAIN_PRESETS } from './battlefieldTerrainPresets.ts';
 
 const EMPTY_CATALOGS: EncounterPresetCatalogs = {
@@ -40,6 +41,7 @@ export const BUILT_IN_ENCOUNTER_PRESETS: EncounterPreset[] = BUILT_IN_BATTLEFIEL
     board: {
       ...createTacticalBoard(),
       terrainPresetId: terrain.id,
+      backgroundSceneryId: defaultBackgroundSceneryForTerrain(terrain.id),
     },
     crewLinks: {},
   };

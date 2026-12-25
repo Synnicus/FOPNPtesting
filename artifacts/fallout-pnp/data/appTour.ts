@@ -4,7 +4,8 @@ export type AppTourRoute =
   | '/(tabs)/characters'
   | '/(tabs)/bestiary'
   | '/(tabs)/equipment'
-  | '/(tabs)/campaign';
+  | '/(tabs)/campaign'
+  | '/(tabs)/multiplayer';
 
 export type AppTourLayer =
   | 'root'
@@ -41,6 +42,30 @@ export interface AppTourTopic {
   routes: { label: string; path: AppTourRoute }[];
   steps: AppTourStep[];
   requiresCombatants?: number;
+}
+
+export function prepareAppTourNextStep(
+  stepIndex: number,
+  stepCount: number,
+  step: AppTourStep | undefined,
+  targetId: string | undefined,
+  activateTarget: (id: string) => boolean,
+) {
+  const declaredTargets = [
+    ...(step?.target ? [step.target] : []),
+    ...(step?.targets ?? []),
+    ...(step?.fallbackTarget ? [step.fallbackTarget] : []),
+  ];
+  const isRouteNavigationTarget = !!step?.route && !!targetId?.startsWith('navigation.');
+  const actionInvoked = !!targetId
+    && (declaredTargets.includes(targetId) || isRouteNavigationTarget)
+    && activateTarget(targetId);
+  const waitsForAction = actionInvoked && !!step?.waitForAction;
+  return {
+    actionInvoked,
+    waitsForAction,
+    transition: waitsForAction ? null : advanceAppTourStep(stepIndex, stepCount),
+  };
 }
 
 export const APP_TOUR_TOPICS: AppTourTopic[] = [
@@ -154,6 +179,11 @@ export const APP_TOUR_TOPICS: AppTourTopic[] = [
         route: '/(tabs)/campaign',
         target: 'navigation.campaign',
       },
+      {
+        body: 'The Multiplayer tab lets you host or join sessions, auto-pair through a Discord Activity, assign characters, and set player permissions.',
+        route: '/(tabs)/multiplayer',
+        target: 'navigation.multiplayer',
+      },
     ],
   },
   {
@@ -264,6 +294,37 @@ export const APP_TOUR_TOPICS: AppTourTopic[] = [
       { body: 'Open a rule entry to read its details. Use the reference as a quick lookup while resolving a calculation or making a Game Master ruling.', target: 'campaign.quickRules' },
       { body: 'Campaign Options hold optional gameplay rules and app settings. Review each rule’s explanation before enabling it for your table.', target: 'campaign.options', waitForAction: 'campaign-options-opened' },
       { body: 'Vault Radio is optional music with its own volume and track controls. System Sounds control interface effects such as button sounds.', target: 'campaign-options.audio', layer: 'campaign-options-modal' },
+    ],
+  },
+  {
+    id: 'multiplayer',
+    title: 'Multiplayer & Discord Sessions',
+    routes: [{ label: 'OPEN MULTIPLAYER', path: '/(tabs)/multiplayer' }],
+    steps: [
+      {
+        body: 'The Multiplayer tab lets you host or join sessions, auto-pair through a Discord Activity, assign characters, and set player permissions.',
+        route: '/(tabs)/multiplayer',
+        target: 'navigation.multiplayer',
+      },
+      {
+        body: 'Host a peer-to-peer room with a passphrase, or join using the GM’s passphrase. In a Discord Activity, players can connect automatically through the shared voice channel.',
+        route: '/(tabs)/multiplayer',
+        target: 'multiplayer.session-setup',
+      },
+      {
+        body: 'The GM assigns a character to each connected player from the party roster. “Restrict Players to Assigned Character & Turn” limits each player to that character and its active turn.',
+        route: '/(tabs)/multiplayer',
+        targets: ['multiplayer.host-controls', 'multiplayer.party-roster'],
+      },
+      {
+        body: 'Combat Visualizer actions, token movement, and Fog of War are shared live. Vault Radio follows the GM’s playback state.',
+        route: '/(tabs)/multiplayer',
+        targets: ['multiplayer.live-snapshot', 'multiplayer.combat-visualizer'],
+      },
+      {
+        body: 'Custom artwork (Style Override) and optional local Fallout 3 / New Vegas game files are loaded separately on each player’s device.',
+        route: '/(tabs)/multiplayer',
+      },
     ],
   },
 ];

@@ -1,5 +1,5 @@
 import React, { createContext, useCallback, useContext, useMemo, useRef, useState } from 'react';
-import { advanceAppTourStep, APP_TOUR_TOPICS, type AppTourStep, type AppTourLayer } from '@/data/appTour';
+import { prepareAppTourNextStep, APP_TOUR_TOPICS, type AppTourStep, type AppTourLayer } from '@/data/appTour';
 
 export type TourScreen = 'confirm' | 'topics' | 'prerequisite' | 'lesson' | 'section-complete';
 export type TourLayer = AppTourLayer;
@@ -19,7 +19,7 @@ interface AppTourContextValue {
   stepIndex: number;
   targetRects: Readonly<Record<string, TourTargetRect>>;
   activeLayers: readonly TourLayer[];
-  registerTarget: (id: string, owner: object, rect: TourTargetRect | null) => void;
+  registerTarget: (id: string, owner: object, rect: TourTargetRect | null, activate?: () => void) => void;
   registerLayer: (layer: TourLayer, owner: object, visible: boolean, onDismiss?: () => void) => void;
   dismissLayer: (layer: TourLayer) => void;
   startTour: () => void;
@@ -28,7 +28,7 @@ interface AppTourContextValue {
   showPrerequisite: (topicId: string) => void;
   showTopics: () => void;
   previousStep: () => void;
-  nextStep: () => void;
+  nextStep: (targetId?: string) => void;
   completeAction: (actionId: string) => void;
   minimizeTour: () => void;
   resumeTour: () => void;
@@ -46,6 +46,7 @@ export function AppTourProvider({ children }: { children: React.ReactNode }) {
   const [targetRects, setTargetRects] = useState<Record<string, TourTargetRect>>({});
   const [activeLayers, setActiveLayers] = useState<TourLayer[]>([]);
   const targetOwners = useRef<Record<string, object>>({});
+  const targetActions = useRef<Record<string, () => void>>({});
   const layerOwners = useRef<Partial<Record<TourLayer, object>>>({});
   const layerDismissers = useRef<Partial<Record<TourLayer, () => void>>>({});
 
@@ -53,10 +54,12 @@ export function AppTourProvider({ children }: { children: React.ReactNode }) {
     id: string,
     owner: object,
     rect: TourTargetRect | null,
+    activate?: () => void,
   ) => {
     if (!rect) {
       if (targetOwners.current[id] !== owner) return;
       delete targetOwners.current[id];
+      delete targetActions.current[id];
       setTargetRects(current => {
         if (!current[id]) return current;
         const next = { ...current };
@@ -67,6 +70,8 @@ export function AppTourProvider({ children }: { children: React.ReactNode }) {
     }
 
     targetOwners.current[id] = owner;
+    if (activate) targetActions.current[id] = activate;
+    else delete targetActions.current[id];
     setTargetRects(current => {
       const previous = current[id];
       if (previous
@@ -164,14 +169,27 @@ export function AppTourProvider({ children }: { children: React.ReactNode }) {
     }
   }, [activeLayers, dismissLayer, stepIndex, topicId]);
 
-  const nextStep = useCallback(() => {
+  const nextStep = useCallback((targetId?: string) => {
     const topic = APP_TOUR_TOPICS.find(item => item.id === topicId);
     if (!topic) {
       setTopicId(null);
       setScreen('topics');
       return;
     }
-    const transition = advanceAppTourStep(stepIndex, topic.steps.length);
+    const prepared = prepareAppTourNextStep(
+      stepIndex,
+      topic.steps.length,
+      topic.steps[stepIndex],
+      targetId,
+      id => {
+        const activate = targetActions.current[id];
+        if (!activate) return false;
+        activate();
+        return true;
+      },
+    );
+    if (prepared.waitsForAction) return;
+    const transition = prepared.transition!;
     const currentLayer = topic.steps[stepIndex]?.layer;
     const nextLayer = transition.finished ? undefined : topic.steps[transition.stepIndex]?.layer;
     if (currentLayer && currentLayer !== nextLayer && activeLayers.includes(currentLayer)) {

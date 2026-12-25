@@ -1,7 +1,12 @@
 import React, { useState } from 'react';
-import { View } from 'react-native';
+import { Modal, ScrollView, View } from 'react-native';
+import { Feather } from '@expo/vector-icons';
 import { LocalizedText as Text, LocalizedTouchableOpacity as Touch } from '@/components/LocalizedText';
 import { useColors } from '@/hooks/useColors';
+import {
+  BACKGROUND_SCENERY_PRESETS,
+  resolveBackgroundSceneryId,
+} from '@/data/backgroundScenery';
 import { ColorControl } from './ModelColorPicker';
 import {
   DEFAULT_TACTICAL_LIGHTING_CONDITION, DEFAULT_TACTICAL_MOON_PHASE,
@@ -32,6 +37,7 @@ export default function SettingsPanel(props: {
   const c = useColors();
   const { board } = props;
   const [msg, setMsg] = useState('');
+  const [backgroundSceneryPickerOpen, setBackgroundSceneryPickerOpen] = useState(false);
   const set = (p: Partial<TacticalBoard>) => props.update(b => ({ ...b, ...p }));
   const resize = (dimension: 'columns' | 'rows', value: number) => {
     if (!Number.isInteger(value) || value < 10 || value > 200) return;
@@ -66,7 +72,10 @@ export default function SettingsPanel(props: {
     'blizzard_hurricane_tornado',
   ].includes(lightingCondition);
   const skyboxEnabled = board.skyboxEnabled !== false;
+  const backgroundSceneryId = resolveBackgroundSceneryId(board.backgroundSceneryId, board.terrainPresetId);
+  const selectedBackgroundScenery = BACKGROUND_SCENERY_PRESETS.find(preset => preset.id === backgroundSceneryId)!;
   const weatherLightingEnabled = board.weatherLightingEnabled !== false;
+  const atmosphericSoundEnabled = board.atmosphericSoundEnabled !== false;
   const fogEnabled = board.fogOfWarEnabled === true;
   const scenePenalty = tacticalLightingPenalty(lightingCondition, moonPhase);
   return (
@@ -200,6 +209,16 @@ export default function SettingsPanel(props: {
             testID="combat-map-skybox-toggle"
             onPress={() => set({ skyboxEnabled: !skyboxEnabled })}
           />
+          <View style={{ alignSelf: 'stretch' }}>
+            <Btn
+              icon="layers"
+              label={tr('BACKGROUND SCENERY: {0}', tr(selectedBackgroundScenery.label))}
+              disabled={!skyboxEnabled || props.isGM === false}
+              testID="combat-background-scenery-open"
+              a11y={tr('BACKGROUND SCENERY: {0}', tr(selectedBackgroundScenery.label))}
+              onPress={() => setBackgroundSceneryPickerOpen(true)}
+            />
+          </View>
           <Btn
             icon="cloud"
             label={tr('3D WEATHER & SOLAR LIGHTING')}
@@ -212,6 +231,15 @@ export default function SettingsPanel(props: {
           />
         </View>
         <Note>{tr('These switches affect 3D visuals only. Combat lighting penalties remain unchanged.')}</Note>
+        <Btn
+          icon={atmosphericSoundEnabled ? 'volume-2' : 'volume-x'}
+          label={tr('ATMOSPHERIC SOUND')}
+          active={atmosphericSoundEnabled}
+          disabled={props.isGM === false}
+          testID="combat-map-atmospheric-sound-toggle"
+          onPress={() => set({ atmosphericSoundEnabled: !atmosphericSoundEnabled })}
+        />
+        <Note>{tr('Procedural weather audio follows the selected weather and respects sound settings.')}</Note>
         <Label>{`${tr('TIME OF DAY')}: ${tr(automaticTimeOfDay[0].toUpperCase() + automaticTimeOfDay.slice(1))}`}</Label>
         <Label>{tr('MAP NORTH ORIENTATION')}</Label>
         <Row>
@@ -362,6 +390,108 @@ export default function SettingsPanel(props: {
         />
         <Note>{tr('In 3D, attacks focus on the attacker, follow the first projectile in slow motion, then hold an isometric view of the defender. The camera is inactive in 2D.')}</Note>
       </Section>
+      <Modal
+        visible={backgroundSceneryPickerOpen}
+        transparent
+        animationType="fade"
+        onRequestClose={() => setBackgroundSceneryPickerOpen(false)}
+        testID="background-scenery-picker"
+      >
+        <View style={{
+          flex: 1,
+          alignItems: 'center',
+          justifyContent: 'center',
+          paddingHorizontal: 14,
+          paddingVertical: 20,
+          backgroundColor: 'rgba(0,0,0,0.78)',
+        }}>
+          <View
+            accessibilityViewIsModal
+            style={{
+              width: '100%',
+              maxWidth: 560,
+              maxHeight: '86%',
+              overflow: 'hidden',
+              borderWidth: 1,
+              borderColor: c.primary,
+              borderRadius: 10,
+              backgroundColor: c.background,
+            }}
+          >
+            <View style={{
+              flexDirection: 'row',
+              alignItems: 'center',
+              gap: 10,
+              paddingHorizontal: 12,
+              paddingVertical: 10,
+              borderBottomWidth: 1,
+              borderBottomColor: c.border,
+              backgroundColor: c.card,
+            }}>
+              <View style={{ flex: 1, minWidth: 0 }}>
+                <Text
+                  accessibilityRole="header"
+                  style={{ color: c.primary, fontSize: 13, fontWeight: '900', letterSpacing: 0.8 }}
+                >
+                  {tr('SELECT BACKGROUND SCENERY')}
+                </Text>
+              </View>
+              <Btn
+                compact
+                square
+                icon="x"
+                a11y={tr('Close')}
+                testID="combat-background-scenery-close"
+                onPress={() => setBackgroundSceneryPickerOpen(false)}
+              />
+            </View>
+            <ScrollView
+              style={{ flexGrow: 0, flexShrink: 1 }}
+              contentContainerStyle={{ gap: 8, padding: 10 }}
+              keyboardShouldPersistTaps="handled"
+            >
+              {BACKGROUND_SCENERY_PRESETS.map(preset => {
+                const active = backgroundSceneryId === preset.id;
+                return (
+                  <Touch
+                    key={preset.id}
+                    testID={`combat-background-scenery-option-${preset.id}`}
+                    accessibilityRole="button"
+                    accessibilityLabel={`${tr(preset.label)}. ${tr(preset.description)}`}
+                    accessibilityState={{ selected: active }}
+                    onPress={() => {
+                      props.update(boardValue => ({ ...boardValue, backgroundSceneryId: preset.id }));
+                      setBackgroundSceneryPickerOpen(false);
+                    }}
+                    style={{
+                      minHeight: 64,
+                      flexDirection: 'row',
+                      alignItems: 'center',
+                      gap: 10,
+                      paddingHorizontal: 11,
+                      paddingVertical: 9,
+                      borderWidth: 1,
+                      borderColor: active ? c.primary : c.border,
+                      borderRadius: 8,
+                      backgroundColor: active ? c.primary + '18' : c.card,
+                    }}
+                  >
+                    <Feather name={active ? 'check-circle' : 'circle'} size={18} color={active ? c.primary : c.mutedForeground} />
+                    <View style={{ flex: 1, minWidth: 0, gap: 3 }}>
+                      <Text style={{ color: active ? c.primary : c.text, fontSize: 11, fontWeight: '800' }}>
+                        {tr(preset.label)}
+                      </Text>
+                      <Text style={{ color: c.mutedForeground, fontSize: 10, lineHeight: 15 }}>
+                        {tr(preset.description)}
+                      </Text>
+                    </View>
+                  </Touch>
+                );
+              })}
+            </ScrollView>
+          </View>
+        </View>
+      </Modal>
     </View>
   );
 }

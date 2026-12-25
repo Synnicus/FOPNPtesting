@@ -35,7 +35,9 @@ test('weather stays board-scaled, vertically falls, contrasts on both ground ton
   assert.match(atmosphere, /Math\.tan\(THREE\.MathUtils\.degToRad\(motion\.windTiltDegrees\)\) \* fallSpeed/);
   assert.match(atmosphere, /const slateRain = new THREE\.Color\('#42545b'\)/);
   assert.match(atmosphere, /const phosphorRain = new THREE\.Color\('#c2d8d4'\)/);
-  assert.match(atmosphere, /vertexColors: true,[\s\S]*?opacity: 0\.62/);
+  assert.match(atmosphere, /vertexColors: true,[\s\S]*?opacity: 0\.78/);
+  assert.match(atmosphere, /writeRainStreakVertices\([\s\S]*?velocities\[index \* 3\]/);
+  assert.match(atmosphere, /depthTest: false,[\s\S]*?fog: false/);
   assert.match(atmosphere, /field\.object\.position\.x = centerX/);
   assert.match(atmosphere, /field\.object\.position\.z = centerZ/);
   assert.match(board3d, /updateWeatherParticles\(runtime\.weatherParticles, deltaSeconds, pose\.x, pose\.z\)/);

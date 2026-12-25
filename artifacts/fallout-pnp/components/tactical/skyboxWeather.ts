@@ -9,6 +9,7 @@ import {
   type TacticalWeatherPreset,
   type TacticalWeatherPresetId,
 } from '../../data/combatLighting.ts';
+import { buildBackgroundScenery } from './backgroundScenery3d.ts';
 
 export interface SkyboxWeatherOptions {
   width: number;
@@ -18,6 +19,8 @@ export interface SkyboxWeatherOptions {
   timeOfDay: TacticalTimeOfDay;
   lightingCondition: TacticalLightingCondition;
   weatherPresetId?: TacticalWeatherPresetId;
+  backgroundSceneryId?: unknown;
+  terrainPresetId?: unknown;
   moonPhase: TacticalMoonPhase;
   northDirection: number;
   skyboxEnabled: boolean;
@@ -62,6 +65,7 @@ export interface SkyboxWeatherScene {
   skirt: THREE.Mesh | null;
   particles: WeatherParticleState | null;
   lighting: AtmosphereLighting;
+  skyMaterial: THREE.MeshBasicMaterial | null;
 }
 
 interface SkyPalette {
@@ -80,7 +84,6 @@ interface SkyPalette {
   keyIntensity: number;
   fillColor: string;
   fillIntensity: number;
-  sunElevation: number;
   fogDensity: number;
 }
 
@@ -89,31 +92,31 @@ const SKY_PALETTES: Record<TacticalTimeOfDay, SkyPalette> = {
     zenith: '#27364f', horizon: '#d98555', ridge: '#392b2b', ridgeHighlight: '#684336',
     star: '#f5dfbd', sun: '#ffc47e', moon: '#c7d7f0', fog: '#a7755d', ground: '#51412f',
     ambientColor: '#f0b186', ambientIntensity: 0.38, keyColor: '#ffc18b', keyIntensity: 1.2,
-    fillColor: '#e7a981', fillIntensity: 0.24, sunElevation: 10, fogDensity: 0.0032,
+    fillColor: '#e7a981', fillIntensity: 0.24, fogDensity: 0.0032,
   },
   day: {
     zenith: '#367b98', horizon: '#b6c6a0', ridge: '#353a2d', ridgeHighlight: '#59634b',
     star: '#fff1cf', sun: '#fff1b7', moon: '#d6e5f2', fog: '#aebc9e', ground: '#5c5038',
     ambientColor: '#fff0cf', ambientIntensity: 0.56, keyColor: '#fff1d1', keyIntensity: 1.55,
-    fillColor: '#d8e0cf', fillIntensity: 0.3, sunElevation: 72, fogDensity: 0.0015,
+    fillColor: '#d8e0cf', fillIntensity: 0.3, fogDensity: 0.0015,
   },
   sunset: {
     zenith: '#302c51', horizon: '#df764c', ridge: '#34272e', ridgeHighlight: '#714535',
     star: '#ffdfbd', sun: '#ffb66f', moon: '#c7d7f0', fog: '#a66a56', ground: '#4f3a30',
     ambientColor: '#d88d71', ambientIntensity: 0.32, keyColor: '#ff9a67', keyIntensity: 1.02,
-    fillColor: '#c58d91', fillIntensity: 0.2, sunElevation: 8, fogDensity: 0.0038,
+    fillColor: '#c58d91', fillIntensity: 0.2, fogDensity: 0.0038,
   },
   dusk: {
     zenith: '#1d253b', horizon: '#805b68', ridge: '#292938', ridgeHighlight: '#514052',
     star: '#d9d8e8', sun: '#e5a071', moon: '#c6d9ee', fog: '#665563', ground: '#343432',
     ambientColor: '#a18fa9', ambientIntensity: 0.25, keyColor: '#ba8e9e', keyIntensity: 0.52,
-    fillColor: '#8193a7', fillIntensity: 0.18, sunElevation: 2, fogDensity: 0.0044,
+    fillColor: '#8193a7', fillIntensity: 0.18, fogDensity: 0.0044,
   },
   night: {
     zenith: '#08111d', horizon: '#283b4c', ridge: '#121d27', ridgeHighlight: '#263b48',
     star: '#dbe9f5', sun: '#a9c9df', moon: '#b9d5f2', fog: '#243847', ground: '#202a2b',
     ambientColor: '#8297ae', ambientIntensity: 0.18, keyColor: '#abc8e5', keyIntensity: 0.32,
-    fillColor: '#7088a2', fillIntensity: 0.12, sunElevation: 24, fogDensity: 0.0036,
+    fillColor: '#7088a2', fillIntensity: 0.12, fogDensity: 0.0036,
   },
 };
 
@@ -128,6 +131,151 @@ function lerpColor(a: string, b: string, amount: number): THREE.Color {
 function smoothstep(value: number, min: number, max: number): number {
   const t = clamp((value - min) / Math.max(0.0001, max - min), 0, 1);
   return t * t * (3 - 2 * t);
+}
+
+export type MoonVisualPhase = TacticalMoonPhase | 'half';
+
+export interface MoonVisualState {
+  visible: boolean;
+  illuminatedFraction: number;
+  earthshineOpacity: number;
+  phaseAngleDegrees: number;
+}
+
+export function sunElevationDegrees(timeOfDay: TacticalTimeOfDay): number {
+  const elevations: Record<TacticalTimeOfDay, number> = {
+    dawn: 5,
+    day: 72,
+    sunset: 4,
+    dusk: -5,
+    night: -18,
+  };
+  return elevations[timeOfDay];
+}
+
+export function sunPositionForTimeOfDay(
+  timeOfDay: TacticalTimeOfDay,
+  northDirection: number,
+  radius = 1,
+): { x: number; y: number; z: number; azimuthDegrees: number; elevationDegrees: number } {
+  const azimuthDegrees = tacticalCelestialAzimuth(timeOfDay, northDirection);
+  const elevationDegrees = sunElevationDegrees(timeOfDay);
+  const azimuth = THREE.MathUtils.degToRad(azimuthDegrees);
+  const elevation = THREE.MathUtils.degToRad(elevationDegrees);
+  const horizontal = Math.cos(elevation) * radius;
+  return {
+    x: Math.sin(azimuth) * horizontal,
+    y: Math.sin(elevation) * radius,
+    z: -Math.cos(azimuth) * horizontal,
+    azimuthDegrees,
+    elevationDegrees,
+  };
+}
+
+export function moonPhaseVisualState(phase: MoonVisualPhase): MoonVisualState {
+  const phaseAngleDegrees: Record<MoonVisualPhase, number> = {
+    none: 0,
+    new: 180,
+    crescent: 130,
+    half: 90,
+    full: 0,
+  };
+  const phaseAngle = THREE.MathUtils.degToRad(phaseAngleDegrees[phase]);
+  return {
+    visible: phase !== 'none',
+    illuminatedFraction: (1 + Math.cos(phaseAngle)) / 2,
+    earthshineOpacity: phase === 'new' ? 0.17 : 0.025,
+    phaseAngleDegrees: phaseAngleDegrees[phase],
+  };
+}
+
+function createCircleMaskTexture(size: number, softEdge: number): THREE.DataTexture {
+  const data = new Uint8Array(size * size * 4);
+  for (let y = 0; y < size; y++) {
+    for (let x = 0; x < size; x++) {
+      const nx = ((x + 0.5) / size) * 2 - 1;
+      const ny = ((y + 0.5) / size) * 2 - 1;
+      const radius = Math.hypot(nx, ny);
+      const alpha = Math.round(clamp((1 + softEdge - radius) / softEdge, 0, 1) * 255);
+      const offset = (y * size + x) * 4;
+      data[offset] = 255;
+      data[offset + 1] = 255;
+      data[offset + 2] = 255;
+      data[offset + 3] = alpha;
+    }
+  }
+  const texture = new THREE.DataTexture(data, size, size, THREE.RGBAFormat);
+  texture.magFilter = THREE.LinearFilter;
+  texture.minFilter = THREE.LinearFilter;
+  texture.colorSpace = THREE.SRGBColorSpace;
+  texture.needsUpdate = true;
+  return texture;
+}
+
+function createRadialGlowTexture(size: number): THREE.DataTexture {
+  const data = new Uint8Array(size * size * 4);
+  for (let y = 0; y < size; y++) {
+    for (let x = 0; x < size; x++) {
+      const nx = ((x + 0.5) / size) * 2 - 1;
+      const ny = ((y + 0.5) / size) * 2 - 1;
+      const radius = Math.hypot(nx, ny);
+      const alpha = Math.round(Math.pow(clamp(1 - radius, 0, 1), 2.4) * 255);
+      const offset = (y * size + x) * 4;
+      data[offset] = 255;
+      data[offset + 1] = 255;
+      data[offset + 2] = 255;
+      data[offset + 3] = alpha;
+    }
+  }
+  const texture = new THREE.DataTexture(data, size, size, THREE.RGBAFormat);
+  texture.magFilter = THREE.LinearFilter;
+  texture.minFilter = THREE.LinearFilter;
+  texture.colorSpace = THREE.SRGBColorSpace;
+  texture.needsUpdate = true;
+  return texture;
+}
+
+function createMoonTexture(phase: MoonVisualPhase): THREE.DataTexture {
+  const size = 128;
+  const state = moonPhaseVisualState(phase);
+  const angle = THREE.MathUtils.degToRad(state.phaseAngleDegrees);
+  const lightX = Math.sin(angle);
+  const lightZ = Math.cos(angle);
+  const data = new Uint8Array(size * size * 4);
+  for (let y = 0; y < size; y++) {
+    for (let x = 0; x < size; x++) {
+      const nx = ((x + 0.5) / size) * 2 - 1;
+      const ny = 1 - ((y + 0.5) / size) * 2;
+      const radiusSquared = nx * nx + ny * ny;
+      const radius = Math.sqrt(radiusSquared);
+      const edge = clamp((1.015 - radius) * 55, 0, 1);
+      const z = Math.sqrt(Math.max(0, 1 - radiusSquared));
+      const illuminated = smoothstep(nx * lightX + z * lightZ, -0.08, 0.08);
+      const rim = smoothstep(radius, 0.72, 0.98);
+      const dark = [43, 61, 78];
+      const light = [226, 237, 244];
+      const newMoonColor = [139, 176, 202];
+      const offset = (y * size + x) * 4;
+      if (phase === 'new') {
+        const strength = 0.3 + rim * 0.7;
+        data[offset] = Math.round(newMoonColor[0] * strength);
+        data[offset + 1] = Math.round(newMoonColor[1] * strength);
+        data[offset + 2] = Math.round(newMoonColor[2] * strength);
+        data[offset + 3] = Math.round(edge * state.earthshineOpacity * (0.38 + rim * 0.62) * 255);
+      } else {
+        data[offset] = Math.round(dark[0] + (light[0] - dark[0]) * illuminated);
+        data[offset + 1] = Math.round(dark[1] + (light[1] - dark[1]) * illuminated);
+        data[offset + 2] = Math.round(dark[2] + (light[2] - dark[2]) * illuminated);
+        data[offset + 3] = Math.round(edge * (0.14 + illuminated * 0.86) * 255);
+      }
+    }
+  }
+  const texture = new THREE.DataTexture(data, size, size, THREE.RGBAFormat);
+  texture.magFilter = THREE.LinearFilter;
+  texture.minFilter = THREE.LinearFilter;
+  texture.colorSpace = THREE.SRGBColorSpace;
+  texture.needsUpdate = true;
+  return texture;
 }
 
 function deterministicUnit(seed: number): number {
@@ -187,12 +335,18 @@ function makeSkyDome(
   timeOfDay: TacticalTimeOfDay,
   moonPhase: TacticalMoonPhase,
   northDirection: number,
-): THREE.Group {
+): { group: THREE.Group; material: THREE.MeshBasicMaterial } {
   const group = new THREE.Group();
   group.name = 'procedural-skybox';
+  const skyMaterial = new THREE.MeshBasicMaterial({
+    vertexColors: true,
+    side: THREE.BackSide,
+    depthWrite: false,
+    fog: false,
+  });
   const dome = new THREE.Mesh(
     new THREE.SphereGeometry(radius, 48, 24),
-    new THREE.MeshBasicMaterial({ vertexColors: true, side: THREE.BackSide, depthWrite: false, fog: false }),
+    skyMaterial,
   );
   dome.position.set(centerX, 0, centerZ);
   const positions = dome.geometry.attributes.position;
@@ -233,97 +387,138 @@ function makeSkyDome(
     })));
   }
 
-  const relativeAzimuth = tacticalCelestialAzimuth(timeOfDay, northDirection);
-  const azimuth = THREE.MathUtils.degToRad(relativeAzimuth);
-  const elevation = THREE.MathUtils.degToRad(palette.sunElevation);
   const celestialRadius = radius * 0.94;
-  const celestial = new THREE.Mesh(
-    new THREE.SphereGeometry(Math.max(2, radius * 0.0045), 16, 12),
-    new THREE.MeshBasicMaterial({
-      color: timeOfDay === 'night' ? palette.moon : palette.sun,
+  const addGlowSprite = (color: string, size: number, opacity: number, map: THREE.Texture) => {
+    const sprite = new THREE.Sprite(new THREE.SpriteMaterial({
+      map,
+      color,
       transparent: true,
-      opacity: timeOfDay === 'night' && moonPhase === 'none' ? 0 : 0.92,
+      opacity,
+      depthTest: false,
       depthWrite: false,
       fog: false,
-    }),
-  );
-  celestial.position.set(
-    centerX + Math.sin(azimuth) * Math.cos(elevation) * celestialRadius,
-    Math.sin(elevation) * celestialRadius,
-    centerZ - Math.cos(azimuth) * Math.cos(elevation) * celestialRadius,
-  );
-  group.add(celestial);
-  return group;
+      toneMapped: false,
+      blending: THREE.AdditiveBlending,
+    }));
+    sprite.scale.set(size, size, 1);
+    sprite.renderOrder = 30;
+    group.add(sprite);
+    return sprite;
+  };
+  const sunElevation = sunElevationDegrees(timeOfDay);
+  if (sunElevation >= 0) {
+    const sun = sunPositionForTimeOfDay(timeOfDay, northDirection, celestialRadius);
+    const sunPoint = new THREE.Vector3(centerX + sun.x, sun.y, centerZ + sun.z);
+    const sunGlow = addGlowSprite(palette.sun, radius * 0.16, 0.7, createRadialGlowTexture(96));
+    sunGlow.name = 'sun-corona';
+    sunGlow.position.copy(sunPoint);
+    const sunDisc = addGlowSprite('#ffffff', radius * 0.035, 1, createCircleMaskTexture(64, 0.035));
+    sunDisc.name = 'sun-disc';
+    sunDisc.position.copy(sunPoint);
+    sunDisc.renderOrder = 31;
+  }
+
+  const moonState = moonPhaseVisualState(moonPhase);
+  if (moonState.visible && (timeOfDay === 'dusk' || timeOfDay === 'night')) {
+    const moonAzimuth = THREE.MathUtils.degToRad(tacticalCelestialAzimuth(timeOfDay, northDirection));
+    const moonElevationDegrees = timeOfDay === 'dusk' ? 14 : 48;
+    const moonElevation = THREE.MathUtils.degToRad(moonElevationDegrees);
+    const moonPoint = new THREE.Vector3(
+      centerX + Math.sin(moonAzimuth) * Math.cos(moonElevation) * celestialRadius,
+      Math.sin(moonElevation) * celestialRadius,
+      centerZ - Math.cos(moonAzimuth) * Math.cos(moonElevation) * celestialRadius,
+    );
+    const moonGlow = addGlowSprite(palette.moon, radius * 0.11, moonPhase === 'new' ? 0.2 : 0.3, createRadialGlowTexture(80));
+    moonGlow.position.copy(moonPoint);
+    moonGlow.name = 'moon-corona';
+    const moon = new THREE.Sprite(new THREE.SpriteMaterial({
+      map: createMoonTexture(moonPhase),
+      color: '#ffffff',
+      transparent: true,
+      depthTest: false,
+      depthWrite: false,
+      fog: false,
+      toneMapped: false,
+    }));
+    moon.name = 'moon-phase-disc';
+    moon.scale.set(radius * 0.04, radius * 0.04, 1);
+    moon.position.copy(moonPoint);
+    moon.renderOrder = 31;
+    group.add(moon);
+  }
+  return { group, material: skyMaterial };
 }
 
-function makeRidgeRing(centerX: number, centerZ: number, radius: number, palette: SkyPalette): THREE.Group {
-  const group = new THREE.Group();
-  group.name = 'distant-wasteland-ridge';
-  const segments = 128;
-  const innerRadius = radius;
-  const outerRadius = radius + Math.max(14, radius * 0.08);
-  const positions: number[] = [];
-  const colors: number[] = [];
-  const indices: number[] = [];
-  const addVertex = (x: number, y: number, z: number, color: THREE.Color) => {
-    positions.push(x, y, z);
-    colors.push(color.r, color.g, color.b);
-    return positions.length / 3 - 1;
-  };
-  const baseColor = new THREE.Color(palette.ridge);
-  const peakColor = new THREE.Color(palette.ridgeHighlight);
-  for (let index = 0; index < segments; index++) {
-    const a0 = index / segments * Math.PI * 2;
-    const a1 = (index + 1) / segments * Math.PI * 2;
-    const height0 = 8 + (0.5 + 0.5 * Math.sin(index * 0.37) * Math.cos(index * 0.113)) * 28;
-    const height1 = 8 + (0.5 + 0.5 * Math.sin((index + 1) * 0.37) * Math.cos((index + 1) * 0.113)) * 28;
-    const color0 = baseColor.clone().lerp(peakColor, height0 / 42);
-    const color1 = baseColor.clone().lerp(peakColor, height1 / 42);
-    const innerBase0 = addVertex(centerX + Math.cos(a0) * innerRadius, -1, centerZ + Math.sin(a0) * innerRadius, baseColor);
-    const innerTop0 = addVertex(centerX + Math.cos(a0) * innerRadius, height0, centerZ + Math.sin(a0) * innerRadius, color0);
-    const innerTop1 = addVertex(centerX + Math.cos(a1) * innerRadius, height1, centerZ + Math.sin(a1) * innerRadius, color1);
-    const innerBase1 = addVertex(centerX + Math.cos(a1) * innerRadius, -1, centerZ + Math.sin(a1) * innerRadius, baseColor);
-    indices.push(innerBase0, innerTop0, innerTop1, innerBase0, innerTop1, innerBase1);
+type Vec3Tuple = readonly [number, number, number];
 
-    const outerBase0 = addVertex(centerX + Math.cos(a0) * outerRadius, -1, centerZ + Math.sin(a0) * outerRadius, baseColor);
-    const outerBase1 = addVertex(centerX + Math.cos(a1) * outerRadius, -1, centerZ + Math.sin(a1) * outerRadius, baseColor);
-    const outerTop1 = addVertex(centerX + Math.cos(a1) * outerRadius, height1 * 0.72, centerZ + Math.sin(a1) * outerRadius, color1);
-    const outerTop0 = addVertex(centerX + Math.cos(a0) * outerRadius, height0 * 0.72, centerZ + Math.sin(a0) * outerRadius, color0);
-    indices.push(outerBase0, outerBase1, outerTop1, outerBase0, outerTop1, outerTop0);
-
-    const crestInner0 = addVertex(centerX + Math.cos(a0) * innerRadius, height0, centerZ + Math.sin(a0) * innerRadius, color0);
-    const crestOuter0 = addVertex(centerX + Math.cos(a0) * outerRadius, height0 * 0.72, centerZ + Math.sin(a0) * outerRadius, color0);
-    const crestOuter1 = addVertex(centerX + Math.cos(a1) * outerRadius, height1 * 0.72, centerZ + Math.sin(a1) * outerRadius, color1);
-    const crestInner1 = addVertex(centerX + Math.cos(a1) * innerRadius, height1, centerZ + Math.sin(a1) * innerRadius, color1);
-    indices.push(crestInner0, crestOuter0, crestOuter1, crestInner0, crestOuter1, crestInner1);
+function writeRainStreakVertices(
+  target: Float32Array,
+  targetOffset: number,
+  originX: number,
+  originY: number,
+  originZ: number,
+  velocityX: number,
+  velocityY: number,
+  velocityZ: number,
+  length: number,
+  halfWidth: number,
+): void {
+  const speed = Math.hypot(velocityX, velocityY, velocityZ) || 1;
+  const directionX = velocityX / speed;
+  const directionY = velocityY / speed;
+  const directionZ = velocityZ / speed;
+  let sideX = directionY;
+  let sideY = -directionX;
+  let sideZ = 0;
+  const sideLength = Math.hypot(sideX, sideY, sideZ);
+  if (sideLength < 1e-6) {
+    sideX = 1;
+    sideY = 0;
+    sideZ = 0;
+  } else {
+    sideX /= sideLength;
+    sideY /= sideLength;
   }
-  const geometry = new THREE.BufferGeometry();
-  geometry.setAttribute('position', new THREE.Float32BufferAttribute(positions, 3));
-  geometry.setAttribute('color', new THREE.Float32BufferAttribute(colors, 3));
-  geometry.setIndex(indices);
-  geometry.computeVertexNormals();
-  group.add(new THREE.Mesh(geometry, new THREE.MeshStandardMaterial({
-    vertexColors: true,
-    roughness: 1,
-    metalness: 0,
-    side: THREE.DoubleSide,
-  })));
+  const tailX = originX - directionX * length;
+  const tailY = originY - directionY * length;
+  const tailZ = originZ - directionZ * length;
+  target.set([
+    originX + sideX * halfWidth, originY + sideY * halfWidth, originZ + sideZ * halfWidth,
+    tailX + sideX * halfWidth, tailY + sideY * halfWidth, tailZ + sideZ * halfWidth,
+    originX - sideX * halfWidth, originY - sideY * halfWidth, originZ - sideZ * halfWidth,
+    tailX - sideX * halfWidth, tailY - sideY * halfWidth, tailZ - sideZ * halfWidth,
+  ], targetOffset);
+}
 
-  for (let index = 0; index < 28; index++) {
-    const angle = index / 28 * Math.PI * 2;
-    const height = 4 + deterministicUnit(index + 901) * 20;
-    const width = 3 + deterministicUnit(index + 1701) * 6;
-    const depth = 3 + deterministicUnit(index + 2701) * 5;
-    const ruin = new THREE.Mesh(
-      new THREE.BoxGeometry(width, height, depth),
-      new THREE.MeshStandardMaterial({ color: palette.ridge, roughness: 1, metalness: 0 }),
-    );
-    const distance = outerRadius + deterministicUnit(index + 3001) * 8;
-    ruin.position.set(centerX + Math.cos(angle) * distance, height / 2 - 0.5, centerZ + Math.sin(angle) * distance);
-    ruin.rotation.y = -angle + deterministicUnit(index + 4001) * 0.5;
-    group.add(ruin);
-  }
-  return group;
+/** Two narrow rain rails whose projected angle exactly follows the particle velocity. */
+export function rainStreakVertices(
+  origin: Vec3Tuple,
+  velocity: Vec3Tuple,
+  length: number,
+  halfWidth = 0.012,
+): number[] {
+  const output = new Float32Array(12);
+  writeRainStreakVertices(
+    output,
+    0,
+    origin[0],
+    origin[1],
+    origin[2],
+    velocity[0],
+    velocity[1],
+    velocity[2],
+    length,
+    halfWidth,
+  );
+  return Array.from(output);
+}
+
+export function rainParticleCount(intensity: number): number {
+  return Math.round(220 + 2100 * Math.pow(clamp(intensity, 0, 1), 1.5));
+}
+
+export function snowParticleCount(intensity: number): number {
+  return Math.round(450 + 1250 * clamp(intensity, 0, 1));
 }
 
 function particleField(
@@ -342,7 +537,7 @@ function particleField(
   const renderedColors = isRain ? new Float32Array(count * 12) : null;
   const slateRain = new THREE.Color('#42545b');
   const phosphorRain = new THREE.Color('#c2d8d4');
-  const rainLength = 0.76;
+  const rainLength = clamp(motion.fallSpeed * 0.045, 0.72, 1.8);
   const windAngle = THREE.MathUtils.degToRad(motion.windAngleDegrees);
   const windX = Math.cos(windAngle);
   const windZ = Math.sin(windAngle);
@@ -379,12 +574,18 @@ function particleField(
     }
     if (isRain) {
       const positionOffset = index * 12;
-      renderedPositions.set([
-        x - 0.025, y, z,
-        x - 0.025, y + rainLength, z,
-        x + 0.025, y, z,
-        x + 0.025, y + rainLength * 0.78, z,
-      ], positionOffset);
+      writeRainStreakVertices(
+        renderedPositions,
+        positionOffset,
+        x,
+        y,
+        z,
+        velocities[index * 3],
+        velocities[index * 3 + 1],
+        velocities[index * 3 + 2],
+        rainLength,
+        0.012,
+      );
       const colorOffset = index * 12;
       slateRain.toArray(renderedColors!, colorOffset);
       slateRain.toArray(renderedColors!, colorOffset + 3);
@@ -404,8 +605,9 @@ function particleField(
       color: '#ffffff',
       vertexColors: true,
       transparent: true,
-      opacity: 0.62,
+      opacity: 0.78,
       depthWrite: false,
+      fog: false,
       toneMapped: false,
     })
     : new THREE.PointsMaterial({
@@ -454,13 +656,13 @@ function makeWeatherParticles(
 
   switch (preset.particleType) {
     case 'rain':
-      make('rain', Math.round(70 + 270 * preset.intensity), 71, preset.particleColor);
+      make('rain', rainParticleCount(preset.intensity), 71, preset.particleColor);
       break;
     case 'dust':
       make('dust', Math.round(50 + 240 * preset.intensity), 127, preset.particleColor);
       break;
     case 'snow':
-      make('snow', Math.round(100 + 200 * preset.intensity), 41, preset.particleColor);
+      make('snow', snowParticleCount(preset.intensity), 41, preset.particleColor);
       break;
     case 'radstorm':
       make('radstorm', Math.round((legacy ? 180 : 140) + (legacy ? 120 : 240) * preset.intensity), 211, preset.particleColor);
@@ -493,6 +695,7 @@ export function buildSkyboxWeather(options: SkyboxWeatherOptions): SkyboxWeather
   const horizonRadius = clamp(maxDimension * 1.8, 180, 260);
   const skyRadius = clamp(maxDimension * 4, 500, 920);
   let skirt: THREE.Mesh | null = null;
+  let skyMaterial: THREE.MeshBasicMaterial | null = null;
 
   if (options.skyboxEnabled) {
     const skirtWidth = Math.max(options.width * 16, (horizonRadius + 32) * 2);
@@ -523,12 +726,24 @@ export function buildSkyboxWeather(options: SkyboxWeatherOptions): SkyboxWeather
         transparent: true,
         opacity: 0.88,
         depthTest: false,
+        depthWrite: false,
+        fog: false,
       }),
     );
     boundary.name = 'playable-board-boundary';
+    boundary.renderOrder = 1000;
     group.add(boundary);
-    group.add(makeRidgeRing(options.centerX, options.centerZ, horizonRadius, palette));
-    group.add(makeSkyDome(
+    group.add(buildBackgroundScenery({
+      sceneryId: options.backgroundSceneryId,
+      terrainPresetId: options.terrainPresetId,
+      centerX: options.centerX,
+      centerZ: options.centerZ,
+      referenceRadius: horizonRadius,
+      ridgeColor: palette.ridge,
+      ridgeHighlightColor: palette.ridgeHighlight,
+      horizonColor: palette.horizon,
+    }));
+    const sky = makeSkyDome(
       palette,
       options.centerX,
       options.centerZ,
@@ -536,7 +751,9 @@ export function buildSkyboxWeather(options: SkyboxWeatherOptions): SkyboxWeather
       options.timeOfDay,
       options.moonPhase,
       options.northDirection,
-    ));
+    );
+    group.add(sky.group);
+    skyMaterial = sky.material;
   }
 
   const weather = options.weatherLightingEnabled
@@ -545,7 +762,10 @@ export function buildSkyboxWeather(options: SkyboxWeatherOptions): SkyboxWeather
   group.add(weather.group);
 
   const azimuth = THREE.MathUtils.degToRad(tacticalCelestialAzimuth(options.timeOfDay, options.northDirection));
-  const elevation = THREE.MathUtils.degToRad(palette.sunElevation);
+  const lightElevationDegrees = options.timeOfDay === 'night'
+    ? (options.moonPhase === 'none' ? 18 : 48)
+    : sunElevationDegrees(options.timeOfDay);
+  const elevation = THREE.MathUtils.degToRad(lightElevationDegrees);
   const lightRadius = Math.max(100, maxDimension * 1.35);
   const moonIntensity: Record<TacticalMoonPhase, number> = {
     none: 0,
@@ -586,7 +806,7 @@ export function buildSkyboxWeather(options: SkyboxWeatherOptions): SkyboxWeather
     ),
     shadowsEnabled: options.weatherLightingEnabled,
   };
-  return { group, skirt, particles: weather.state, lighting };
+  return { group, skirt, particles: weather.state, lighting, skyMaterial };
 }
 
 export function applyBuiltInTerrainToSkirt(
@@ -640,20 +860,23 @@ export function updateWeatherParticles(
       if (field.origins[offset + 2] > field.bounds) field.origins[offset + 2] = -field.bounds;
       if (field.origins[offset + 2] < -field.bounds) field.origins[offset + 2] = field.bounds;
       const outputOffset = index * (isRain ? 12 : 3);
-      positions[outputOffset] = field.origins[offset];
-      positions[outputOffset + 1] = field.origins[offset + 1];
-      positions[outputOffset + 2] = field.origins[offset + 2];
       if (isRain) {
-        positions[outputOffset] -= 0.025;
-        positions[outputOffset + 3] = field.origins[offset] - 0.025;
-        positions[outputOffset + 4] = field.origins[offset + 1] + field.lineLength;
-        positions[outputOffset + 5] = field.origins[offset + 2];
-        positions[outputOffset + 6] = field.origins[offset] + 0.025;
-        positions[outputOffset + 7] = field.origins[offset + 1];
-        positions[outputOffset + 8] = field.origins[offset + 2];
-        positions[outputOffset + 9] = field.origins[offset] + 0.025;
-        positions[outputOffset + 10] = field.origins[offset + 1] + field.lineLength * 0.78;
-        positions[outputOffset + 11] = field.origins[offset + 2];
+        writeRainStreakVertices(
+          positions,
+          outputOffset,
+          field.origins[offset],
+          field.origins[offset + 1],
+          field.origins[offset + 2],
+          field.velocities[offset],
+          field.velocities[offset + 1],
+          field.velocities[offset + 2],
+          field.lineLength,
+          0.012,
+        );
+      } else {
+        positions[outputOffset] = field.origins[offset];
+        positions[outputOffset + 1] = field.origins[offset + 1];
+        positions[outputOffset + 2] = field.origins[offset + 2];
       }
     }
     attribute.needsUpdate = true;

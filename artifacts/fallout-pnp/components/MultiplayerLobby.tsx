@@ -15,6 +15,7 @@ import Fo3LobbyCard from '@/components/Fo3LobbyCard';
 import { useMultiplayer } from '@/context/MultiplayerContext';
 import { SpeakingIndicator } from '@/components/PlayerNameplate';
 import { normalizePassphrase } from '@/data/discordSession';
+import { AppTourTarget } from '@/components/AppTourTarget';
 
 function statusLabel(status: string, peerCount: number) {
   if (status === 'hosting') return `HOSTING · ${peerCount} PEER${peerCount === 1 ? '' : 'S'}`;
@@ -80,11 +81,17 @@ function SmallButton({ label, onPress, testID, active = false, destructive = fal
   );
 }
 
-function Section({ title, children }: { title: string; children: React.ReactNode }) {
+function Section({ title, children, tourTargetId }: { title: string; children: React.ReactNode; tourTargetId?: string }) {
   const c = useColors();
   return (
     <View style={{ padding: 10, borderWidth: 1, borderColor: c.border, borderRadius: c.radius, marginTop: 9, gap: 6 }}>
-      <Text style={{ color: c.primary, fontSize: 10, fontFamily: 'Inter_700Bold', letterSpacing: 1 }}>{title}</Text>
+      {tourTargetId ? (
+        <AppTourTarget id={tourTargetId}>
+          <Text style={{ color: c.primary, fontSize: 10, fontFamily: 'Inter_700Bold', letterSpacing: 1 }}>{title}</Text>
+        </AppTourTarget>
+      ) : (
+        <Text style={{ color: c.primary, fontSize: 10, fontFamily: 'Inter_700Bold', letterSpacing: 1 }}>{title}</Text>
+      )}
       {children}
     </View>
   );
@@ -259,7 +266,7 @@ export default function MultiplayerLobby() {
 
             {!m.role ? (
               <>
-                <Section title="START A SESSION">
+                <Section title="START A SESSION" tourTargetId="multiplayer.session-setup">
                   <Text style={{ color: c.mutedForeground, fontSize: 10, lineHeight: 15 }}>
                     Host state stays on this device. Peers connect directly with encrypted WebRTC; public relays only help peers find each other.
                   </Text>
@@ -290,7 +297,8 @@ export default function MultiplayerLobby() {
               </>
             ) : (
               <>
-                <Section title={m.role === 'host' ? 'GM HOST CONTROLS' : 'SESSION CONNECTION'}>
+                <Section title={m.role === 'host' ? 'GM HOST CONTROLS' : 'SESSION CONNECTION'}
+                  tourTargetId={m.role === 'host' ? 'multiplayer.host-controls' : undefined}>
                   <Text style={{ color: c.foreground, fontSize: 10 }}>{m.role === 'host' ? 'Your local campaign is authoritative. Player messages are private to you and the player who sent them.' : 'The GM is authoritative. Your local campaign remains unchanged.'}</Text>
                   {m.passphrase ? <Text style={{ color: c.mutedForeground, fontSize: 9 }}>SESSION PASSPHRASE</Text> : null}
                   {m.roomCode ? <Text testID="multiplayer-room-code-display" selectable style={{ color: c.primary, fontFamily: 'Inter_700Bold', fontSize: 16, letterSpacing: 1.2, marginTop: 3 }}>{m.roomCode}</Text> : null}
@@ -348,7 +356,7 @@ export default function MultiplayerLobby() {
                   <SmallButton label="LEAVE SESSION" testID="multiplayer-leave" destructive onPress={() => void run(m.leaveSession)} />
                 </Section>
 
-                <Section title={`PARTY ROSTER · ${m.peers.length + 1}`}>
+                <Section title={`PARTY ROSTER · ${m.peers.length + 1}`} tourTargetId="multiplayer.party-roster">
                   <View style={{ flexDirection: 'row', gap: 8, paddingBottom: 5, borderBottomWidth: 1, borderBottomColor: c.border }}>
                     <Text style={{ flex: 1, color: c.primary, fontSize: 9, fontFamily: 'Inter_700Bold', letterSpacing: 0.6 }}>SESSION PLAYER</Text>
                     <Text style={{ flex: 1, color: c.primary, fontSize: 9, fontFamily: 'Inter_700Bold', letterSpacing: 0.6 }}>PLAYER CHARACTER</Text>
@@ -463,7 +471,7 @@ export default function MultiplayerLobby() {
                 </Section>
 
                 {m.role === 'host' && m.snapshot && (
-                  <Section title={`LIVE CAMPAIGN SNAPSHOT · ${m.snapshot.campaignName}`}>
+                  <Section title={`LIVE CAMPAIGN SNAPSHOT · ${m.snapshot.campaignName}`} tourTargetId="multiplayer.live-snapshot">
                     <Text style={{ color: c.foreground, fontSize: 10 }}>Round {m.snapshot.round} · {m.snapshot.activeMapName}{m.snapshot.combatActive ? ' · Combat active' : ''}</Text>
                     {m.snapshot.characters.slice(0, 12).map(character => (
                       <Text key={character.id} style={{ color: c.foreground, fontSize: 9 }}>
@@ -503,7 +511,7 @@ export default function MultiplayerLobby() {
                         </>
                       ) : <Text style={{ color: c.mutedForeground, fontSize: 10 }}>Ask the GM to assign your character from the party roster.</Text>}
                     </Section>
-                    <Section title="COMBAT VISUALIZER">
+                    <Section title="COMBAT VISUALIZER" tourTargetId="multiplayer.combat-visualizer">
                       <Text style={{ color: c.mutedForeground, fontSize: 9 }}>
                         Open the host’s interactive tactical board for 2D or 3D viewing, camera controls, and your assigned character’s turn actions.
                       </Text>
@@ -515,7 +523,7 @@ export default function MultiplayerLobby() {
                       )}
                     </Section>
                     {m.snapshot && (
-                      <Section title="LIVE CAMPAIGN SNAPSHOT">
+                      <Section title="LIVE CAMPAIGN SNAPSHOT" tourTargetId="multiplayer.live-snapshot">
                         <Text style={{ color: c.foreground, fontSize: 10 }}>{m.snapshot.campaignName} · Round {m.snapshot.round}{m.snapshot.combatActive ? ' · COMBAT ACTIVE' : ''}</Text>
                         <Text style={{ color: c.mutedForeground, fontSize: 9 }}>
                           {m.snapshot.activeMapName} · {m.snapshot.characters.length} combatants · {m.snapshot.tokens.length} token positions · {m.snapshot.combatLog.length} recent log entries

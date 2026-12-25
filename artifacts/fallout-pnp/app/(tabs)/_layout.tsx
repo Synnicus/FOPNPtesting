@@ -1,4 +1,4 @@
-import { Tabs } from 'expo-router';
+import { Tabs, useRouter, type Href } from 'expo-router';
 import { Feather } from '@expo/vector-icons';
 import { useColors } from '@/hooks/useColors';
 import { Platform, useWindowDimensions } from 'react-native';
@@ -10,6 +10,7 @@ import { AppTourTarget } from '@/components/AppTourTarget';
 import { useMobileWebLandscape } from '@/hooks/useMobileWebLandscape';
 
 export default function TabLayout() {
+  const router = useRouter();
   const colors = useColors();
   const insets = useSafeAreaInsets();
   const { locale } = useLocalization();
@@ -46,9 +47,18 @@ export default function TabLayout() {
   };
   const activeTint = colors.primary;
   const inactiveTint = colors.mutedForeground;
-  const tourIcon = (id: string, name: 'crosshair' | 'users' | 'book-open' | 'tool' | 'archive', color: string, size: number) => (
+  const tabRoutes: Record<'combat' | 'characters' | 'bestiary' | 'equipment' | 'campaign' | 'multiplayer', Href> = {
+    combat: '/(tabs)',
+    characters: '/(tabs)/characters',
+    bestiary: '/(tabs)/bestiary',
+    equipment: '/(tabs)/equipment',
+    campaign: '/(tabs)/campaign',
+    multiplayer: '/(tabs)/multiplayer',
+  };
+  const tourIcon = (id: keyof typeof tabRoutes, name: 'crosshair' | 'users' | 'book-open' | 'tool' | 'archive' | 'radio', color: string, size: number) => (
     <AppTourTarget
       id={`navigation.${id}`}
+      onActivate={() => router.navigate(tabRoutes[id])}
       style={{ width: size + 8, height: size + 8, alignItems: 'center', justifyContent: 'center' }}
     >
       <Feather name={name} size={size} color={color} />
@@ -62,7 +72,7 @@ export default function TabLayout() {
       <Tabs.Screen name="bestiary" options={{ title: translateText('Bestiary', locale), tabBarAccessibilityLabel: translateText('Bestiary', locale), tabBarIcon: ({ color, size }) => tourIcon('bestiary', 'book-open', color, size) }} />
       <Tabs.Screen name="equipment" options={{ title: translateText('Equipment', locale), tabBarAccessibilityLabel: translateText('Equipment', locale), tabBarIcon: ({ color, size }) => tourIcon('equipment', 'tool', color, size) }} />
       <Tabs.Screen name="campaign" options={{ title: translateText('Campaign', locale), tabBarAccessibilityLabel: translateText('Campaign', locale), tabBarIcon: ({ color, size }) => tourIcon('campaign', 'archive', color, size) }} />
-      <Tabs.Screen name="multiplayer" options={{ title: translateText('Multiplayer', locale), tabBarAccessibilityLabel: translateText('Multiplayer', locale), tabBarIcon: ({ color, size }) => <Feather name="radio" size={size} color={color} /> }} />
+      <Tabs.Screen name="multiplayer" options={{ title: translateText('Multiplayer', locale), tabBarAccessibilityLabel: translateText('Multiplayer', locale), tabBarIcon: ({ color, size }) => tourIcon('multiplayer', 'radio', color, size) }} />
     </Tabs>
   );
 }

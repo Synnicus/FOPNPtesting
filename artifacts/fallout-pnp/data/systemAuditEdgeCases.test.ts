@@ -87,6 +87,13 @@ import {
   type ObstacleLibrary,
   type TacticalMap,
 } from './tacticalBoard.ts';
+import {
+  BACKGROUND_SCENERY_PRESETS,
+  defaultBackgroundSceneryForTerrain,
+  isBackgroundSceneryId,
+  resolveBackgroundSceneryId,
+} from './backgroundScenery.ts';
+import { BUILT_IN_ENCOUNTER_PRESETS } from './builtInEncounterPresets.ts';
 import { CONSUMABLE_TEMPLATES, resolveCustomConsumableUse, progressCustomEffect, describeConsumableMechanics, isConsumableMechanics } from './customConsumableEffects.ts';
 import { isCustomConsumableRecord } from './consumables.ts';
 import {
@@ -106,7 +113,16 @@ import {
   tacticalTimeOfDayForWeatherPreset,
   type TacticalWeatherPresetId,
 } from './combatLighting.ts';
-import { buildSkyboxWeather } from '../components/tactical/skyboxWeather.ts';
+import {
+  buildSkyboxWeather,
+  moonPhaseVisualState,
+  rainParticleCount,
+  rainStreakVertices,
+  snowParticleCount,
+  sunPositionForTimeOfDay,
+} from '../components/tactical/skyboxWeather.ts';
+import { buildBackgroundScenery } from '../components/tactical/backgroundScenery3d.ts';
+import { atmosphericSoundProfileForPreset } from '../components/tactical/weatherAudio.ts';
 import {
   applyValidatedDelta, buildSyncBoardView, diffBoardView, isSyncBoardView,
 } from './multiplayerSync.ts';
@@ -115,7 +131,7 @@ import {
   accumulateFogBrushCells, clearFogBrushStrokeBuffer, computeBoardFogState, createFogBrushStrokeBuffer,
   fogBrushFootprint, fogCellKey, paintFogCells, perceptionVisionBonus, takeFogBrushBatch,
 } from './fogOfWar.ts';
-import { advanceAppTourStep, APP_TOUR_TOPICS } from './appTour.ts';
+import { advanceAppTourStep, prepareAppTourNextStep, APP_TOUR_TOPICS } from './appTour.ts';
 import { createVehicleInitiativeEntry, syncVehicleInitiativeEntries } from './initiativeSync.ts';
 import { normalizeCampaignOptions } from './campaignOptions.ts';
 import { buildReplica } from './replicaState.ts';
@@ -1393,6 +1409,14 @@ test('weather presets emit distinct particles and apply their configured wind an
     weatherPresetId: 'rad_storm',
   });
   assert.equal(radStormScene.lighting.fog?.color.getHexString(), '71b947');
+  assert.equal(radStormScene.lighting.fog?.density, 0.022);
+  const visibleBoundary = radStormScene.group.getObjectByName('playable-board-boundary') as unknown as {
+    material: { fog: boolean; depthTest: boolean };
+    renderOrder: number;
+  };
+  assert.equal(visibleBoundary.material.fog, false);
+  assert.equal(visibleBoundary.material.depthTest, false);
+  assert.equal(visibleBoundary.renderOrder, 1000);
   assert.ok(radStormScene.lighting.ambientColor.g > radStormScene.lighting.ambientColor.r);
   assert.ok(radStormScene.lighting.skyBackground.g > radStormScene.lighting.skyBackground.r);
 
@@ -1400,16 +1424,170 @@ test('weather presets emit distinct particles and apply their configured wind an
   const calmRain = TACTICAL_WEATHER_PRESETS.find(preset => preset.id === 'light_rain')!;
   assert.equal(calmRain.windTiltDegrees, 0);
   assert.ok(windyRain.windTiltDegrees > 45, 'hurricane rain is angled sharply across the board');
+  assert.ok(rainParticleCount(1) > rainParticleCount(0.3) * 3, 'heavy rain sharply increases visible streak density');
+  assert.ok(snowParticleCount(1) > snowParticleCount(0.35), 'blizzards use denser flakes than light snow');
+});
+
+test('rain streak geometry follows the configured 3D velocity vector', () => {
+  const vertical = rainStreakVertices([2, 10, 4], [0, -12, 0], 1);
+  const verticalDx = vertical[3] - vertical[0];
+  const verticalDy = vertical[4] - vertical[1];
+  const verticalDz = vertical[5] - vertical[2];
+  assert.ok(Math.abs(verticalDx) < 0.0001);
+  assert.ok(verticalDy > 0);
+  assert.ok(Math.abs(verticalDz) < 0.0001);
+
+  const angle = 38 * Math.PI / 180;
+  const tilt = 64 * Math.PI / 180;
+  const fallSpeed = 30;
+  const horizontalSpeed = Math.tan(tilt) * fallSpeed;
+  const hurricane = rainStreakVertices([
+    0, 20, 0,
+  ], [
+    Math.cos(angle) * horizontalSpeed,
+    -fallSpeed,
+    Math.sin(angle) * horizontalSpeed,
+  ], 1);
+  const dx = hurricane[3] - hurricane[0];
+  const dy = hurricane[4] - hurricane[1];
+  const dz = hurricane[5] - hurricane[2];
+  assert.ok(Math.abs(Math.abs(dx / dy) - Math.abs(Math.cos(angle) * Math.tan(tilt))) < 0.001);
+  assert.ok(Math.abs(Math.abs(dz / dy) - Math.abs(Math.sin(angle) * Math.tan(tilt))) < 0.001);
+});
+
+test('sun placement and moon phase artwork reflect time, north, and selected phase', () => {
+  const dawn = sunPositionForTimeOfDay('dawn', 0);
+  const day = sunPositionForTimeOfDay('day', 0);
+  const sunset = sunPositionForTimeOfDay('sunset', 0);
+  const night = sunPositionForTimeOfDay('night', 0);
+  assert.ok(dawn.x > 0 && dawn.elevationDegrees > 0, 'sun rises low in the east');
+  assert.ok(day.y > 0.9, 'daytime sun is high above the battlefield');
+  assert.ok(sunset.x < 0 && sunset.elevationDegrees > 0, 'sun sets low in the west');
+  assert.ok(night.y < 0, 'nighttime sun stays below the horizon');
+  assert.equal(sunPositionForTimeOfDay('dawn', 90).azimuthDegrees, 180, 'map north rotates celestial bearings');
+
+  const none = moonPhaseVisualState('none');
+  const newMoon = moonPhaseVisualState('new');
+  const crescent = moonPhaseVisualState('crescent');
+  const half = moonPhaseVisualState('half');
+  const full = moonPhaseVisualState('full');
+  assert.equal(none.visible, false);
+  assert.equal(newMoon.visible, true);
+  assert.ok(newMoon.illuminatedFraction < 0.01 && newMoon.earthshineOpacity > 0.1);
+  assert.ok(crescent.illuminatedFraction > 0.1 && crescent.illuminatedFraction < 0.3);
+  assert.equal(half.illuminatedFraction, 0.5);
+  assert.equal(full.illuminatedFraction, 1);
+
+  const dayScene = buildSkyboxWeather({
+    width: 18, depth: 14, centerX: 8.5, centerZ: 6.5,
+    timeOfDay: 'day', lightingCondition: 'clear_sunny', moonPhase: 'none', northDirection: 0,
+    skyboxEnabled: true, weatherLightingEnabled: true,
+    themeBackground: '#170E02', themeCard: '#24180a', themeAccent: '#98bd55',
+  });
+  const nightScene = buildSkyboxWeather({
+    width: 18, depth: 14, centerX: 8.5, centerZ: 6.5,
+    timeOfDay: 'night', lightingCondition: 'clear_sunny', moonPhase: 'full', northDirection: 0,
+    skyboxEnabled: true, weatherLightingEnabled: true,
+    themeBackground: '#170E02', themeCard: '#24180a', themeAccent: '#98bd55',
+  });
+  assert.ok(dayScene.group.getObjectByName('sun-disc'));
+  assert.ok(dayScene.group.getObjectByName('sun-corona'));
+  assert.ok(nightScene.group.getObjectByName('moon-phase-disc'));
+  assert.ok(nightScene.group.getObjectByName('moon-corona'));
+});
+
+test('procedural atmosphere sound profiles map rain, wind, snow, radiation, and thunder by preset', () => {
+  const lightRain = atmosphericSoundProfileForPreset('light_rain');
+  const downpour = atmosphericSoundProfileForPreset('downpour');
+  const dustStorm = atmosphericSoundProfileForPreset('dust_storm');
+  const radStorm = atmosphericSoundProfileForPreset('rad_storm');
+  const blizzard = atmosphericSoundProfileForPreset('blizzard');
+  const clear = atmosphericSoundProfileForPreset('clear_sunny');
+  assert.ok(downpour.rain > lightRain.rain);
+  assert.ok(dustStorm.wind > 0 && !dustStorm.geigerClicks);
+  assert.ok(radStorm.geigerClicks && radStorm.thunder && radStorm.wind > 0);
+  assert.ok(blizzard.snowfall > 0 && blizzard.wind > 0);
+  assert.deepEqual(clear, { rain: 0, wind: 0, snowfall: 0, geigerClicks: false, thunder: false });
+});
+
+test('background scenery builds three parallax layers for all six localized presets', () => {
+  assert.deepEqual(BACKGROUND_SCENERY_PRESETS.map(preset => preset.id), [
+    'layered-rolling-hills',
+    'blasted-out-city',
+    'canyon-mesas',
+    'irradiated-swamp-dead-woods',
+    'mountain-peaks',
+    'open-desert-flats',
+  ]);
+  assert.equal(resolveBackgroundSceneryId(undefined, 'blasted-city'), 'blasted-out-city');
+  assert.equal(resolveBackgroundSceneryId(undefined, 'irradiated-swamp'), 'irradiated-swamp-dead-woods');
+  assert.equal(resolveBackgroundSceneryId('invalid-scenery', 'cracked-desert'), 'layered-rolling-hills');
+  assert.equal(isBackgroundSceneryId('mountain-peaks'), true);
+  assert.equal(isBackgroundSceneryId('not-a-scenery'), false);
+
+  for (const preset of BACKGROUND_SCENERY_PRESETS) {
+    const scenery = buildBackgroundScenery({
+      sceneryId: preset.id,
+      centerX: 40,
+      centerZ: 30,
+      referenceRadius: 120,
+      ridgeColor: '#353a2d',
+      ridgeHighlightColor: '#59634b',
+      horizonColor: '#b6c6a0',
+    });
+    assert.equal(scenery.name, `background-scenery-${preset.id}`);
+    const layers = scenery.children as THREE.Group[];
+    assert.deepEqual(layers.map(layer => layer.name), [
+      'background-scenery-layer-near',
+      'background-scenery-layer-mid',
+      'background-scenery-layer-far',
+    ]);
+    const layerData = layers.map(layer => layer.userData as {
+      radius: number;
+      elevation: number;
+      opacity: number;
+      haze: number;
+      sceneryId: string;
+    });
+    assert.ok(layerData[0].radius < layerData[1].radius && layerData[1].radius < layerData[2].radius);
+    assert.ok(layerData[0].elevation < layerData[1].elevation && layerData[1].elevation < layerData[2].elevation);
+    assert.ok(layerData[0].opacity > layerData[1].opacity && layerData[1].opacity > layerData[2].opacity);
+    assert.ok(layerData[0].haze < layerData[1].haze && layerData[1].haze < layerData[2].haze);
+    assert.ok(layerData.every(layer => layer.sceneryId === preset.id));
+    const ridge = layers[0].children.find(child => child.name === 'scenery-near-ridge-band') as THREE.Mesh;
+    assert.ok(ridge?.material instanceof THREE.MeshStandardMaterial);
+    assert.equal((ridge.material as THREE.MeshStandardMaterial).fog, true);
+    if (preset.id === 'blasted-out-city') {
+      assert.ok(layers[0].children.some(child => child.name === 'scenery-city-broken-overpasses'));
+      assert.ok(layers[0].children.some(child => child.name === 'scenery-city-hollow-frames'));
+    } else if (preset.id === 'canyon-mesas') {
+      assert.ok(layers[0].children.some(child => child.name === 'scenery-canyon-flat-plateaus'));
+    } else if (preset.id === 'irradiated-swamp-dead-woods') {
+      assert.ok(layers[0].children.some(child => child.name === 'scenery-deadwood-twisted-branches'));
+    } else if (preset.id === 'mountain-peaks') {
+      assert.ok(layers[0].children.some(child => child.name === 'scenery-mountain-jagged-ridges'));
+    }
+  }
 });
 
 test('new TacticalBoard atmosphere defaults survive JSON and multiplayer board serialization', () => {
   const board = createTacticalBoard();
   assert.deepEqual(
-    [board.skyboxEnabled, board.weatherLightingEnabled, board.timeOfDay, board.northDirection, board.weatherPresetId],
-    [true, true, 'day', 0, 'clear_sunny'],
+    [
+      board.skyboxEnabled,
+      board.backgroundSceneryId,
+      board.weatherLightingEnabled,
+      board.atmosphericSoundEnabled,
+      board.timeOfDay,
+      board.northDirection,
+      board.weatherPresetId,
+    ],
+    [true, 'layered-rolling-hills', true, true, 'day', 0, 'clear_sunny'],
   );
   const serializedBoard = JSON.parse(JSON.stringify(board));
   assert.equal(isTacticalBoard(serializedBoard), true);
+  assert.equal(isTacticalBoard({ ...board, atmosphericSoundEnabled: 'enabled' }), false);
+  assert.equal(isTacticalBoard({ ...board, backgroundSceneryId: 'invalid-scenery' }), false);
   const view = buildSyncBoardView({
     map: { id: 'atmosphere-map', name: 'Atmosphere Map', board },
     library: [],
@@ -1417,9 +1595,21 @@ test('new TacticalBoard atmosphere defaults survive JSON and multiplayer board s
   }).view;
   assert.equal(isSyncBoardView(view), true);
   assert.deepEqual(
-    [view.board.skyboxEnabled, view.board.weatherLightingEnabled, view.board.timeOfDay, view.board.northDirection, view.board.weatherPresetId],
-    [true, true, 'day', 0, 'clear_sunny'],
+    [
+      view.board.skyboxEnabled,
+      view.board.backgroundSceneryId,
+      view.board.weatherLightingEnabled,
+      view.board.atmosphericSoundEnabled,
+      view.board.timeOfDay,
+      view.board.northDirection,
+      view.board.weatherPresetId,
+    ],
+    [true, 'layered-rolling-hills', true, true, 'day', 0, 'clear_sunny'],
   );
+  assert.equal(isSyncBoardView({
+    ...view,
+    board: { ...view.board, backgroundSceneryId: 'unknown-scenery' },
+  }), false);
   const rotatedView = buildSyncBoardView({
     map: {
       id: 'atmosphere-map',
@@ -1430,6 +1620,8 @@ test('new TacticalBoard atmosphere defaults survive JSON and multiplayer board s
         northDirection: 90,
         weatherPresetId: 'rad_storm',
         lightingCondition: 'downpour_dust_storm_flare',
+        atmosphericSoundEnabled: false,
+        backgroundSceneryId: 'mountain-peaks',
       },
     },
     library: [],
@@ -1439,10 +1631,33 @@ test('new TacticalBoard atmosphere defaults survive JSON and multiplayer board s
   assert.equal(delta?.board?.timeOfDay, 'sunset');
   assert.equal(delta?.board?.northDirection, 90);
   assert.equal(delta?.board?.weatherPresetId, 'rad_storm');
+  assert.equal(delta?.board?.atmosphericSoundEnabled, false);
+  assert.equal(delta?.board?.backgroundSceneryId, 'mountain-peaks');
   const applied = delta ? applyValidatedDelta(view, delta) : null;
   assert.equal(applied?.board.timeOfDay, 'sunset');
   assert.equal(applied?.board.northDirection, 90);
   assert.equal(applied?.board.weatherPresetId, 'rad_storm');
+  assert.equal(applied?.board.atmosphericSoundEnabled, false);
+  assert.equal(applied?.board.backgroundSceneryId, 'mountain-peaks');
+});
+
+test('built-in encounter scenery mapping survives standalone encounter JSON export and import', () => {
+  assert.deepEqual(
+    BUILT_IN_ENCOUNTER_PRESETS.map(preset => preset.map.board.backgroundSceneryId),
+    [
+      defaultBackgroundSceneryForTerrain('cracked-desert'),
+      defaultBackgroundSceneryForTerrain('blasted-city'),
+      defaultBackgroundSceneryForTerrain('irradiated-swamp'),
+    ],
+  );
+  for (const preset of BUILT_IN_ENCOUNTER_PRESETS) {
+    assert.equal(isTacticalBoard(preset.map.board), true);
+    const imported = parseEncounterPresetImport(createEncounterPresetExport(preset).json);
+    assert.equal(imported.ok, true);
+    if (imported.ok) {
+      assert.equal(imported.preset.map.board.backgroundSceneryId, preset.map.board.backgroundSceneryId);
+    }
+  }
 });
 
 test('movement mode is shared and grid mode snaps tokens to nearest free in-bounds cells', () => {
@@ -1652,6 +1867,7 @@ test('tutorial targets, routes, actions, and step progression stay connected', (
     '../components/CombatVisualizerModal.tsx',
     '../components/ManualQuickRulesReference.tsx',
     '../components/AppTourOverlay.tsx',
+    '../components/MultiplayerLobby.tsx',
     '../context/AppTourContext.tsx',
   ];
   const sources = sourcePaths.map(readSource);
@@ -1665,7 +1881,7 @@ test('tutorial targets, routes, actions, and step progression stay connected', (
 
   const tabsSource = readSource('../app/(tabs)/_layout.tsx');
   assert.match(tabsSource, /id=\{`navigation\.\$\{id\}`\}/);
-  for (const id of ['combat', 'characters', 'bestiary', 'equipment', 'campaign']) {
+  for (const id of ['combat', 'characters', 'bestiary', 'equipment', 'campaign', 'multiplayer']) {
     assert.ok(tabsSource.includes(`tourIcon('${id}'`), `navigation target ${id} is registered`);
     targets.add(`navigation.${id}`);
   }
@@ -1680,6 +1896,17 @@ test('tutorial targets, routes, actions, and step progression stay connected', (
   const campaignToolsSource = readSource('../components/CampaignToolsPanel.tsx');
   assert.match(campaignToolsSource, /id=\{`campaign-tools\.\$\{kind\}`\}/);
   for (const kind of ['loot', 'encounters']) targets.add(`campaign-tools.${kind}`);
+  const multiplayerSource = readSource('../components/MultiplayerLobby.tsx');
+  for (const id of [
+    'multiplayer.session-setup',
+    'multiplayer.host-controls',
+    'multiplayer.party-roster',
+    'multiplayer.live-snapshot',
+    'multiplayer.combat-visualizer',
+  ]) {
+    assert.ok(multiplayerSource.includes(id), `multiplayer tutorial target ${id} is mounted`);
+    targets.add(id);
+  }
 
   const campaignRouteFiles: Record<string, string> = {
     '/': '../app/index.tsx',
@@ -1688,6 +1915,7 @@ test('tutorial targets, routes, actions, and step progression stay connected', (
     '/(tabs)/bestiary': '../app/(tabs)/bestiary.tsx',
     '/(tabs)/equipment': '../app/(tabs)/equipment.tsx',
     '/(tabs)/campaign': '../app/(tabs)/campaign.tsx',
+    '/(tabs)/multiplayer': '../app/(tabs)/multiplayer.tsx',
   };
   const assertRouteExists = (route: string, label: string) => {
     const file = campaignRouteFiles[route];
@@ -1746,6 +1974,65 @@ test('tutorial targets, routes, actions, and step progression stay connected', (
   }
   assert.ok(steps.length > 0);
   assert.match(uiSource, /testID="app-tour-previous"/, 'lesson controls expose a Back/All Topics path');
+
+  const campaignTabs = APP_TOUR_TOPICS.find(topic => topic.id === 'start-here');
+  assert.ok(campaignTabs?.steps.some(step =>
+    step.route === '/(tabs)/multiplayer' && step.target === 'navigation.multiplayer'),
+  'Campaign & Tabs reaches and highlights Multiplayer');
+  const multiplayerTopic = APP_TOUR_TOPICS.at(-1);
+  assert.equal(multiplayerTopic?.id, 'multiplayer', 'the dedicated Multiplayer tutorial is last');
+  assert.deepEqual(
+    multiplayerTopic?.steps.map(step => step.body),
+    [
+      'The Multiplayer tab lets you host or join sessions, auto-pair through a Discord Activity, assign characters, and set player permissions.',
+      'Host a peer-to-peer room with a passphrase, or join using the GM’s passphrase. In a Discord Activity, players can connect automatically through the shared voice channel.',
+      'The GM assigns a character to each connected player from the party roster. “Restrict Players to Assigned Character & Turn” limits each player to that character and its active turn.',
+      'Combat Visualizer actions, token movement, and Fog of War are shared live. Vault Radio follows the GM’s playback state.',
+      'Custom artwork (Style Override) and optional local Fallout 3 / New Vegas game files are loaded separately on each player’s device.',
+    ],
+  );
+
+  const multiplayerLocaleCatalog = JSON.parse(
+    readFileSync(new URL('./locales/app-tour-multiplayer.json', import.meta.url), 'utf8'),
+  ) as { keys: string[] } & Record<string, string[]>;
+  const existingTourCatalog = JSON.parse(
+    readFileSync(new URL('./locales/app-tour.json', import.meta.url), 'utf8'),
+  ) as { keys: string[] } & Record<string, string[]>;
+  const supportedLocales = Object.keys(existingTourCatalog).filter(locale => locale !== 'keys').sort();
+  assert.deepEqual(Object.keys(multiplayerLocaleCatalog).filter(locale => locale !== 'keys').sort(), supportedLocales);
+  for (const locale of supportedLocales) {
+    assert.equal(multiplayerLocaleCatalog[locale]?.length, multiplayerLocaleCatalog.keys.length, `${locale} has every multiplayer tutorial translation`);
+    assert.ok(multiplayerLocaleCatalog[locale]?.every(value => value.trim().length > 0), `${locale} translations are non-empty`);
+  }
+  for (const text of [
+    multiplayerTopic?.title,
+    ...((multiplayerTopic?.steps ?? []).map(step => step.body)),
+    campaignTabs?.steps.find(step => step.target === 'navigation.multiplayer')?.body,
+  ]) {
+    assert.ok(text && multiplayerLocaleCatalog.keys.includes(text), `tutorial copy has a localized entry: ${text}`);
+  }
+
+  const actionOrder: string[] = [];
+  const actionStep = { body: 'Go to Multiplayer', route: '/(tabs)/multiplayer' as const, target: 'navigation.multiplayer' };
+  const actionPlan = prepareAppTourNextStep(0, 2, actionStep, 'navigation.multiplayer', id => {
+    actionOrder.push(`activate:${id}`);
+    return true;
+  });
+  if (actionPlan.transition) actionOrder.push('advance');
+  assert.deepEqual(actionOrder, ['activate:navigation.multiplayer', 'advance']);
+  assert.deepEqual(actionPlan.transition, { stepIndex: 1, finished: false });
+  const waitingActionPlan = prepareAppTourNextStep(
+    0,
+    2,
+    { ...actionStep, waitForAction: 'campaign-ready' },
+    'navigation.multiplayer',
+    id => {
+      actionOrder.push(`wait:${id}`);
+      return true;
+    },
+  );
+  assert.equal(waitingActionPlan.waitsForAction, true);
+  assert.equal(waitingActionPlan.transition, null, 'an action-driven step waits for its real completion event');
 });
 
 test('campaign currency conversions preserve the built-in barter rates', () => {
@@ -2191,6 +2478,9 @@ test('every supported locale has a complete non-empty base catalog and translate
   const weatherPresetData = JSON.parse(
     readFileSync(new URL('weather-presets-ui.json', localeDirectory), 'utf8'),
   ) as { keys: string[] } & Record<string, string[]>;
+  const backgroundSceneryData = JSON.parse(
+    readFileSync(new URL('background-scenery-ui.json', localeDirectory), 'utf8'),
+  ) as { keys: string[] } & Record<string, string[]>;
   const capsWalletUiData = JSON.parse(
     readFileSync(new URL('caps-wallet-ui.json', localeDirectory), 'utf8'),
   ) as { keys: string[] } & Record<string, string[]>;
@@ -2253,6 +2543,7 @@ test('every supported locale has a complete non-empty base catalog and translate
       ['character art UI', characterArtData],
       ['movement mode UI', movementModeData],
       ['weather preset UI', weatherPresetData],
+      ['background scenery UI', backgroundSceneryData],
       ['Caps Wallet UI', capsWalletUiData],
       ['trap artwork UI', trapArtUiData],
       ['armor inventory UI', armorInventoryUiData],
@@ -2267,8 +2558,8 @@ test('every supported locale has a complete non-empty base catalog and translate
         if (catalogName === 'Caps Wallet UI') {
           assert.notEqual(translated, source, `${locale} translates Caps Wallet label “${source}”`);
         }
-        if (catalogName === 'weather preset UI') {
-          assert.notEqual(translated, source, `${locale} translates weather preset “${source}”`);
+        if (catalogName === 'weather preset UI' || catalogName === 'background scenery UI') {
+          assert.notEqual(translated, source, `${locale} translates ${catalogName} label “${source}”`);
         }
         if (catalogName === 'trap artwork UI' || catalogName === 'armor inventory UI'
           || catalogName === 'price and shop UI') {
@@ -2288,9 +2579,12 @@ test('every supported locale has a complete non-empty base catalog and translate
   assert.equal(new Set(spreadsheetUiData.keys).size, spreadsheetUiData.keys.length, 'spreadsheet UI keys are unique');
   assert.equal(new Set(vehicleTurnOptionData.keys).size, vehicleTurnOptionData.keys.length, 'vehicle turn option keys are unique');
   assert.equal(new Set(lightingAtmosphereData.keys).size, lightingAtmosphereData.keys.length, 'lighting and atmosphere keys are unique');
+  assert.ok(lightingAtmosphereData.keys.includes('ATMOSPHERIC SOUND'));
+  assert.ok(lightingAtmosphereData.keys.includes('Procedural weather audio follows the selected weather and respects sound settings.'));
   assert.equal(new Set(characterArtData.keys).size, characterArtData.keys.length, 'character art UI keys are unique');
   assert.equal(new Set(movementModeData.keys).size, movementModeData.keys.length, 'movement mode UI keys are unique');
   assert.equal(new Set(weatherPresetData.keys).size, weatherPresetData.keys.length, 'weather preset keys are unique');
+  assert.equal(new Set(backgroundSceneryData.keys).size, backgroundSceneryData.keys.length, 'background scenery keys are unique');
   assert.equal(new Set(trapArtUiData.keys).size, trapArtUiData.keys.length, 'trap artwork keys are unique');
   assert.equal(new Set(armorInventoryUiData.keys).size, armorInventoryUiData.keys.length, 'armor inventory keys are unique');
   assert.equal(new Set(priceShopUiData.keys).size, priceShopUiData.keys.length, 'price and shop UI keys are unique');

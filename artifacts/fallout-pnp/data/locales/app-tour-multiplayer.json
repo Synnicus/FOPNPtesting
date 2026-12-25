@@ -1,0 +1,98 @@
+{
+  "keys": [
+    "The Multiplayer tab lets you host or join sessions, auto-pair through a Discord Activity, assign characters, and set player permissions.",
+    "Multiplayer & Discord Sessions",
+    "Host a peer-to-peer room with a passphrase, or join using the GM’s passphrase. In a Discord Activity, players can connect automatically through the shared voice channel.",
+    "The GM assigns a character to each connected player from the party roster. “Restrict Players to Assigned Character & Turn” limits each player to that character and its active turn.",
+    "Combat Visualizer actions, token movement, and Fog of War are shared live. Vault Radio follows the GM’s playback state.",
+    "Custom artwork (Style Override) and optional local Fallout 3 / New Vegas game files are loaded separately on each player’s device."
+  ],
+  "fr": [
+    "L’onglet Multijoueur permet d’héberger ou de rejoindre des sessions, de se connecter automatiquement dans une activité Discord, d’attribuer des personnages et de définir les permissions des joueurs.",
+    "Multijoueur et sessions Discord",
+    "Hébergez une salle pair-à-pair avec une phrase secrète ou rejoignez-la avec celle du MJ. Dans une activité Discord, les joueurs peuvent se connecter automatiquement via le canal vocal partagé.",
+    "Le MJ attribue un personnage à chaque joueur connecté depuis la liste du groupe. « Restreindre les joueurs au personnage et au tour attribués » limite chaque joueur à ce personnage et à son tour actif.",
+    "Les actions du Visualiseur de combat, les déplacements des pions et le brouillard de guerre sont synchronisés en direct. La radio Vault suit la lecture du MJ.",
+    "Les illustrations personnalisées (Style Override) et les fichiers locaux optionnels de Fallout 3 / New Vegas sont chargés séparément sur l’appareil de chaque joueur."
+  ],
+  "it": [
+    "La scheda Multigiocatore permette di ospitare o unirsi a sessioni, connettersi automaticamente tramite un’attività Discord, assegnare personaggi e impostare i permessi dei giocatori.",
+    "Sessioni multigiocatore e Discord",
+    "Ospita una stanza peer-to-peer con una passphrase oppure unisciti usando quella del GM. In un’attività Discord, i giocatori possono connettersi automaticamente tramite il canale vocale condiviso.",
+    "Il GM assegna un personaggio a ogni giocatore connesso dal gruppo. «Limita i giocatori al personaggio e al turno assegnati» limita ciascun giocatore a quel personaggio e al suo turno attivo.",
+    "Le azioni del Visualizzatore di combattimento, i movimenti dei segnalini e la Nebbia di guerra si sincronizzano in tempo reale. Vault Radio segue la riproduzione del GM.",
+    "Le illustrazioni personalizzate (Style Override) e i file locali opzionali di Fallout 3 / New Vegas vengono caricati separatamente sul dispositivo di ciascun giocatore."
+  ],
+  "de": [
+    "Im Mehrspieler-Tab kannst du Sitzungen hosten oder ihnen beitreten, dich automatisch über eine Discord-Aktivität verbinden, Figuren zuweisen und Spielerberechtigungen festlegen.",
+    "Mehrspieler- und Discord-Sitzungen",
+    "Erstelle einen Peer-to-Peer-Raum mit einem Kennwort oder tritt mit dem Kennwort der Spielleitung bei. In einer Discord-Aktivität können Spieler automatisch über den gemeinsamen Sprachkanal verbunden werden.",
+    "Die Spielleitung weist jedem verbundenen Spieler eine Figur aus der Gruppenübersicht zu. „Spieler auf zugewiesene Figur und Zug beschränken“ erlaubt jedem Spieler nur diese Figur und ihren aktiven Zug.",
+    "Aktionen im Kampfvisualisierer, Tokenbewegungen und der Kriegsnebel werden live synchronisiert. Vault Radio folgt der Wiedergabe der Spielleitung.",
+    "Eigene Grafiken (Style Override) und optionale lokale Spieldateien von Fallout 3 / New Vegas werden separat auf dem Gerät jedes Spielers geladen."
+  ],
+  "es-ES": [
+    "La pestaña Multijugador permite alojar o unirse a sesiones, conectarse automáticamente mediante una actividad de Discord, asignar personajes y configurar los permisos de los jugadores.",
+    "Sesiones multijugador y de Discord",
+    "Aloja una sala entre pares con una frase de acceso o únete con la frase del DJ. En una actividad de Discord, los jugadores pueden conectarse automáticamente mediante el canal de voz compartido.",
+    "El DJ asigna un personaje a cada jugador conectado desde la lista del grupo. «Restringir jugadores al personaje y turno asignados» limita a cada jugador a ese personaje y a su turno activo.",
+    "Las acciones del Visualizador de combate, el movimiento de fichas y la Niebla de guerra se sincronizan en directo. Vault Radio sigue la reproducción del DJ.",
+    "Las ilustraciones personalizadas (Style Override) y los archivos locales opcionales de Fallout 3 / New Vegas se cargan por separado en el dispositivo de cada jugador."
+  ],
+  "es-MX": [
+    "La pestaña Multijugador permite alojar o unirse a sesiones, conectarse automáticamente mediante una actividad de Discord, asignar personajes y configurar los permisos de los jugadores.",
+    "Sesiones multijugador y de Discord",
+    "Aloja una sala entre pares con una frase de acceso o únete con la frase del GM. En una actividad de Discord, los jugadores pueden conectarse automáticamente mediante el canal de voz compartido.",
+    "El GM asigna un personaje a cada jugador conectado desde la lista del grupo. «Restringir jugadores al personaje y turno asignados» limita a cada jugador a ese personaje y a su turno activo.",
+    "Las acciones del Visualizador de combate, el movimiento de fichas y la Niebla de guerra se sincronizan en directo. Vault Radio sigue la reproducción del GM.",
+    "Las ilustraciones personalizadas (Style Override) y los archivos locales opcionales de Fallout 3 / New Vegas se cargan por separado en el dispositivo de cada jugador."
+  ],
+  "ja": [
+    "マルチプレイヤータブでは、セッションのホストや参加、Discordアクティビティでの自動接続、キャラクターの割り当て、プレイヤー権限の設定ができます。",
+    "マルチプレイヤーとDiscordセッション",
+    "パスフレーズを設定してP2Pルームをホストするか、GMのパスフレーズで参加します。Discordアクティビティでは、共有ボイスチャンネルを通じてプレイヤーが自動接続できます。",
+    "GMはパーティー一覧から接続中の各プレイヤーにキャラクターを割り当てます。「割り当てられたキャラクターとターンにプレイヤーを制限」を有効にすると、そのキャラクターと手番中のみ行動できます。",
+    "戦闘ビジュアライザーの操作、トークン移動、戦場の霧はリアルタイムで共有されます。Vault Radioの再生状態はGMに同期します。",
+    "カスタムアート（Style Override）と任意のFallout 3 / New Vegasローカルゲームファイルは、各プレイヤーの端末で個別に読み込まれます。"
+  ],
+  "pl": [
+    "Karta Multiplayer pozwala hostować sesje lub do nich dołączać, automatycznie łączyć się przez Aktywność Discord, przypisywać postacie i ustawiać uprawnienia graczy.",
+    "Sesje Multiplayer i Discord",
+    "Utwórz pokój peer-to-peer z hasłem albo dołącz, używając hasła MG. W Aktywności Discord gracze mogą łączyć się automatycznie przez wspólny kanał głosowy.",
+    "MG przypisuje każdemu połączonemu graczowi postać z listy drużyny. „Ogranicz graczy do przypisanej postaci i tury” pozwala każdemu graczowi działać tylko tą postacią i podczas jej aktywnej tury.",
+    "Działania w Wizualizatorze walki, ruch pionków i Mgła wojny są synchronizowane na bieżąco. Vault Radio podąża za odtwarzaniem MG.",
+    "Własne grafiki (Style Override) i opcjonalne lokalne pliki gry Fallout 3 / New Vegas są wczytywane osobno na urządzeniu każdego gracza."
+  ],
+  "pt-BR": [
+    "A aba Multiplayer permite hospedar ou entrar em sessões, conectar automaticamente por uma Atividade do Discord, atribuir personagens e definir permissões dos jogadores.",
+    "Sessões Multiplayer e do Discord",
+    "Hospede uma sala ponto a ponto com uma senha ou entre usando a senha do GM. Em uma Atividade do Discord, os jogadores podem se conectar automaticamente pelo canal de voz compartilhado.",
+    "O GM atribui um personagem a cada jogador conectado pela lista do grupo. «Restringir jogadores ao personagem e turno atribuídos» limita cada jogador àquele personagem e ao turno ativo dele.",
+    "Ações do Visualizador de Combate, movimento dos tokens e Névoa de Guerra são sincronizados ao vivo. A Vault Radio acompanha a reprodução do GM.",
+    "Artes personalizadas (Style Override) e arquivos locais opcionais de Fallout 3 / New Vegas são carregados separadamente no dispositivo de cada jogador."
+  ],
+  "ru": [
+    "На вкладке «Мультиплеер» можно создать сеанс или подключиться к нему, автоматически присоединиться через Discord Activity, назначить персонажей и настроить права игроков.",
+    "Мультиплеер и сеансы Discord",
+    "Создайте P2P-комнату с парольной фразой или подключитесь, используя фразу мастера. В Discord Activity игроки могут подключаться автоматически через общий голосовой канал.",
+    "Мастер назначает каждому подключённому игроку персонажа из списка группы. Ограничение игроков назначенным персонажем и ходом позволяет действовать только этим персонажем и в его активный ход.",
+    "Действия в визуализаторе боя, перемещение фигур и туман войны синхронизируются в реальном времени. Радио Vault следует за воспроизведением мастера.",
+    "Пользовательские изображения (Style Override) и дополнительные локальные файлы Fallout 3 / New Vegas загружаются отдельно на устройство каждого игрока."
+  ],
+  "zh-Hans": [
+    "多人游戏标签页可用于主持或加入会话、通过 Discord 活动自动配对、分配角色并设置玩家权限。",
+    "多人游戏与 Discord 会话",
+    "使用口令创建点对点房间，或输入 GM 的口令加入。在 Discord 活动中，玩家可通过共享语音频道自动连接。",
+    "GM 从队伍名单为每位已连接玩家分配角色。「限制玩家使用已分配角色并仅在其回合行动」会限制玩家只能操作该角色，并且只能在该角色的当前回合行动。",
+    "战斗可视化器操作、棋子移动和战争迷雾会实时同步。Vault Radio 会跟随 GM 的播放状态。",
+    "自定义图片（Style Override）以及可选的 Fallout 3 / New Vegas 本地游戏文件会分别加载到每位玩家的设备上。"
+  ],
+  "zh-Hant": [
+    "多人遊戲分頁可用於主持或加入連線、透過 Discord 活動自動配對、指派角色並設定玩家權限。",
+    "多人遊戲與 Discord 連線",
+    "使用通關密語建立點對點房間，或輸入 GM 的密語加入。在 Discord 活動中，玩家可透過共用語音頻道自動連線。",
+    "GM 從隊伍名單為每位已連線玩家指派角色。「限制玩家使用已指派角色並僅於其回合行動」會限制玩家只能操作該角色，並且只能在該角色的目前回合行動。",
+    "戰鬥視覺化器操作、棋子移動和戰爭迷霧會即時同步。Vault Radio 會跟隨 GM 的播放狀態。",
+    "自訂圖片（Style Override）以及可選的 Fallout 3 / New Vegas 本機遊戲檔案會分別載入每位玩家的裝置。"
+  ]
+}

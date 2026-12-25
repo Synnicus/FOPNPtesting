@@ -2,6 +2,7 @@ import {
   applyCharacterBoardAppearance, isBoardImage, isBoardModel, isCharacterBoardAppearance,
   type ObstacleLibraryItem, type TacticalBoard,
 } from './tacticalBoard.ts';
+import { isBackgroundSceneryId } from './backgroundScenery.ts';
 import { isTacticalNorthDirection, isTacticalTimeOfDay } from './combatLighting.ts';
 import { computeBoardFogState } from './fogOfWar.ts';
 import { DEFAULT_SKILLS, type Character, type CharacterBoardAppearance } from '../context/types.ts';
@@ -425,7 +426,9 @@ function validBoardShape(board: unknown): board is SyncBoard {
     && typeof board.rows === 'number' && Number.isInteger(board.rows) && board.rows >= 1 && board.rows <= 500
     && typeof board.metersPerCell === 'number' && Number.isFinite(board.metersPerCell) && board.metersPerCell > 0
     && (board.skyboxEnabled === undefined || typeof board.skyboxEnabled === 'boolean')
+    && (board.backgroundSceneryId === undefined || isBackgroundSceneryId(board.backgroundSceneryId))
     && (board.weatherLightingEnabled === undefined || typeof board.weatherLightingEnabled === 'boolean')
+    && (board.atmosphericSoundEnabled === undefined || typeof board.atmosphericSoundEnabled === 'boolean')
     && (board.timeOfDay === undefined || isTacticalTimeOfDay(board.timeOfDay))
     && (board.northDirection === undefined || isTacticalNorthDirection(board.northDirection))
     && (board.fogOfWarEnabled === undefined || typeof board.fogOfWarEnabled === 'boolean')

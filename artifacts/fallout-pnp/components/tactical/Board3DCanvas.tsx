@@ -102,6 +102,7 @@ import { captureModelPreviewSnapshot } from './modelPreviewSnapshot';
 import { tacticalTerrainAsset } from './terrainAsset';
 import { decodeModelDataUri, sanitizedGlbArrayBufferAsync, validateModelBytes } from './modelFormat';
 import { tr } from './i18n';
+import { ATMOSPHERIC_LIGHTNING_EVENT } from './weatherAudio';
 import { vehicleCrewBadgeOffset, vehicleCrewIds } from './crew';
 import { visualAimEdgePoints, visualAimHeight, type VisualAimPart } from '@/data/visualAim';
 import {
@@ -335,6 +336,10 @@ interface Runtime {
   fillLight: THREE.DirectionalLight;
   environmentSkirt: THREE.Mesh | null;
   weatherParticles: WeatherParticleState | null;
+  skyMaterial: THREE.MeshBasicMaterial | null;
+  baseAmbientIntensity: number;
+  baseKeyIntensity: number;
+  lightningAt: number;
   size: { width: number; height: number };
   drawingBufferSize: { width: number; height: number };
   canvas: HTMLCanvasElement | null;
@@ -1633,10 +1638,12 @@ function addBoardBoundary(parent: THREE.Group, board: TacticalBoard, fallbackCol
     color: board.gridLineColor ?? fallbackColor,
     transparent: true,
     opacity: 0.78,
+    depthTest: false,
     depthWrite: false,
+    fog: false,
     side: THREE.DoubleSide,
   }));
-  boundary.renderOrder = 1;
+  boundary.renderOrder = 1000;
   parent.add(boundary);
 }
 
@@ -3190,6 +3197,7 @@ function appendScene(runtime: Runtime, props: Props, color: ReturnType<typeof us
   runtime.environment.clear();
   runtime.environmentSkirt = null;
   runtime.weatherParticles = null;
+  runtime.skyMaterial = null;
   const visibleArtBounds = runtime.visibleArtBounds;
   visibleArtBounds.clear();
   let refreshSightline = () => {};
@@ -3210,6 +3218,8 @@ function appendScene(runtime: Runtime, props: Props, color: ReturnType<typeof us
       ),
     lightingCondition: board.lightingCondition ?? DEFAULT_TACTICAL_LIGHTING_CONDITION,
     weatherPresetId: board.weatherPresetId,
+    backgroundSceneryId: board.backgroundSceneryId,
+    terrainPresetId: board.terrainPresetId,
     moonPhase,
     northDirection: board.northDirection ?? DEFAULT_TACTICAL_NORTH_DIRECTION,
     skyboxEnabled: board.skyboxEnabled !== false,
@@ -3222,6 +3232,7 @@ function appendScene(runtime: Runtime, props: Props, color: ReturnType<typeof us
   atmosphere.group.clear();
   runtime.environmentSkirt = atmosphere.skirt;
   runtime.weatherParticles = atmosphere.particles;
+  runtime.skyMaterial = atmosphere.skyMaterial;
   runtime.scene.background = atmosphere.lighting.skyBackground;
   runtime.scene.fog = atmosphere.lighting.fog;
   if (board.weatherLightingEnabled === false) {
@@ -3245,6 +3256,8 @@ function appendScene(runtime: Runtime, props: Props, color: ReturnType<typeof us
     runtime.fillLight.intensity = atmosphere.lighting.fillIntensity;
     runtime.fillLight.position.copy(atmosphere.lighting.fillPosition);
   }
+  runtime.baseAmbientIntensity = runtime.ambientLight.intensity;
+  runtime.baseKeyIntensity = runtime.keyLight.intensity;
   runtime.keyLight.target.updateMatrixWorld();
   runtime.renderer.shadowMap.enabled = atmosphere.lighting.shadowsEnabled;
   runtime.renderer.shadowMap.type = THREE.PCFSoftShadowMap;
@@ -4437,6 +4450,15 @@ function pickAt(
 const Board3DCanvas = forwardRef<BoardCanvasHandle, Props>(function Board3DCanvas(props, ref) {
   const colors = useColors();
   const runtimeRef = useRef<Runtime | null>(null);
+  useEffect(() => {
+    if (typeof window === 'undefined') return;
+    const onLightning = () => {
+      const runtime = runtimeRef.current;
+      if (runtime) runtime.lightningAt = performance.now();
+    };
+    window.addEventListener(ATMOSPHERIC_LIGHTNING_EVENT, onLightning);
+    return () => window.removeEventListener(ATMOSPHERIC_LIGHTNING_EVENT, onLightning);
+  }, []);
   const previewSnapshotAttemptedRef = useRef(false);
   const propsRef = useRef(props);
   const colorsRef = useRef(colors); colorsRef.current = colors;
@@ -4663,7 +4685,9 @@ const Board3DCanvas = forwardRef<BoardCanvasHandle, Props>(function Board3DCanva
         gl, renderer, scene, camera, content, environment, aimOverlayGroup, fogBrushOverlayGroup, visibleArtBounds: new Map(),
         floor, background,
         ambientLight, keyLight: sun, fillLight: fill,
-        environmentSkirt: null, weatherParticles: null,
+        environmentSkirt: null, weatherParticles: null, skyMaterial: null,
+        baseAmbientIntensity: ambientLight.intensity, baseKeyIntensity: sun.intensity,
+        lightningAt: Number.NEGATIVE_INFINITY,
         size, raf: null, running: true, generation: 0,
         drawingBufferSize,
         canvas: glCanvasRef.current ?? (gl as ExpoWebGLRenderingContext & { canvas?: HTMLCanvasElement }).canvas ?? null,
@@ -4847,6 +4871,15 @@ const Board3DCanvas = forwardRef<BoardCanvasHandle, Props>(function Board3DCanva
           !!onShotFrame,
         );
         updateWeatherParticles(runtime.weatherParticles, deltaSeconds, pose.x, pose.z);
+        const flashAge = time - runtime.lightningAt;
+        const flashStrength = flashAge >= 0 && flashAge < 340 ? Math.exp(-flashAge / 115) : 0;
+        runtime.ambientLight.intensity = runtime.baseAmbientIntensity + flashStrength * 1.3;
+        runtime.keyLight.intensity = runtime.baseKeyIntensity + flashStrength * 3.5;
+        runtime.skyMaterial?.color.setRGB(
+          1 + flashStrength * 1.2,
+          1 + flashStrength * 1.15,
+          1 + flashStrength * 1.05,
+        );
         syncRendererDrawingBuffer(runtime);
         renderer.render(scene, camera);
         for (const [characterId, center] of runtime.textureSampleTargets) {
